@@ -8,15 +8,16 @@
   help = None
 [profiles]
   [[default]]
-    background_color = "#1d1f21"
-    background_darkness = 0.95
+    background_color = "#181818"
+    background_darkness = 0.97
     background_type = transparent
+    bold_is_bright = False
     font = Monospace 10
-    foreground_color = "#c5c8c6"
+    foreground_color = "#d8d8d8"
+    palette = "#181818:#ac4242:#90a959:#f4bf75:#6a9fb5:#aa759f:#75b5aa:#d8d8d8:#6b6b6b:#c55555:#aac474:#feca88:#82b8c8:#c28cb8:#93d3c3:#f8f8f8"
     show_titlebar = False
     scrollback_lines = 5000
     use_system_font = False
-    bold_is_bright = True
 [layouts]
   [[default]]
     [[[window0]]]
