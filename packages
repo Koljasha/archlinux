@@ -1029,9 +1029,7 @@ if [[ $de == "koljasha_wm" ]]; then
     echo; echo
 
     if [[ $vvsync == "2" ]]; then
-        sed -i 's/picom/# picom/' ~/.config/qtile/autostart.sh
-        sed -i 's/picom/# picom/' ~/.config/i3/autostart.sh
-        sed -i 's/picom/# picom/' ~/.config/openbox/autostart.sh
+        sed -i 's/picom/# picom/' ~/.config/scripts/autostart.sh
     fi
     echo "Ok"
 
