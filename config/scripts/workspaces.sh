@@ -39,13 +39,16 @@ current=''
 case $wm in
 qtile)
     # имена групп: "1: <иконка>", "2: <иконка>" ...
-    mapfile -t labels < <(qtile cmd-obj -o root -f get_groups |
-        jq -r 'keys[]' | grep -E '^[0-9]+:' | sort -n)
+    groups=$(qtile cmd-obj -o root -f get_groups)
+    mapfile -t labels < <(jq -r 'keys[]' <<<"$groups" |
+        grep -E '^[0-9]+:' | sort -n)
     for label in "${labels[@]}"; do
         displays+=("${label%%:*}")
         targets+=("$label")
     done
-    current=$(qtile cmd-obj -o group -f info | jq -r '.name')
+    # текущий стол — группа, закреплённая за экраном
+    current=$(jq -r 'to_entries[] | select(.value.screen != null) | .key' <<<"$groups" |
+        grep -E '^[0-9]+:' | head -1)
     current=${current%%:*}
     ;;
 i3)
@@ -109,8 +112,7 @@ qtile)
     if [[ $mode == 'change' ]]; then
         qtile cmd-obj -o group "$target" -f toscreen
     else
-        qtile cmd-obj -o window -f togroup -a "$target" || exit 2
-        qtile cmd-obj -o group "$target" -f toscreen
+        qtile cmd-obj -o window -f togroup -a "$target" -k switch_group=True || exit 2
     fi
     ;;
 i3)
@@ -124,7 +126,7 @@ openbox)
     if [[ $mode == 'change' ]]; then
         wmctrl -s "$target"
     else
-        wmctrl -r :ACTIVE: -t "$target"
+        wmctrl -r :ACTIVE: -t "$target" || exit 2
         wmctrl -s "$target"
     fi
     ;;
