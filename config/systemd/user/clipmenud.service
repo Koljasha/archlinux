@@ -6,7 +6,7 @@
 Description=Clipmenu daemon
 
 [Service]
-ExecCondition=/usr/bin/bash -c 'pgrep -x "qtile|i3|openbox" > /dev/null'
+ExecCondition=%h/.config/scripts/is-x11-session.sh
 ExecStart=/usr/bin/clipmenud
 Restart=on-failure
 RestartSec=3

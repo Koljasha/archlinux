@@ -4,7 +4,7 @@
 Description=Clipboard to Primary mirror (clip-mirror)
 
 [Service]
-ExecCondition=/usr/bin/bash -c 'pgrep -x "qtile|i3|openbox" > /dev/null'
+ExecCondition=%h/.config/scripts/is-x11-session.sh
 ExecStart=%h/.config/scripts/clip-mirror.sh
 Restart=always
 RestartSec=3
