@@ -3,52 +3,129 @@
 #
 # переключение рабочих столов | перемещение на рабочий стол
 #
+# Использование: workspaces.sh change|move
+#
+# Список столов берётся у самого WM, переключение — его же средствами:
+#   qtile   — группы вида "1: <иконка>" (scratchpad не рабочий стол)
+#   i3      — имена из set $workspace* в конфиге
+#   openbox — десктопы из wmctrl
+#
 
-# текущий рабочий стол
-# if [[ -n $(pgrep -f '^/usr/bin/python /usr/bin/qtile') ]]; then
-if [[ -n $(pgrep -x qtile) ]]; then
-    workspaces=$(qtile cmd-obj -o group -f info | grep 'label' | cut -d: -f2 | cut -d"\"" -f2)
-elif [[ -n $(pgrep -x i3) ]]; then
-    workspaces=$(i3-msg -t get_workspaces | jq '.[] | select(.focused==true).name' | cut -d"\"" -f2 | cut -d: -f1)
-else
+set -u
+
+wm=''
+for candidate in qtile i3 openbox; do
+    if pgrep -x "$candidate" >/dev/null 2>&1; then
+        wm=$candidate
+        break
+    fi
+done
+
+if [[ -z $wm ]]; then
+    echo 'Error: unknown window manager'
     exit 2
 fi
 
-declare -a options=(
-"1\0icon\x1fvideo-display"
-"2\0icon\x1fvideo-display"
-"3\0icon\x1fvideo-display"
-"4\0icon\x1fvideo-display"
-"5\0icon\x1fvideo-display"
-"6\0icon\x1fvideo-display"
-"7\0icon\x1fvideo-display"
-"8\0icon\x1fvideo-display"
-"9\0icon\x1fvideo-display"
-"10\0icon\x1fvideo-display"
-)
-
-# переключаем рабочие столы
-if (( $# == 1 )) && [[ $1 == 'change' ]]; then
-    workspaces=$(printf '%b\n' "${options[@]}" \
-                | rofi -dmenu -l 3 -select "$workspaces" -p Workspaces 2>/dev/null)
-                # смена на dmenu -> переместить выше rofi
-                # | dmenu -b -i -p Workspaces:`
-    if [[ $workspaces == '10' ]]; then
-        workspaces='0'
-    fi
-    xdotool key --clearmodifiers "super+$workspaces"
-# перемещаем на рабочий стол
-elif (( $# == 1 )) && [[ $1 == 'move' ]]; then
-    workspaces=$(printf '%b\n' "${options[@]}" \
-                | rofi -dmenu -l 3 -select "$workspaces" -p "Move to Workspaces" 2>/dev/null)
-                # смена на dmenu -> переместить выше rofi
-                # | dmenu -b -i -p 'Move to Workspaces:'`
-    if [[ $workspaces == '10' ]]; then
-        workspaces='0'
-    fi
-    xdotool key --clearmodifiers "super+shift+$workspaces"
-else
+mode=${1:-}
+if (($# != 1)) || [[ $mode != 'change' && $mode != 'move' ]]; then
     echo 'Error: Invalid arguments [ change | move ]'
     exit 2
 fi
 
+displays=() # то, что видит пользователь в меню
+targets=()  # то, чем переключает WM
+current=''
+
+case $wm in
+qtile)
+    # имена групп: "1: <иконка>", "2: <иконка>" ...
+    mapfile -t labels < <(qtile cmd-obj -o root -f get_groups |
+        jq -r 'keys[]' | grep -E '^[0-9]+:' | sort -n)
+    for label in "${labels[@]}"; do
+        displays+=("${label%%:*}")
+        targets+=("$label")
+    done
+    current=$(qtile cmd-obj -o group -f info | jq -r '.name')
+    current=${current%%:*}
+    ;;
+i3)
+    # имена столов берём из конфига: "1: <иконка>", "2: <иконка>" ...
+    mapfile -t labels < <(grep -E '^set [$]workspace' "$HOME/.config/i3/config" |
+        cut -d'"' -f2)
+    for label in "${labels[@]}"; do
+        displays+=("${label%%:*}")
+        targets+=("$label")
+    done
+    current=$(i3-msg -t get_workspaces | jq -r '.[] | select(.focused) | .name')
+    current=${current%%:*}
+    ;;
+openbox)
+    while read -r index _; do
+        displays+=("$((index + 1))")
+        targets+=("$index")
+    done < <(wmctrl -d)
+    current=$(wmctrl -d | awk '$2 == "*" { print $1 + 1 }')
+    ;;
+esac
+
+if ((${#displays[@]} == 0)); then
+    echo "Error: workspace list is empty (wm=$wm)"
+    exit 2
+fi
+
+options=()
+for display in "${displays[@]}"; do
+    options+=("$display\0icon\x1fvideo-display")
+done
+
+if [[ $mode == 'change' ]]; then
+    prompt='Workspaces'
+else
+    prompt='Move to Workspaces'
+fi
+
+rofi_args=(-dmenu -l 3 -p "$prompt")
+[[ -n $current ]] && rofi_args+=(-select "$current")
+
+choice=$(printf '%b\n' "${options[@]}" | rofi "${rofi_args[@]}" 2>/dev/null)
+
+[[ -z $choice ]] && exit 0
+
+target=''
+for i in "${!displays[@]}"; do
+    if [[ ${displays[$i]} == "$choice" ]]; then
+        target=${targets[$i]}
+        break
+    fi
+done
+
+if [[ -z $target ]]; then
+    echo "Error: unknown workspace: $choice"
+    exit 2
+fi
+
+case $wm in
+qtile)
+    if [[ $mode == 'change' ]]; then
+        qtile cmd-obj -o group "$target" -f toscreen
+    else
+        qtile cmd-obj -o window -f togroup -a "$target" || exit 2
+        qtile cmd-obj -o group "$target" -f toscreen
+    fi
+    ;;
+i3)
+    if [[ $mode == 'change' ]]; then
+        i3-msg "workspace \"$target\""
+    else
+        i3-msg "move container to workspace \"$target\"; workspace \"$target\""
+    fi
+    ;;
+openbox)
+    if [[ $mode == 'change' ]]; then
+        wmctrl -s "$target"
+    else
+        wmctrl -r :ACTIVE: -t "$target"
+        wmctrl -s "$target"
+    fi
+    ;;
+esac

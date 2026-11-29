@@ -315,7 +315,17 @@
         <command>~/.config/scripts/volume.sh change</command>
       </action>
     </keybind>
-
+    <!-- Workspaces -->
+    <keybind key="W-x">
+      <action name="Execute">
+        <command>~/.config/scripts/workspaces.sh change</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-x">
+      <action name="Execute">
+        <command>~/.config/scripts/workspaces.sh move</command>
+      </action>
+    </keybind>
     <!-- System  -->
 
     <!-- Volume control -->
@@ -533,6 +543,48 @@
       </action>
     </keybind>
 
+    <!-- Workspaces Direct -->
+
+    <keybind key="W-1">
+      <action name="GoToDesktop">
+        <to>1</to>
+      </action>
+    </keybind>
+    <keybind key="W-2">
+      <action name="GoToDesktop">
+        <to>2</to>
+      </action>
+    </keybind>
+    <keybind key="W-3">
+      <action name="GoToDesktop">
+        <to>3</to>
+      </action>
+    </keybind>
+    <keybind key="W-4">
+      <action name="GoToDesktop">
+        <to>4</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-1">
+      <action name="SendToDesktop">
+        <to>1</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-2">
+      <action name="SendToDesktop">
+        <to>2</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-3">
+      <action name="SendToDesktop">
+        <to>3</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-4">
+      <action name="SendToDesktop">
+        <to>4</to>
+      </action>
+    </keybind>
     <!-- -->
     <!-- Keybindings Koljasha / -->
     <!-- -->
