@@ -1,0 +1,462 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<keyboard xmlns="http://openbox.org/3.4/rc">
+    <chainQuitKey>W-q</chainQuitKey>
+    <!-- -->
+    <!-- Keybindings Koljasha -->
+    <!-- -->
+    <!-- Main -->
+    <keybind key="W-S-q">
+      <action name="Close"/>
+    </keybind>
+    <keybind key="W-S-r">
+      <action name="Reconfigure"/>
+    </keybind>
+    <keybind key="W-C-r">
+      <action name="Restart"/>
+    </keybind>
+    <keybind key="W-S-p">
+      <action name="Execute">
+        <command>~/.config/scripts/power.sh</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-p">
+      <action name="Execute">
+        <command>openbox --exit</command>
+      </action>
+    </keybind>
+    <keybind key="W-p">
+      <action name="Execute">
+        <command>~/.config/scripts/utils.sh picom</command>
+      </action>
+    </keybind>
+    <keybind key="W-Insert">
+      <action name="Execute">
+        <command>~/.local/opt/gigaam/dictate toggle</command>
+      </action>
+    </keybind>
+    <keybind key="W-Pause">
+      <action name="Execute">
+        <command>~/.config/scripts/kblock.py</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-b">
+      <action name="Execute">
+        <command>systemctl --user start setbg.service</command>
+      </action>
+    </keybind>
+    <keybind key="C-A-Delete">
+      <action name="Execute">
+        <command>xkill</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-A-Delete">
+      <action name="Execute">
+        <command>systemctl -i reboot</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-m">
+      <action name="Execute">
+        <command>~/.config/scripts/mouse_utils.sh left_right</command>
+      </action>
+    </keybind>
+    <!-- Menu -->
+    <keybind key="W-d">
+      <action name="Execute">
+        <command>dmenu_run -b -i</command>
+      </action>
+    </keybind>
+    <keybind key="W-grave">
+      <action name="Execute">
+        <command>jgmenu_run</command>
+      </action>
+    </keybind>
+    <keybind key="W-a">
+      <action name="Execute">
+        <command>rofi -show drun</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-a">
+      <action name="Execute">
+        <command>rofi -show run</command>
+      </action>
+    </keybind>
+    <keybind key="W-Tab">
+      <action name="Execute">
+        <command>rofi -show window</command>
+      </action>
+    </keybind>
+    <!-- Brightness -->
+    <keybind key="W-S-z">
+      <action name="Execute">
+        <command>~/.config/scripts/brightness.sh change</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-t">
+      <action name="Execute">
+        <command>~/.config/scripts/brightness.sh temperature</command>
+      </action>
+    </keybind>
+    <!-- Clipboard -->
+    <keybind key="W-c">
+      <action name="Execute">
+        <command>clipmenu</command>
+      </action>
+    </keybind>
+    <!-- Password -->
+    <keybind key="W-s">
+      <action name="Execute">
+        <command>~/.config/scripts/password.sh</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-s">
+      <action name="Execute">
+        <command>~/.config/scripts/password.sh generate</command>
+      </action>
+    </keybind>
+    <!-- Volume -->
+    <keybind key="W-z">
+      <action name="Execute">
+        <command>~/.config/scripts/volume.sh change</command>
+      </action>
+    </keybind>
+    <!-- Workspaces -->
+    <keybind key="W-x">
+      <action name="Execute">
+        <command>~/.config/scripts/workspaces.sh change</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-x">
+      <action name="Execute">
+        <command>~/.config/scripts/workspaces.sh move</command>
+      </action>
+    </keybind>
+    <!-- System  -->
+    <!-- Volume control -->
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute">
+        <command>pactl set-sink-volume 0 +5%</command>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute">
+        <command>pactl set-sink-volume 0 -5%</command>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute">
+        <command>pactl set-sink-mute 0 toggle</command>
+      </action>
+    </keybind>
+    <!-- Screenshot -->
+    <keybind key="Print">
+      <action name="Execute">
+        <command>~/.config/scripts/screenshot.sh full</command>
+      </action>
+    </keybind>
+    <keybind key="W-Print">
+      <action name="Execute">
+        <command>~/.config/scripts/screenshot.sh region</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-Print">
+      <action name="Execute">
+        <command>~/.config/scripts/screenshot.sh edit</command>
+      </action>
+    </keybind>
+    <!-- <keybind key="Print"> -->
+    <!-- <action name="Execute"> -->
+    <!-- <command>gnome-screenshot \-\-interactive</command> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- Notifications -->
+    <keybind key="W-C-n">
+      <action name="Execute">
+        <command>dunstctl history-pop</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-n">
+      <action name="Execute">
+        <command>dunstctl close-all</command>
+      </action>
+    </keybind>
+    <!-- Vpn -->
+    <!-- <keybind key="W-S-v"> -->
+    <!-- <action name="Execute"> -->
+    <!-- <command>~/.config/scripts/vpn_openvpn.sh change</command> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- <keybind key="W-S-v"> -->
+    <!-- <action name="Execute"> -->
+    <!-- <command>~/.config/scripts/vpn_wireguard.sh change</command> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <keybind key="W-S-v">
+      <action name="Execute">
+        <command>~/.config/scripts/vpn_singbox.sh change</command>
+      </action>
+    </keybind>
+    <!-- System updates -->
+    <keybind key="W-S-u">
+      <action name="Execute">
+        <command>~/.config/scripts/updates.sh change</command>
+      </action>
+    </keybind>
+    <!-- Apps -->
+    <!-- Terminal -->
+    <keybind key="W-Return">
+      <action name="Execute">
+        <command>terminator -m</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-Return">
+      <action name="Execute">
+        <command>alacritty</command>
+      </action>
+    </keybind>
+    <keybind key="W-C-Return">
+      <action name="Execute">
+        <command>alacritty --command ranger</command>
+      </action>
+    </keybind>
+    <!-- Browser -->
+    <keybind key="W-b">
+      <action name="Execute">
+        <command>firefox</command>
+      </action>
+    </keybind>
+    <!-- Run htop -->
+    <keybind key="W-t">
+      <action name="Execute">
+        <command>terminator -x htop</command>
+      </action>
+    </keybind>
+    <!-- Fn keys -->
+    <keybind key="XF86Explorer">
+      <action name="Execute">
+        <command>pcmanfm</command>
+      </action>
+    </keybind>
+    <keybind key="XF86HomePage">
+      <action name="Execute">
+        <command>google-chrome-stable</command>
+      </action>
+    </keybind>
+    <keybind key="XF86Mail">
+      <action name="Execute">
+        <command>obsidian</command>
+      </action>
+    </keybind>
+    <keybind key="XF86Tools">
+      <action name="Execute">
+        <command>Telegram</command>
+      </action>
+    </keybind>
+    <keybind key="XF86Calculator">
+      <action name="Execute">
+        <command>gnome-calculator</command>
+      </action>
+    </keybind>
+    <!-- Window  -->
+    <keybind key="W-space">
+      <action name="ToggleShowDesktop"/>
+    </keybind>
+    <keybind key="W-S-space">
+      <action name="UnmaximizeFull"/>
+      <action name="MoveResizeTo">
+        <x>0</x>
+        <y>0</y>
+        <width>100%</width>
+        <height>100%</height>
+      </action>
+    </keybind>
+    <keybind key="W-S-Left">
+      <action name="UnmaximizeFull"/>
+      <action name="MoveResizeTo">
+        <x>0</x>
+        <y>0</y>
+        <width>50%</width>
+        <height>100%</height>
+      </action>
+    </keybind>
+    <keybind key="W-S-Right">
+      <action name="UnmaximizeFull"/>
+      <action name="MoveResizeTo">
+        <x>1/2</x>
+        <y>0</y>
+        <width>50%</width>
+        <height>100%</height>
+      </action>
+    </keybind>
+    <keybind key="W-S-Up">
+      <action name="UnmaximizeFull"/>
+      <action name="MoveResizeTo">
+        <x>0</x>
+        <y>0</y>
+        <width>100%</width>
+        <height>50%</height>
+      </action>
+    </keybind>
+    <keybind key="W-S-Down">
+      <action name="UnmaximizeFull"/>
+      <action name="MoveResizeTo">
+        <x>0</x>
+        <y>1/2</y>
+        <width>100%</width>
+        <height>50%</height>
+      </action>
+    </keybind>
+    <!-- Workspaces -->
+    <keybind key="C-A-Left">
+      <action name="GoToDesktop">
+        <to>left</to>
+        <wrap>no</wrap>
+      </action>
+    </keybind>
+    <keybind key="C-A-Right">
+      <action name="GoToDesktop">
+        <to>right</to>
+        <wrap>no</wrap>
+      </action>
+    </keybind>
+    <keybind key="C-A-Up">
+      <action name="SendToDesktop">
+        <to>right</to>
+        <wrap>no</wrap>
+      </action>
+    </keybind>
+    <keybind key="C-A-Down">
+      <action name="SendToDesktop">
+        <to>left</to>
+        <wrap>no</wrap>
+      </action>
+    </keybind>
+    <!-- Workspaces Direct -->
+    <keybind key="W-1">
+      <action name="GoToDesktop">
+        <to>1</to>
+      </action>
+    </keybind>
+    <keybind key="W-2">
+      <action name="GoToDesktop">
+        <to>2</to>
+      </action>
+    </keybind>
+    <keybind key="W-3">
+      <action name="GoToDesktop">
+        <to>3</to>
+      </action>
+    </keybind>
+    <keybind key="W-4">
+      <action name="GoToDesktop">
+        <to>4</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-1">
+      <action name="SendToDesktop">
+        <to>1</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-2">
+      <action name="SendToDesktop">
+        <to>2</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-3">
+      <action name="SendToDesktop">
+        <to>3</to>
+      </action>
+    </keybind>
+    <keybind key="W-S-4">
+      <action name="SendToDesktop">
+        <to>4</to>
+      </action>
+    </keybind>
+    <!-- -->
+    <!-- Keybindings Koljasha / -->
+    <!-- -->
+    <keybind key="W-F1">
+      <action name="GoToDesktop">
+        <to>1</to>
+      </action>
+    </keybind>
+    <keybind key="W-F2">
+      <action name="GoToDesktop">
+        <to>2</to>
+      </action>
+    </keybind>
+    <keybind key="W-F3">
+      <action name="GoToDesktop">
+        <to>3</to>
+      </action>
+    </keybind>
+    <keybind key="W-F4">
+      <action name="GoToDesktop">
+        <to>4</to>
+      </action>
+    </keybind>
+    <!-- Keybindings for windows -->
+    <keybind key="A-F4">
+      <action name="Close"/>
+    </keybind>
+    <keybind key="A-Escape">
+      <action name="Lower"/>
+      <action name="FocusToBottom"/>
+      <action name="Unfocus"/>
+    </keybind>
+    <keybind key="A-space">
+      <action name="ShowMenu">
+        <menu>client-menu</menu>
+      </action>
+    </keybind>
+    <!-- Keybindings for window switching -->
+    <keybind key="A-Tab">
+      <action name="NextWindow">
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+          <action name="Unshade"/>
+        </finalactions>
+      </action>
+    </keybind>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow">
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+          <action name="Unshade"/>
+        </finalactions>
+      </action>
+    </keybind>
+    <!-- <keybind key="C-A-Tab"> -->
+    <!-- <action name="NextWindow"> -->
+    <!-- <panels>yes</panels> -->
+    <!-- <desktop>yes</desktop> -->
+    <!-- <finalactions> -->
+    <!-- <action name="Focus"/> -->
+    <!-- <action name="Raise"/> -->
+    <!-- <action name="Unshade"/> -->
+    <!-- </finalactions> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- Keybindings for window switching with the arrow keys -->
+    <!-- <keybind key="W-S-Right"> -->
+    <!-- <action name="DirectionalCycleWindows"> -->
+    <!-- <direction>right</direction> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- <keybind key="W-S-Left"> -->
+    <!-- <action name="DirectionalCycleWindows"> -->
+    <!-- <direction>left</direction> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- <keybind key="W-S-Up"> -->
+    <!-- <action name="DirectionalCycleWindows"> -->
+    <!-- <direction>up</direction> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+    <!-- <keybind key="W-S-Down"> -->
+    <!-- <action name="DirectionalCycleWindows"> -->
+    <!-- <direction>down</direction> -->
+    <!-- </action> -->
+    <!-- </keybind> -->
+  </keyboard>
