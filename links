@@ -93,6 +93,10 @@ ln -s "$STORAGE_MOUNT/local/config/alacritty" ~/.config/alacritty
 rm -rf ~/.config/chromium
 ln -s "$STORAGE_MOUNT/local/config/chromium" ~/.config/chromium
 
+# colorschemes
+rm -rf ~/.config/colorschemes
+ln -s "$STORAGE_MOUNT/local/config/colorschemes" ~/.config/colorschemes
+
 # dunst
 rm -rf ~/.config/dunst
 ln -s "$STORAGE_MOUNT/local/config/dunst" ~/.config/dunst

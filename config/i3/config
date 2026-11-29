@@ -17,7 +17,7 @@ floating_modifier $mod
 
 ######### Appearance #########
 
-# colors
+# colors (sync: ~/.config/colorschemes/palette.ini)
 set $light_gray          #f3f4f5
 set $gray                #757575
 set $dark_gray           #222222
