@@ -205,12 +205,12 @@
     <!-- Terminal -->
     <keybind key="W-Return">
       <action name="Execute">
-        <command>terminator -m</command>
+        <command>alacritty</command>
       </action>
     </keybind>
     <keybind key="W-S-Return">
       <action name="Execute">
-        <command>alacritty</command>
+        <command>terminator -m</command>
       </action>
     </keybind>
     <keybind key="W-C-Return">
