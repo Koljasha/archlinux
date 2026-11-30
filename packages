@@ -94,7 +94,7 @@ headers="$kernel $kernel_lts $kernel_zen $kernel_hardened"
 while [[ $de != "1" ]] && [[ $de != "2" ]] && [[ $de != "3" ]] && [[ $de != "4" ]]\
    && [[ $de != "5" ]] && [[ $de != "6" ]] && [[ $de != "7" ]] && [[ $de != "8" ]]\
    && [[ $de != "9" ]] && [[ $de != "10" ]] && [[ $de != "11" ]]\
-   && [[ $de != "12" ]] && [[ $de != "13" ]] && [[ $de != "14" ]]; do
+   && [[ $de != "12" ]] && [[ $de != "13" ]]; do
     echo; echo
     echo "####################"
     echo "What Desktop Environment install?"
