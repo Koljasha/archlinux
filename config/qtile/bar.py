@@ -3,9 +3,8 @@ import subprocess
 from typing import ClassVar
 
 import psutil
-from libqtile import bar, qtile, widget
-
 from common import colors, scripts
+from libqtile import bar, qtile, widget
 
 ######### Панели #########
 
@@ -258,7 +257,7 @@ my_bar = bar.Bar(
             padding=1,
         ),
         widget.Sep(padding=5),
-        widget.Systray(padding=1),
+        widget.StatusNotifier() if qtile.core.name == "wayland" else widget.Systray(padding=1),
         widget.Spacer(length=5),
         # systray для X11 и StatusNotifier для Wayland
         # https://qtile-extras.readthedocs.io/en/stable/manual/ref/widgets.html#statusnotifier

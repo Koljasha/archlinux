@@ -5,7 +5,11 @@
 if [[ $1 == 'generate' ]]; then
 
     password=$(openssl rand -base64 24)
-    printf '%s' "$password" | xsel --input --clipboard -z
+    if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
+        printf '%s' "$password" | wl-copy -n
+    else
+        printf '%s' "$password" | xsel --input --clipboard -z
+    fi
     text=$(echo -e "Password copy to clipboard: $password")
     rofi -e "$text"
 
@@ -34,4 +38,3 @@ else
     rofi -e "!!!--- Invalid Password. Something wrong. ---!!!"
     exit 1
 fi
-

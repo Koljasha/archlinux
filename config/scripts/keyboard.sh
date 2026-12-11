@@ -17,6 +17,9 @@ if [[ $1 != "change" ]]; then
         xkb-switch
     fi
 else
-    xkb-switch --next
+    # В Wayland раскладка переключается только Alt+Shift (xkb);
+    # xkb-switch управляет лишь X11, поэтому клик по индикатору — no-op.
+    if [[ "${XDG_SESSION_TYPE:-x11}" != "wayland" ]]; then
+        xkb-switch --next
+    fi
 fi
-

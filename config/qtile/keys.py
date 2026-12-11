@@ -1,6 +1,3 @@
-from libqtile.config import Click, Drag, Key, KeyChord
-from libqtile.lazy import lazy
-
 from common import (
     alt,
     decrease_gaps,
@@ -12,6 +9,11 @@ from common import (
     toggle_minimize,
 )
 from groups import groups
+from libqtile import qtile
+from libqtile.config import Click, Drag, Key, KeyChord
+from libqtile.lazy import lazy
+
+IS_WAYLAND = qtile.core.name == "wayland"
 
 ######### Горячие клавиши #########
 
@@ -21,28 +23,47 @@ keys = [
     Key([mod, "shift"], "q", lazy.window.kill(), desc="Закрыть активное окно"),
     # Перезагрузить | Перезапустить Qtile
     Key([mod, "shift"], "r", lazy.reload_config(), desc="Перезагрузить конфигурацию Qtile"),
-    Key([mod, "control"], "r", lazy.restart(), desc="Перезапустить Qtile"),
+    # Перезапустить Qtile (Wayland: restart не поддерживается бэкендом)
+    *(
+        [Key([mod, "control"], "r", lazy.restart(), desc="Перезапустить Qtile")]
+        if not IS_WAYLAND
+        else []
+    ),
     # Меню выхода
     Key(
         [mod, "shift"], "p", lazy.spawn(scripts["power"]), desc="Выход | Перезагрузка | Выключение"
     ),
     Key([mod, "control"], "p", lazy.shutdown(), desc="Завершить Qtile"),
     # Перезапуск Picom
-    Key([mod], "p", lazy.spawn(scripts["picom_restart"]), desc="Перезапустить Picom"),
+    *(
+        [Key([mod], "p", lazy.spawn(scripts["picom_restart"]), desc="Перезапустить Picom")]
+        if not IS_WAYLAND
+        else []
+    ),
     # Голосовой ввод
     Key([mod], "Insert", lazy.spawn(scripts["voice_dictation"]), desc="Голосовой ввод"),
     Key([mod], "F1", lazy.spawn(scripts["voice_dictation"]), desc="Голосовой ввод"),
     # Блокировка клавиатуры
-    Key([mod], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры"),
+    *(
+        [Key([mod], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры")]
+        if not IS_WAYLAND
+        else []
+    ),
     # Сменить обои
     Key(
         [mod, "control"],
         "b",
-        lazy.spawn("systemctl --user start setbg.service"),
+        lazy.spawn(
+            scripts["setbg_wayland"] if IS_WAYLAND else "systemctl --user start setbg.service"
+        ),
         desc="Сменить обои",
     ),
     # Убить окно
-    Key([alt, "control"], "Delete", lazy.spawn("xkill"), desc="Закрыть окно"),
+    *(
+        [Key([alt, "control"], "Delete", lazy.spawn("xkill"), desc="Закрыть окно")]
+        if not IS_WAYLAND
+        else []
+    ),
     # Перезагрузка системы
     Key(
         [mod, alt, "control"],
@@ -51,13 +72,30 @@ keys = [
         desc="Перезагрузить систему",
     ),
     # Сменить руку мыши
-    Key([mod, "control"], "m", lazy.spawn(scripts["mouse_right_left"]), desc="Сменить руку мыши"),
+    *(
+        [
+            Key(
+                [mod, "control"],
+                "m",
+                lazy.spawn(scripts["mouse_right_left"]),
+                desc="Сменить руку мыши",
+            )
+        ]
+        if not IS_WAYLAND
+        else []
+    ),
     # Сменить кнопку прокрутки мыши
-    Key(
-        [mod, "shift"],
-        "m",
-        lazy.spawn(scripts["mouse_scrolling_button"]),
-        desc="Сменить кнопку прокрутки мыши",
+    *(
+        [
+            Key(
+                [mod, "shift"],
+                "m",
+                lazy.spawn(scripts["mouse_scrolling_button"]),
+                desc="Сменить кнопку прокрутки мыши",
+            )
+        ]
+        if not IS_WAYLAND
+        else []
     ),
     ######### Меню #########
     Key([mod], "d", lazy.spawn("dmenu_run -b -i"), desc="Запустить dmenu"),
@@ -79,7 +117,12 @@ keys = [
     # Буфер обмена
     # редко затупливает, тогда:
     # systemctl --user restart clipmenud.service
-    Key([mod], "c", lazy.spawn("clipmenu"), desc="История буфера обмена"),
+    Key(
+        [mod],
+        "c",
+        lazy.spawn(scripts["clipboard"] if IS_WAYLAND else "clipmenu"),
+        desc="История буфера обмена",
+    ),
     # Пароли
     Key([mod], "s", lazy.spawn(scripts["password"]), desc="Меню паролей"),
     Key(
@@ -241,71 +284,107 @@ keys = [
     Key([alt, "control"], "k", move_next_group(), desc="Переместить окно в следующую группу"),
     Key([mod], "backspace", lazy.group["scratchpad"].dropdown_toggle("terminal"), desc="Скретчпад"),
     ######### Мышь на клавиатуре #########
-    KeyChord(
-        [mod],
-        "Home",
+    *(
         [
-            Key([], "Left", lazy.spawn("xdotool mousemove_relative -- -50 0"), desc="Мышь влево"),
-            Key(
-                ["shift"],
-                "Left",
-                lazy.spawn("xdotool mousemove_relative -- -10 0"),
-                desc="Мышь влево",
-            ),
-            Key(
-                ["control"],
-                "Left",
-                lazy.spawn("xdotool mousemove_relative -- -250 0"),
-                desc="Мышь влево",
-            ),
-            Key([], "Right", lazy.spawn("xdotool mousemove_relative -- 50 0"), desc="Мышь вправо"),
-            Key(
-                ["shift"],
-                "Right",
-                lazy.spawn("xdotool mousemove_relative -- 10 0"),
-                desc="Мышь вправо",
-            ),
-            Key(
-                ["control"],
-                "Right",
-                lazy.spawn("xdotool mousemove_relative -- 250 0"),
-                desc="Мышь вправо",
-            ),
-            Key([], "Up", lazy.spawn("xdotool mousemove_relative -- 0 -50"), desc="Мышь вверх"),
-            Key(
-                ["shift"],
-                "Up",
-                lazy.spawn("xdotool mousemove_relative -- 0 -10"),
-                desc="Мышь вверх",
-            ),
-            Key(
-                ["control"],
-                "Up",
-                lazy.spawn("xdotool mousemove_relative -- 0 -250"),
-                desc="Мышь вверх",
-            ),
-            Key([], "Down", lazy.spawn("xdotool mousemove_relative -- 0 50"), desc="Мышь вниз"),
-            Key(
-                ["shift"],
-                "Down",
-                lazy.spawn("xdotool mousemove_relative -- 0 10"),
-                desc="Мышь вниз",
-            ),
-            Key(
-                ["control"],
-                "Down",
-                lazy.spawn("xdotool mousemove_relative -- 0 250"),
-                desc="Мышь вниз",
-            ),
-            Key([], "Return", lazy.spawn("xdotool click 1"), desc="Левый клик мыши"),
-            Key([], "Page_Up", lazy.spawn("xdotool click 4"), desc="Колесо мыши вверх"),
-            Key([], "Page_Down", lazy.spawn("xdotool click 5"), desc="Колесо мыши вниз"),
-            Key([], "Insert", lazy.spawn("xdotool click 9"), desc="Дополнительная кнопка мыши"),
-            Key([], "Delete", lazy.spawn("xdotool click 8"), desc="Дополнительная кнопка мыши"),
-            Key([mod], "Home", lazy.ungrab_chord()),  # выход из режима аккорда (Esc)
-        ],
-        mode=True,
-        name="  ",
+            KeyChord(
+                [mod],
+                "Home",
+                [
+                    Key(
+                        [],
+                        "Left",
+                        lazy.spawn("xdotool mousemove_relative -- -50 0"),
+                        desc="Мышь влево",
+                    ),
+                    Key(
+                        ["shift"],
+                        "Left",
+                        lazy.spawn("xdotool mousemove_relative -- -10 0"),
+                        desc="Мышь влево",
+                    ),
+                    Key(
+                        ["control"],
+                        "Left",
+                        lazy.spawn("xdotool mousemove_relative -- -250 0"),
+                        desc="Мышь влево",
+                    ),
+                    Key(
+                        [],
+                        "Right",
+                        lazy.spawn("xdotool mousemove_relative -- 50 0"),
+                        desc="Мышь вправо",
+                    ),
+                    Key(
+                        ["shift"],
+                        "Right",
+                        lazy.spawn("xdotool mousemove_relative -- 10 0"),
+                        desc="Мышь вправо",
+                    ),
+                    Key(
+                        ["control"],
+                        "Right",
+                        lazy.spawn("xdotool mousemove_relative -- 250 0"),
+                        desc="Мышь вправо",
+                    ),
+                    Key(
+                        [],
+                        "Up",
+                        lazy.spawn("xdotool mousemove_relative -- 0 -50"),
+                        desc="Мышь вверх",
+                    ),
+                    Key(
+                        ["shift"],
+                        "Up",
+                        lazy.spawn("xdotool mousemove_relative -- 0 -10"),
+                        desc="Мышь вверх",
+                    ),
+                    Key(
+                        ["control"],
+                        "Up",
+                        lazy.spawn("xdotool mousemove_relative -- 0 -250"),
+                        desc="Мышь вверх",
+                    ),
+                    Key(
+                        [],
+                        "Down",
+                        lazy.spawn("xdotool mousemove_relative -- 0 50"),
+                        desc="Мышь вниз",
+                    ),
+                    Key(
+                        ["shift"],
+                        "Down",
+                        lazy.spawn("xdotool mousemove_relative -- 0 10"),
+                        desc="Мышь вниз",
+                    ),
+                    Key(
+                        ["control"],
+                        "Down",
+                        lazy.spawn("xdotool mousemove_relative -- 0 250"),
+                        desc="Мышь вниз",
+                    ),
+                    Key([], "Return", lazy.spawn("xdotool click 1"), desc="Левый клик мыши"),
+                    Key([], "Page_Up", lazy.spawn("xdotool click 4"), desc="Колесо мыши вверх"),
+                    Key([], "Page_Down", lazy.spawn("xdotool click 5"), desc="Колесо мыши вниз"),
+                    Key(
+                        [],
+                        "Insert",
+                        lazy.spawn("xdotool click 9"),
+                        desc="Дополнительная кнопка мыши",
+                    ),
+                    Key(
+                        [],
+                        "Delete",
+                        lazy.spawn("xdotool click 8"),
+                        desc="Дополнительная кнопка мыши",
+                    ),
+                    Key([mod], "Home", lazy.ungrab_chord()),  # выход из режима аккорда (Esc)
+                ],
+                mode=True,
+                name="  ",
+            )
+        ]
+        if not IS_WAYLAND
+        else []
     ),
 ]
 
@@ -333,5 +412,3 @@ for i in groups[:-1]:  # без ScratchPad
             ),
         ]
     )
-
-

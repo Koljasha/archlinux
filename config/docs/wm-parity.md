@@ -49,11 +49,12 @@
 - весь обвес рассчитан на X11: polybar, picom, dunst, clipmenu,
   `xdotool`, `xbindkeys`, `xinput`, `feh`, `numlockx/xset`;
 - autostart имеет X11-ветку как основную, Wayland-ветка — минимальная
-  (gammastep, nm-applet --indicator, обои qtile);
+  (gammastep, nm-applet --indicator, `wl-paste --watch cliphist store`,
+  обои qtile);
 - X11-only сервисы (`clipmenud`, `clip-mirror`, `setbg`) включаются по
   `is-x11-session.sh`;
 - env для нативных Wayland-приложений (`XKB_*`, `QT_QPA_PLATFORM`,
-  `MOZ_ENABLE_WAYLAND`) в Wayland-сессии LightDM не применяется автоматически.
+  `MOZ_ENABLE_WAYLAND`) задаётся в `~/.profile` (см. раздел 6).
 
 Следствие: при выборе **Wayland-WM** половина привычек требует замен
 (раздел 5), и это нужно проговорить до правок, а не после.
@@ -79,8 +80,8 @@
 - панель: **добавить** waybar/hyprpanel (модули и палитра — те же), polybar
   не трогать;
 - уведомления: добавить mako/swaync; буфер: добавить cliphist + wl-clipboard;
-- env: `XKB_*`, `QT_QPA_PLATFORM`, `MOZ_ENABLE_WAYLAND` — добавить способ,
-  при котором они попадают в процесс WM (в LightDM `~/.profile` не сорсится);
+- env: `XKB_*`, `QT_QPA_PLATFORM`, `MOZ_ENABLE_WAYLAND` — способ, при котором
+  они попадают в процесс WM (LightDM сорсит `~/.profile`, см. раздел 6);
 - `xbindkeys`/`xdotool`-биндинги — добавить эквиваленты в биндингах WM.
 
 Без этого Wayland-сессия «запустится», но половина привычных действий
@@ -97,7 +98,7 @@
 | Действие | Клавиши |
 |---|---|
 | Закрыть окно | `W-S-q` |
-| Reload / restart WM | `W-S-r` / `W-C-r` |
+| Reload / restart WM | `W-S-r` / `W-C-r` (Wayland: только `W-S-r`) |
 | Меню питания / выход | `W-S-p` / `W-C-p` |
 | Picom restart (X11) | `W-p` |
 | Голосовой ввод | `W-Insert`, `W-F1` |
@@ -157,7 +158,7 @@
 | `mouse_utils.sh` | `left_right\|scroll_button` |
 | `utils.sh` | `picom\|lock\|desktop` |
 | `kblock.py` | блокировка клавиатуры |
-| `keyboard.sh` | без аргумента — раскладка; `change` — следующая |
+| `keyboard.sh` | без аргумента — раскладка; `change` — следующая (Wayland: no-op, переключение только `Alt+Shift`) |
 | `autostart.sh` | `<wm>`; общий запуск сессии |
 | `is-x11-session.sh` | rc 0 только в X11 (для X11-only сервисов) |
 
@@ -201,14 +202,18 @@ i3 не умеет читать INI — там 5 строк продублиро
 - **Wayland WM:** polybar не использовать; добавить waybar/hyprpanel
   (модули те же, палитра из `palette.ini`, клики через IPC нового WM).
   polybar для X11-сессий не трогать.
-- **Трей:** polybar — X11 tray; qtile `Systray` на Wayland отключается сам;
+- **Трей:** polybar — X11 tray; qtile в Wayland — `widget.StatusNotifier`
+  (ядро qtile, extras не нужен), `Systray` только в X11;
   в waybar — модуль `tray` (StatusNotifier).
 
 ### 2.6 Автозапуск
 
 `~/.config/scripts/autostart.sh <wm>`: общие апплеты, X11-ветка (picom,
 polybar по WM, feh, redshift, клип-сервисы) и Wayland-ветка (gammastep,
-nm-applet --indicator). WM-локальные файлы — тонкие обёртки.
+nm-applet --indicator, `wl-paste --watch cliphist store`). WM-локальные
+файлы — тонкие обёртки. `gammastep` живёт только в Wayland: X11-ветка
+убирает оставшийся процесс (`pkill -x gammastep`), Wayland-ветка делает то
+же перед запуском, чтобы не копить дубли между сессиями.
 
 ### 2.7 Терминалы и приложения
 
@@ -233,7 +238,8 @@ alacritty — основной, terminator — второй (split). Firefox, ht
   `groups.py` (группы+ScratchPad, layouts, floating), `bar.py` (виджеты и бар).
 - Столы — `Group("1: ")…`, ScratchPad исключён из нумерации; переключение —
   `group.toscreen()`; перенос — `togroup(..., switch_group=True)`.
-- Свой бар (не polybar): `widget.Systray` на Wayland отключается самим qtile.
+- Свой бар (не polybar): `widget.Systray` в X11, `widget.StatusNotifier`
+  в Wayland (трей через SNI).
 - Wayland: `wl_input_rules` (раскладка, ускорение, кнопка скролла), обои в
   `Screen`, backend встроен (python-pywlroots не нужен).
 - Проверка: `qtile check -c <config>`; reload перезагружает и подмодули.
@@ -295,6 +301,8 @@ alacritty — основной, terminator — второй (split). Firefox, ht
 - проверить, что уже установлено (`pacman -Q`), и не предлагать лишнего;
 - имена пакетов — точные для Arch, проверенные (`pacman -Ss`/`-Si`), без
   выдуманных названий; AUR — помечать отдельно;
+- **AUR-пакеты согласуются отдельно и сводятся к минимуму**; в плане
+  Wayland их ноль;
 - разделить «обязательно» и «опционально»; объяснить, зачем каждый;
 - **агент не устанавливает ничего сам**: выдаёт готовые команды
   (`sudo pacman -S ...`), пользователь выполняет их и подтверждает;
@@ -368,10 +376,59 @@ alacritty — основной, terminator — второй (split). Firefox, ht
 - i3: переменные из include не видны в родителе.
 - openbox: XInclude вставляет один элемент; обёртки-группы не годятся.
 - qtile reload перезагружает подмодули каталога конфига.
-- LightDM для Wayland не сорсит `~/.profile` (X11-сессия сорсит через Xsession).
-- `XDG_SESSION_TYPE` не задан при `startx` — autostart уйдёт в Wayland-ветку.
+- LightDM сорсит `$HOME/.profile` в обеих сессиях: `/etc/lightdm/Xsession`,
+  строки 29-30 и 38-39. `XDG_SESSION_DESKTOP=qtile-wayland` совпадает с regex
+  `(qtile|i3|openbox)`, поэтому Wayland-ветка env применяется. Параметр
+  `XDG_CURRENT_DESKTOP` пакетным `qtile-wayland.desktop` не задаётся —
+  он экспортируется в `~/.profile`.
+- `XDG_SESSION_TYPE` не задан при `startx`: autostart трактует это как X11
+  (`is_x11` по умолчанию), иначе X11-команды не запустились бы.
+- dunst на Wayland работает через D-Bus + XWayland: уведомления приходят
+  по D-Bus, а не через X11; `dunstctl` рабочий — замена на mako/swaync
+  не обязательна.
+- Моста буфера X11↔Wayland в qtile-Wayland нет: X11↔X11 и Wayland↔Wayland
+  работают, кросс-буфер — нет. Поэтому обязателен Wayland-менеджер буфера
+  (cliphist + wl-clipboard) вместо clipmenu.
 - X11-only: `xdotool`, `xkill`, `clipmenu`, `feh`, `xbindkeys`, `xinput`,
   `numlockx`, `xset`.
+
+### 6.1 Qtile: Wayland
+
+Сделано в живых конфигах: трей — `widget.StatusNotifier()` из ядра qtile
+(extras не нужен), буфер — `cliphist` + `wl-copy` на `W-c`, обои —
+`qtile cmd-obj -o screen -f set_wallpaper -a <file> fill`, температура —
+`gammastep -P -O <temp>`, пароли — `wl-copy -n`.
+
+Раскладка: переключение — `Alt+Shift` через xkb (`grp:alt_shift_toggle`).
+Индикатор в баре читает ScrollLock LED USB-клавиатуры
+(`/sys/class/leds/input4::scrolllock/brightness`): wlroots сам обновляет LED
+при смене модификаторов (`wlr_keyboard_notify_modifiers` →
+`keyboard_led_update`), поэтому индикатор показывает реальную группу,
+пока активна эта клавиатура. Клик по индикатору в Wayland — no-op
+(`keyboard.sh change` выходит без действий): `xkb-switch` работает только
+с X11, а `wtype` не подходит — у каждого `wlr_keyboard` свой xkb-state
+(keyboard_group в qtile нет), и событие виртуальной клавиатуры меняет группу
+только у неё. `set_keymap` применяется ко всем клавиатурам, но LED не
+обновляет, поэтому клик через него оставлял бы индикатор врущим. Патч qtile
+не делаем — решено не пересобирать пакет.
+
+`restart` (`W-C-r`) в Wayland не поддерживается бэкендом
+(`supports_restarting = False`, `CommandError`), поэтому клавиша не
+объявлена; перезагрузка конфига — `W-S-r`.
+
+Календарь: `gsimplecal` (XWayland) в Wayland открывался по центру экрана —
+qtile игнорирует X11-запрос позиции окна. В `config.py` добавлен хук
+`client_managed`, который через 0.2 с ставит окно под виджетом часов
+(`clock.offsetx`, `bar.height + 15`). Матчинг по имени окна: `wm_class`
+на момент хука ещё пуст. `gsimplecal` без аргумента при повторном запуске
+останавливает уже открытый экземпляр (start/stop, так в его `--help`).
+
+Невозможно или не переносится: скругления и тени (picom), `xkill`,
+`kblock`, `xinput` в рантайме, «мышь на клавиатуре» (`xdotool`), блокировка
+экрана, мост буфера X11↔Wayland. Понятия `restart` в Wayland нет
+(композитор не перезапускается; для перезагрузки конфига — `reload_config`,
+клавиша `W-C-r` не объявлена). Пакет `wtype` после отказа от клика
+по раскладке не используется.
 
 ---
 
@@ -382,7 +439,7 @@ alacritty — основной, terminator — второй (split). Firefox, ht
 - [ ] столы: `W-1..0`, `W-S-1..0`, `W-x`, `W-S-x`;
 - [ ] окна: фокус/перенос/размер, `W-S-space`, `W-C-space`, `A-Tab`;
 - [ ] `Print`/`W-Print`/`W-S-Print`, громкость, яркость, VPN, обновления;
-- [ ] reload/restart/выход; меню питания;
+- [ ] reload/restart/выход; меню питания (Wayland: restart недоступен, только reload);
 - [ ] бар: модули, палитра, клики (столы/громкость/часы), трей;
 - [ ] Wayland: трей через StatusNotifier/tray-модуль, X11-часть не сломана;
 - [ ] автозапуск после логина: апплеты по одному, без дублей;
