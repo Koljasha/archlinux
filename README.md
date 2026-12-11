@@ -9,11 +9,6 @@
 ```
 
 ***
-#### Русская локализация включена по умолчанию; для изменения:
-* `./installer` строки : 11 - 12
-* `./chroot`    строки : 3 - 14
-* `./packages`  строки : 726 - 727
-
 #### Загрузитесь с [archlinux.iso](https://archlinux.org/download/), затем:
 * ждём несколько минут, пока обновятся репозитории (`cat /etc/pacman.d/mirrorlist` — обновление reflector.service)
 * `pacman -Sy pacman`; если ошибка, попробуйте:
@@ -91,11 +86,8 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 ```
 ***
 
-#### `hooks/` — для разработчиков
+#### Для разработчиков
 
-* изменение строк **русской локализации** из `packages` в `README.md`
-    * для автоматизации — скопируйте этот хук в `.git/hooks/`
-    * для ручного запуска — запустите его в каталоге `hooks/`
 * обновить кэш иконок для нового значка: `sudo gtk-update-icon-cache -f /usr/share/icons/hicolor/`
 ***
 ***
