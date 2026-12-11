@@ -1,0 +1,14 @@
+# clip-mirror-wayland.service — зеркалирование CLIPBOARD -> PRIMARY (Wayland)
+
+[Unit]
+Description=Clipboard to Primary mirror (Wayland)
+
+[Service]
+ExecCondition=%h/.config/scripts/is-wayland-session.sh
+ExecStart=%h/.config/scripts/clip-mirror-wayland.sh
+Restart=always
+RestartSec=3
+RuntimeMaxSec=6h
+
+[Install]
+WantedBy=default.target

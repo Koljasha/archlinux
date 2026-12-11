@@ -52,7 +52,8 @@
   (gammastep, nm-applet --indicator, `wl-paste --watch cliphist store`,
   обои qtile);
 - X11-only сервисы (`clipmenud`, `clip-mirror`, `setbg`) включаются по
-  `is-x11-session.sh`;
+  `is-x11-session.sh`; в Wayland им соответствуют `cliphist` и
+  `clip-mirror-wayland` (по `is-wayland-session.sh`);
 - env для нативных Wayland-приложений (`XKB_*`, `QT_QPA_PLATFORM`,
   `MOZ_ENABLE_WAYLAND`) задаётся в `~/.profile` (см. раздел 6).
 
@@ -75,8 +76,8 @@
   при необходимости дополнить;
 - `scripts/is-x11-session.sh` — добавить распознавание нового WM, если
   X11-only сервисы должны гаснуть;
-- systemd: `clipmenud`, `clip-mirror`, `setbg` остаются X11-only; при нужде
-  добавить Wayland-аналоги отдельными юнитами;
+- systemd: `clipmenud`, `clip-mirror`, `setbg` остаются X11-only; аналоги для
+  Wayland — отдельными юнитами (`clip-mirror-wayland` уже есть);
 - панель: **добавить** waybar/hyprpanel (модули и палитра — те же), polybar
   не трогать;
 - уведомления: добавить mako/swaync; буфер: добавить cliphist + wl-clipboard;
@@ -160,7 +161,8 @@
 | `kblock.py` | блокировка клавиатуры |
 | `keyboard.sh` | без аргумента — раскладка; `change` — следующая (Wayland: no-op, переключение только `Alt+Shift`) |
 | `autostart.sh` | `<wm>`; общий запуск сессии |
-| `is-x11-session.sh` | rc 0 только в X11 (для X11-only сервисов) |
+| `is-x11-session.sh` | rc 0 только в X11 (для X11-only сервисов); тип сессии — из `loginctl` |
+| `is-wayland-session.sh` | rc 0 только в Wayland (для Wayland-only сервисов) |
 
 Новая WM добавляет свою ветку в `workspaces.sh` (IPC WM) и, при необходимости,
 в `autostart.sh`; остальные скрипты переиспользуются.
@@ -224,8 +226,11 @@ alacritty — основной, terminator — второй (split). Firefox, ht
 ### 2.8 Сервисы (systemd --user)
 
 `clipmenud`, `clip-mirror` — только X11 (`ExecCondition=is-x11-session.sh`).
-`setbg` — `feh`, только X11. `yay_update`, `firefox-bookmarks-backup`,
-`gigaam-dictate` — от WM не зависят.
+`clip-mirror-wayland` — зеркало CLIPBOARD → PRIMARY для Wayland
+(`ExecCondition=is-wayland-session.sh`): `wl-paste --watch` + `wl-copy --primary`,
+нужно для вставки `Shift+Insert` после копирования из TUI (OSC 52 пишет только
+в CLIPBOARD). `setbg` — `feh`, только X11. `yay_update`,
+`firefox-bookmarks-backup`, `gigaam-dictate` — от WM не зависят.
 
 ---
 
@@ -383,6 +388,10 @@ alacritty — основной, terminator — второй (split). Firefox, ht
   он экспортируется в `~/.profile`.
 - `XDG_SESSION_TYPE` не задан при `startx`: autostart трактует это как X11
   (`is_x11` по умолчанию), иначе X11-команды не запустились бы.
+- `/proc/<qtile>/environ` в Wayland читается пустым (NUL-байты без пар
+  `VAR=value`), поэтому проверка сессии по `WAYLAND_DISPLAY` в environ всегда
+  давала «X11» и поднимала X11-only сервисы в Wayland. Тип сессии берём у
+  `loginctl show-session`, а сокет `wayland-*` — только как фолбэк.
 - dunst на Wayland работает через D-Bus + XWayland: уведомления приходят
   по D-Bus, а не через X11; `dunstctl` рабочий — замена на mako/swaync
   не обязательна.
@@ -398,6 +407,10 @@ alacritty — основной, terminator — второй (split). Firefox, ht
 (extras не нужен), буфер — `cliphist` + `wl-copy` на `W-c`, обои —
 `qtile cmd-obj -o screen -f set_wallpaper -a <file> fill`, температура —
 `gammastep -P -O <temp>`, пароли — `wl-copy -n`.
+
+Зеркало CLIPBOARD → PRIMARY для `Shift+Insert` — `clip-mirror-wayland.service`
+(`wl-paste --watch` + `wl-copy --primary`, пустой буфер PRIMARY не затирает);
+X11-аналог `clip-mirror` работает через `clipnotify`/`xclip`.
 
 Раскладка: переключение — `Alt+Shift` через xkb (`grp:alt_shift_toggle`).
 Индикатор в баре читает ScrollLock LED USB-клавиатуры
