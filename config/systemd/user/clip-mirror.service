@@ -4,7 +4,7 @@
 Description=Clipboard to Primary mirror (clip-mirror)
 
 [Service]
-ExecCondition=%h/.config/scripts/is-x11-session.sh
+ExecCondition=%h/.config/scripts/session-type.sh x11
 ExecStart=%h/.config/scripts/clip-mirror.sh
 Restart=always
 RestartSec=3

@@ -4,7 +4,7 @@
 Description=Clipboard to Primary mirror (Wayland)
 
 [Service]
-ExecCondition=%h/.config/scripts/is-wayland-session.sh
+ExecCondition=%h/.config/scripts/session-type.sh wayland
 ExecStart=%h/.config/scripts/clip-mirror-wayland.sh
 Restart=always
 RestartSec=3

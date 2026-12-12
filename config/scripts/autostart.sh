@@ -19,6 +19,20 @@ esac
 
 is_x11() { [ "${XDG_SESSION_TYPE:-x11}" = "x11" ]; }
 
+# Общие апплеты — в обеих сессиях
+#
+# Агент аутентификации PolicyKit — Gnome
+/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+
+# Уведомления
+dunst &
+
+# Апплет Bluetooth
+blueman-applet &
+
+# gammastep живёт только в Wayland: убираем остаток от прошлой сессии
+pkill -x gammastep 2>/dev/null
+
 if is_x11; then
     # Включаем NumLock
     numlockx on &
@@ -29,23 +43,12 @@ if is_x11; then
 
     # Отключаем пищалку
     xset -b &
-fi
 
-# Агент аутентификации PolicyKit — Gnome
-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+    # Дополнительные привязки
+    ~/.config/scripts/xbindkeys.sh &
 
-# Уведомления
-dunst &
-
-# Апплет Bluetooth
-blueman-applet &
-
-if is_x11; then
     # Прозрачность
     picom &
-
-    # Чистим gammastep, оставшийся от предыдущей Wayland-сессии
-    pkill -x gammastep 2>/dev/null
 
     # Апплет NetworkManager
     nm-applet &
@@ -73,8 +76,7 @@ if is_x11; then
     # Перезапускаем clip-mirror (обход бага)
     systemctl --user restart clip-mirror.service
 else
-    # Меняем цветовую температуру (без дублей от прошлой сессии)
-    pkill -x gammastep 2>/dev/null
+    # Меняем цветовую температуру
     /usr/bin/gammastep -O 4000 &
 
     # История буфера обмена Wayland (без дублей при повторном autostart)
@@ -84,11 +86,6 @@ else
 
     # Апплет NetworkManager
     nm-applet --indicator &
-fi
-
-if is_x11; then
-    # Дополнительные привязки
-    ~/.config/scripts/xbindkeys.sh &
 fi
 
 # Устанавливаем разрешение экрана для VirtualBox

@@ -8,7 +8,7 @@ Description=Set backgrounds service
 [Service]
 Type=oneshot
 ExecCondition=/usr/bin/bash -c 'pgrep -x "qtile|i3|openbox" > /dev/null'
-ExecCondition=/home/koljasha/.config/scripts/is-x11-session.sh
+ExecCondition=/home/koljasha/.config/scripts/session-type.sh x11
 ExecStart=/usr/bin/feh --randomize --bg-scale /run/mount/storage/local/backgrounds/
 
 [Install]
