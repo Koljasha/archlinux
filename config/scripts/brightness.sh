@@ -22,7 +22,7 @@ if [[ $1 == 'temperature' ]]; then
         "6500\0icon\x1fvideo-display"
     )
 
-    brightness=$(grep 'redshift' ~/.config/qtile/autostart.sh | awk '{print $NF}')
+    brightness=$(grep -hoE -- '-O [0-9]+' ~/.config/scripts/autostart.sh | grep -oE '[0-9]+' | head -1)
 
     brightness=$(printf '%b\n' "${options[@]}" |
         rofi -dmenu -l 3 -select "$brightness" -p Temperature)
@@ -32,8 +32,12 @@ if [[ $1 == 'temperature' ]]; then
         exit 0
     fi
     if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
-        # -O — одноразовое применение температуры, без фонового процесса
-        /usr/bin/gammastep -P -O "$brightness"
+        # В Wayland гаммой владеет ровно один клиент: параллельный запуск
+        # получает «Zero outputs support gamma adjustment». Поэтому меняем
+        # температуру перезапуском единственного демона.
+        pkill -x gammastep 2>/dev/null
+        sleep 0.3
+        setsid /usr/bin/gammastep -O "$brightness" >/dev/null 2>&1 &
     else
         /usr/bin/redshift -P -O "$brightness"
     fi
