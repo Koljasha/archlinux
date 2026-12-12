@@ -7,14 +7,46 @@ from keys import keys, mouse  # noqa: F401
 from libqtile import hook, qtile
 from libqtile.config import Screen
 
+######### Общее #########
+
+
+@hook.subscribe.startup_once
+def autostart():
+    subprocess.run([scripts["autostart"]], check=False)
+
+
+######### X11 #########
+# Специфика X11-бэкенда: EWMH-пометка окон, требующих внимания.
+if qtile.core.name == "x11":
+
+    @hook.subscribe.client_managed
+    def make_urgent(window):
+        """Пометить окно «требует внимания» (_NET_WM_STATE_DEMANDS_ATTENTION).
+
+        Ставим флаг окну, которое активировалось, пока фокус был на другом
+        окне, — чтобы бар/тасклист могли показать, что там что-то произошло.
+        """
+        if qtile.current_window is None or qtile.current_window.wid != window.wid:
+            atom = {qtile.core.conn.atoms["_NET_WM_STATE_DEMANDS_ATTENTION"]}
+            prev_state = set(window.window.get_property("_NET_WM_STATE", "ATOM", unpack=int))
+            new_state = prev_state | atom
+            window.window.set_property("_NET_WM_STATE", list(new_state))
+
+
+######### Wayland #########
+# Специфика Wayland-бэкенда: gsimplecal под часами и настройки устройств.
+# Документация: https://docs.qtile.org/en/latest/manual/wayland.html
 if qtile.core.name == "wayland":
     from libqtile.backend.wayland import InputConfig
     from libqtile.log_utils import logger
 
     @hook.subscribe.client_managed
     def place_gsimplecal(window):
-        """gsimplecal (XWayland) просит позицию по X11, qtile её игнорирует
-        и центрирует окно. Ставим календарь под виджетом часов."""
+        """Поставить gsimplecal под виджетом часов.
+
+        gsimplecal (XWayland) просит позицию по X11, qtile её игнорирует и
+        центрирует окно. Ждём появления окна и ставим его сами.
+        """
 
         def move():
             try:
@@ -39,26 +71,7 @@ if qtile.core.name == "wayland":
 
         qtile.call_later(0.2, move)
 
-
-@hook.subscribe.startup_once
-def autostart():
-    subprocess.run([scripts["autostart"]], check=False)
-
-
-if qtile.core.name == "x11":
-
-    @hook.subscribe.client_managed
-    def make_urgent(window):
-        if qtile.current_window is None or qtile.current_window.wid != window.wid:
-            atom = {qtile.core.conn.atoms["_NET_WM_STATE_DEMANDS_ATTENTION"]}
-            prev_state = set(window.window.get_property("_NET_WM_STATE", "ATOM", unpack=int))
-            new_state = prev_state | atom
-            window.window.set_property("_NET_WM_STATE", list(new_state))
-
-
-# Wayland: https://docs.qtile.org/en/latest/manual/wayland.html
-if qtile.core.name == "wayland":
-    # список устройств: qtile cmd-obj -o core -f get_inputs
+    # Устройства и раскладка. Список устройств: qtile cmd-obj -o core -f get_inputs
     wl_input_rules = {
         # Мышь
         "1149:4128:Kensington Expert Mouse": InputConfig(
