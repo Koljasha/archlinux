@@ -15,17 +15,24 @@ def autostart():
     subprocess.run([scripts["autostart"]], check=False)
 
 
-######### X11 #########
-# Специфика X11-бэкенда: EWMH-пометка окон, требующих внимания.
-if qtile.core.name == "x11":
+@hook.subscribe.client_managed
+def make_urgent(window):
+    """Пометить окно, требующее внимания.
 
-    @hook.subscribe.client_managed
-    def make_urgent(window):
-        """Пометить окно «требует внимания» (_NET_WM_STATE_DEMANDS_ATTENTION).
+    X11: выставить EWMH _NET_WM_STATE_DEMANDS_ATTENTION.
+    Wayland: EWMH-атомов нет — ставим window.urgent и будим виджеты бара
+    (фокус выставляется после client_managed, поэтому с задержкой).
+    """
+    if qtile.core.name == "wayland":
 
-        Ставим флаг окну, которое активировалось, пока фокус был на другом
-        окне, — чтобы бар/тасклист могли показать, что там что-то произошло.
-        """
+        def mark():
+            if window.defunct or qtile.current_window is window:  # ty: ignore[missing-union-attribute]
+                return
+            window.urgent = True
+            hook.fire("client_urgent_hint_changed", window)
+
+        qtile.call_later(0.2, mark)  # ty: ignore[missing-union-attribute]
+    else:
         if qtile.current_window is None or qtile.current_window.wid != window.wid:
             atom = {qtile.core.conn.atoms["_NET_WM_STATE_DEMANDS_ATTENTION"]}
             prev_state = set(window.window.get_property("_NET_WM_STATE", "ATOM", unpack=int))
