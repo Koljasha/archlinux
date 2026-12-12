@@ -3,7 +3,7 @@ import subprocess
 from typing import ClassVar
 
 import psutil
-from common import colors, scripts
+from common import IS_WAYLAND, colors, scripts
 from libqtile import bar, qtile, widget
 
 ######### Панели #########
@@ -257,19 +257,12 @@ my_bar = bar.Bar(
             padding=1,
         ),
         widget.Sep(padding=5),
-        widget.StatusNotifier() if qtile.core.name == "wayland" else widget.Systray(padding=1),
+        widget.StatusNotifier() if IS_WAYLAND else widget.Systray(padding=1),
         widget.Spacer(length=5),
-        # systray для X11 и StatusNotifier для Wayland
-        # https://qtile-extras.readthedocs.io/en/stable/manual/ref/widgets.html#statusnotifier
-        # yay -S qtile-extras python-dbus-fast
-        # widget.Systray() \
-        # if qtile.core.name == "x11" \
-        # else widget.StatusNotifier(),
+        # qtile-extras — сторонний набор дополнительных виджетов (AUR), не используется: https://qtile-extras.readthedocs.io/
     ],
     background=colors["dark_gray"],
     size=25,
     margin=(1, 1, 1, 1),  # [С В Ю З]
     opacity=0.95,
 )
-
-

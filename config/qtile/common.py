@@ -1,10 +1,21 @@
 import configparser
 import os
 
+from libqtile import qtile
 from libqtile.lazy import lazy
 
 mod = "mod4"
 alt = "mod1"
+
+# Backend текущего процесса qtile — единый источник для config/keys/bar.
+IS_WAYLAND = qtile.core.name == "wayland"
+IS_X11 = not IS_WAYLAND
+
+
+def x11_only(*bindings):
+    """Оставить биндинги только в X11-сессии (в Wayland они не объявляются)."""
+    return [] if IS_WAYLAND else list(bindings)
+
 
 #
 # Палитра — единый источник: ~/.config/colorschemes/palette.ini
@@ -75,5 +86,3 @@ def toggle_minimize(qtile):
     for window in qtile.current_group.windows:
         if hasattr(window, "toggle_minimize"):
             window.toggle_minimize()
-
-

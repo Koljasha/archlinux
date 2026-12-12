@@ -1,9 +1,8 @@
 import re
 
+from common import colors
 from libqtile import layout
 from libqtile.config import DropDown, Group, Match, ScratchPad
-
-from common import colors
 
 ######### Группы #########
 
@@ -15,12 +14,18 @@ groups = [
     Group("5: ", matches=Match(wm_class=re.compile(r"^(firefox)$")), layout="max"),
     Group("6: ", layout="max"),
     Group("7: ", matches=Match(wm_class=re.compile(r"^(vlc)$")), layout="max"),
-    Group("8: ", matches=Match(wm_class=re.compile(r"^(transmission\-gtk)$")), layout="max"),
+    Group(
+        "8: ",
+        matches=Match(
+            wm_class=re.compile(r"^(transmission\-gtk|com\.transmissionbt\.transmission)$")
+        ),
+        layout="max",
+    ),
     Group(
         "9: ",
         matches=Match(
             wm_class=re.compile(
-                r"^(VirtualBox\ Manager|VirtualBox\ Machine|Gnome\-boxes|TelegramDesktop)$"
+                r"^(VirtualBox\ Manager|VirtualBox\ Machine|Gnome\-boxes|TelegramDesktop|org\.telegram\.desktop)$"
             )
         ),
         layout="max",
