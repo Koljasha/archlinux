@@ -33,7 +33,9 @@ groups = [
     Group(
         "10: ",
         matches=Match(
-            wm_class=re.compile(r"^(org\.remmina\.Remmina|xfreerdp|gvncviewer|Google\-chrome)$")
+            wm_class=re.compile(
+                r"^(org\.remmina\.Remmina|xfreerdp|gvncviewer|Google\-chrome|google-chrome)$"
+            )
         ),
         layout="max",
     ),
