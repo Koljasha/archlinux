@@ -7,12 +7,9 @@
 
 ## 0. Как пользоваться
 
-1. Дать агенту этот файл и название новой WM.
-2. Агент читает этот документ **и** существующие конфиги (они — источник деталей).
-3. Сначала план и список того, что в новой WM невозможно/заменяется, затем правки.
-4. Рабочий шаблон запроса — в разделе 8.
-
-Направления развития (идеи, не руководство) — `wm-ideas.md`.
+Дать агенту файл и имя новой WM; читать этот документ **и** живые конфиги.
+Сначала — план и таблица «возможно / заменяется / невозможно», затем правки.
+Порядок работ — §4.2, шаблон запроса — §8; идеи — `wm-ideas.md`.
 
 ### 0.1 Жёсткие запреты
 
@@ -30,32 +27,19 @@
 - Arch Linux, Python 3.14, LightDM; конфиги — в `~/.config` (рабочие файлы).
 - `~/tmp/archlinux` — ручной слепок: не менять без отдельной явной команды,
   после работы сообщить список изменённых файлов для переноса.
-- Версии: qtile 0.37.1, i3 4.25.1, openbox 3.6.1, polybar 3.7.2,
-  alacritty 0.17, terminator 2.1.6, rofi 2.1.2 (wayland), dunst.
+- Версии: qtile 0.37.1, i3 (i3-wm) 4.25.1, openbox 3.6.1, polybar 3.7.2,
+  alacritty 0.17, terminator 2.1.6, rofi 2.1.2 (сборка с Wayland),
+  dunst 1.13.2.
 - Сессии: X11 — i3, openbox, qtile; Wayland — qtile. Session-файл — свой,
   с `Exec=` напрямую; пакетные файлы не перезаписывать (раздел 6).
 
-### 1.1 Текущая сборка заточена под X11
+### 1.1 Wayland: отличия
 
-Обвес и сервисы рассчитаны на X11; Wayland-ветка автозапуска минимальна
-(gammastep, `nm-applet --indicator`, `wl-paste --watch cliphist store`; обои —
-`config.py`/`setbg-wayland.sh`). Для Wayland-WM нужны замены (раздел 5) и
-отдельные юниты (раздел 2.8) — это проговаривают до правок.
-
-### 1.2 Wayland: что добавить
-
-Правило: X11-путь не ломаем, добавляем ветки и аналоги рядом.
-
-- `autostart.sh` — Wayland-ветка и условия, чтобы X11-часть не запускалась;
-- `workspaces.sh` — IPC нового WM (hyprctl/swaymsg), без `xdotool`;
-- `mouse_utils.sh`, `kblock.py`, `utils.sh lock` — X11-only (`xinput`, `Xlib`,
-  `i3lock`): добавить аналоги или зафиксировать «не работает»;
-- `screenshot.sh` — Wayland-ветка (grim/slurp/swappy) уже есть;
-- `session-type.sh` — распознавать новый WM, чтобы гасить X11-only сервисы;
-- systemd: Wayland-аналоги X11-only юнитов — отдельными юнитами.
-
-Иначе часть действий молча не работает. Замены панели, уведомлений, буфера
-и env — в разделе 5.
+Wayland-ветка автозапуска минимальна: gammastep, `nm-applet --indicator`,
+`wl-paste --watch cliphist store`, обои — `config.py`/`setbg-wayland.sh`.
+X11-путь не ломать: новое добавлять backend-ветками рядом с существующими.
+Контракт скриптов — §2.3, замены X11→Wayland — §5, env и тип сессии — §6,
+что не переносится — §6.1.
 
 ## 2. Инварианты (обязаны сохраниться)
 
@@ -76,7 +60,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 4. **Проверка до «готово»:** статический паритет для незатронутых окружений
    (набор команд/биндингов не изменился) + живой прогон в затронутом. Если
    менялся общий файл — отдельно проверяется его код-путь в остальных WM.
-5. **Отчёт:** строка «Влияние: qtile Wayland — …; qtile X11 / i3 / openbox —
+5. **Отчёт:** строка «Влияние: <затронутая сессия> — …; незатронутые окружения —
    не затронуто (или как именно)».
 6. **Перед правкой общего файла** — бэкап/снимок, откат одной командой.
 7. **Новая WM добавляется аддитивно**: свои конфиги, ветки и session-файл;
@@ -126,6 +110,10 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | Скретчпад | `W-BackSpace` (показать/скрыть) |
 | Мышь с клавиатуры | `W-Home` (режим) |
 
+Мышь с клавиатуры (`W-Home`, `xdotool`) есть только в X11 — qtile и i3.
+В Wayland и в новых WM её не реализуем: в qtile Wayland уже нет, в новых
+не предлагать.
+
 Если в новой WM клавиша невозможна — заменить минимально и **явно перечислить**
 замены в отчёте.
 
@@ -147,6 +135,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | `power.sh`, `password.sh` | меню (`password.sh generate`) |
 | `vpn_singbox.sh` | без аргумента — статус; `change` — toggle |
 | `updates.sh` | без аргумента — статус (polybar); `change` — окно |
+| `memory.sh` | без аргумента — вывод для модуля `memory_htop` (polybar) |
 | `shell.sh` | `alacritty\|terminator`, каталог из `/tmp/whereami` |
 | `mouse_utils.sh` | `left_right\|scroll_button` |
 | `utils.sh` | `picom\|lock\|desktop` |
@@ -157,9 +146,9 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | `clip-mirror-wayland.sh` | Wayland: зеркало CLIPBOARD → PRIMARY для `Shift+Insert` |
 | `session-type.sh` | `x11\|wayland`: rc 0 при совпадении с типом из `loginctl` |
 | `autostart.sh` | `<wm>`; общий запуск сессии |
+| `xbindkeys.sh` | X11-only, запускается из autostart |
 
 `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`, не в `scripts/` (3.2).
-Новая WM добавляет ветку в `workspaces.sh` и `autostart.sh`; прочее переиспользуется.
 
 ### 2.4 Палитра
 
@@ -184,19 +173,15 @@ i3 не умеет читать INI — там цвета продублиров
     `[bar/polybar]`, `inherit = bar/base`, `modules-left`;
   - запуск: `polybar/polybar.sh <wm>` из autostart;
   - `set_configs.sh` подставляет имена интерфейсов в `base.ini`.
-- **Модули (смысл сохранять):**
-  - слева — jgmenu + столы/раскладка (i3: `i3_workspaces`, `i3_layout`,
-    `i3_mode`; openbox: `minimize`, `ewmh`);
-  - центр — `polywins`;
-  - справа — `xkeyboard`, `pulseaudio`, `brightness`, `temperature`,
-    `memory_htop`, `filesystem`, `singbox`, `yay_update`, `date_click`;
-  - трей — справа.
+- **Модули (смысл сохранять):** слева — jgmenu, столы, раскладка;
+  центр — `polywins`; справа — громкость, яркость, температура, память,
+  диск, VPN, обновления, часы; трей — справа. Имена — в `base.ini`.
 - **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг;
   часы — gsimplecal; память — htop; диск — ncdu.
 - **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` и autostart. Если у WM
   свой бар (как у qtile) — решить: свой или polybar, не держать два.
-- **Wayland WM:** polybar не использовать; waybar/hyprpanel с теми же модулями
-  и палитрой из `palette.ini`, клики через IPC WM; X11-полибар не трогать.
+- **Wayland-панель** — waybar/hyprpanel; под qtile waybar не рекомендуется —
+  нет ext-workspace-v1 (см. `wm-ideas`, §waybar).
 - **Трей:** polybar — X11 tray; qtile в Wayland — `StatusNotifier`
   (ядро qtile, extras не нужен), `Systray` только в X11;
   в waybar — модуль `tray` (StatusNotifier).
@@ -206,8 +191,9 @@ i3 не умеет читать INI — там цвета продублиров
 `~/.config/scripts/autostart.sh <wm>`: общие апплеты, X11-ветка (picom,
 polybar по WM, feh, redshift, клип-сервисы) и Wayland-ветка (gammastep,
 `nm-applet --indicator`, `wl-paste --watch cliphist store`; обои —
-`setbg-wayland.sh`). WM-локальные файлы — тонкие обёртки. `gammastep` живёт
-только в Wayland: обе ветки перед запуском гасят дубли через `pkill -x gammastep`.
+`setbg-wayland.sh`). WM-локальные файлы — тонкие обёртки. `gammastep` — только
+в Wayland; `pkill -x gammastep` выполняется один раз до ветвления, не в обеих
+ветках.
 
 ### 2.7 Терминалы и приложения
 
@@ -220,7 +206,7 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 `clipmenud`, `clip-mirror` — только X11 (`ExecCondition=session-type.sh x11`).
 `clip-mirror-wayland` — зеркало CLIPBOARD → PRIMARY для Wayland
 (`ExecCondition=session-type.sh wayland`): `wl-paste --watch` + `wl-copy --primary`
-для `Shift+Insert` после копирования из TUI (OSC 52 пишет только в CLIPBOARD).
+для `Shift+Insert` после копирования из TUI.
 `setbg` — `feh`, только X11; `yay_update`, `firefox-bookmarks-backup`,
 `gigaam-dictate` — от WM не зависят. Тип сессии — `loginctl show-session -p Type`.
 
@@ -233,9 +219,8 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
   floating), `bar.py` (виджеты и бар).
 - Столы — группы `1: …`, ScratchPad вне нумерации; переключение и перенос —
   через IPC WM.
-- Свой бар (не polybar): SNI-трей в Wayland, X11-трей в X11.
 - Wayland: правила ввода (раскладка, ускорение, кнопка скролла), обои в
-  `Screen`, backend встроен (python-pywlroots не нужен).
+  `Screen`.
 - Проверка: `qtile check -c <config>`; reload перезагружает подмодули.
   IPC `qtile cmd-obj` — вызовы дорогие, минимизировать их число в скриптах.
 
@@ -261,7 +246,7 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
   `W-S-arrows` — привязка к половинам экрана.
 - Нет `W-m`, `W-S-m`, скретчпада и resize-режима — нормально для плавающего WM.
 - Терминалы: `W-Return` = alacritty, `W-S-Return` = `terminator -m`.
-- `menu.xml` генерируется `menu_maker.sh` (sed по номерам строк — хрупко).
+- `menu.xml` генерируется; ручные правки перетираются.
 - Автозапуск: `openbox-autostart` умеет `autostart.sh`; XDG-autostart
   (`/etc/xdg/autostart`) тоже срабатывает, дубли гасятся приложениями.
 - Проверка: `xmllint --noout --xinclude rc.xml`; `openbox --reconfigure`.
@@ -273,43 +258,29 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 Агент выдаёт команды установки и только после подтверждения пишет конфиги.
 
 - проверить уже установленное (`pacman -Q`), не предлагать лишнего;
-- точные имена пакетов для Arch (`pacman -Ss`/`-Si`), AUR — отдельно;
-- **AUR согласуются отдельно и сводятся к минимуму**; в плане Wayland их ноль;
+- имена пакетов уточнять `pacman -Ss`/`pacman -Si`, AUR — отдельно;
+- **AUR согласуются отдельно и сводятся к минимуму**;
 - разделить «обязательно» и «опционально», объяснить каждый;
 - **агент не устанавливает ничего сам**: готовые команды (`sudo pacman -S ...`)
   выполняет пользователь и подтверждает; затем проверка версии и конфиги.
 
-Минимальный набор для проверки:
+Минимальный набор по категориям:
 
-- WM/композитор + session-файл; порталы `xdg-desktop-portal` + backend
-  (hyprland/gtk); polkit-агент; `xorg-xwayland` для X11-приложений;
-- панель (waybar/hyprpanel либо уже имеющийся polybar), уведомления
-  (mako/swaync), буфер (cliphist + wl-clipboard);
-- lock/idle (hyprlock/hypridle), обои (hyprpaper/swaybg);
-- шрифты/иконки (Nerd Font), `qt5/6-wayland`;
-- из уже имеющегося: rofi (wayland), grim/slurp/swappy, pactl,
-  brightnessctl, gammastep — не дублировать.
-
-Пример для Hyprland (проверить актуальность): `hyprland`, `xdg-desktop-portal-hyprland`,
-`waybar`, `mako`, `cliphist`, `wl-clipboard`, `hyprlock`, `hypridle`, `hyprpaper`,
-`hyprpolkitagent`, `qt5-wayland`, `qt6-wayland`, `xorg-xwayland`.
+- WM/композитор и session-файл; порталы (`xdg-desktop-portal` + backend),
+  polkit-агент, XWayland для X11-приложений;
+- панель, уведомления, буфер, lock/idle, обои;
+- шрифты/иконки (Nerd Font), `qt5/6-wayland`; уже установленное не дублировать.
 
 ### 4.2 Порядок работ
 
-1. Прочитать файл и конфиги трёх WM; проверить версию/доки целевой WM живьём.
-2. Выдать команды установки (4.1) и дождаться подтверждения пользователя.
-3. Определить backend (X11/Wayland) и таблицу:
+1. Определить backend (X11/Wayland) и таблицу:
    «каноническая фича → возможно / заменяется на X / невозможно».
-4. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
+2. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
    **bar** → session/startup. Бар: X11 — `<wm>.conf` к polybar; Wayland —
    waybar/hyprpanel с той же палитрой и модулями.
-5. Переиспользовать скрипты; WM-ветки в `workspaces.sh`, `autostart.sh`,
+3. Переиспользовать скрипты; WM-ветки в `workspaces.sh`, `autostart.sh`,
    `session-type.sh`.
-6. Session-файл: `Exec=` напрямую, свой файл; пакетные в `/usr/share`
-   не перезаписывать (раздел 6).
-7. Wayland: env для порталов и приложений (`XKB_*`, `QT_QPA_PLATFORM`,
-   `MOZ_ENABLE_WAYLAND`); тип сессии — `loginctl show-session -p Type`.
-8. Прогнать критерии (раздел 7); отчёт: пакеты, изменения, замены,
+4. Прогнать критерии (раздел 7); отчёт: пакеты, изменения, замены,
    что не работает; репо — только по команде.
 
 ## 5. Замены для Wayland
@@ -330,38 +301,27 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 
 ## 6. Подводные камни
 
-- Пакетный `qtile.desktop` в Arch содержит прямой `Exec=qtile start`;
-  лаунчер из другой сборки может требовать отсутствующих юнитов — использовать `Exec=`.
-- LightDM ищет сессии в `/usr/share/lightdm/sessions`, `/usr/share/xsessions`,
-  `/usr/share/wayland-sessions`; свой файл — `Exec=`, пакетные не трогать.
+- Сессия: свой `.desktop`, `Exec=` напрямую; пакетные файлы не трогать.
+- Wayland-env задаётся в `~/.profile`; дублировать в конфиге WM не нужно.
+- Тип сессии — `loginctl show-session -p Type`; фолбэк — сокет `wayland-*`.
+- Температура: гаммой владеет один клиент; смена — перезапуск демона
+  `gammastep -O <temp>`.
 - i3: переменные из include не видны в родителе.
 - openbox: XInclude вставляет один элемент, обёртки-группы не годятся.
 - qtile reload перезагружает подмодули каталога конфига.
-- LightDM сорсит `$HOME/.profile` в обеих сессиях;
-  `XDG_SESSION_DESKTOP=qtile-wayland` попадает под общий regex, поэтому
-  Wayland-ветка env применяется; `XDG_CURRENT_DESKTOP` задаётся в `~/.profile`.
-- `XDG_SESSION_TYPE` не задан при `startx`: autostart трактует это как X11.
-- В Wayland `/proc/<qtile>/environ` не источник для определения сессии —
-  `loginctl show-session -p Type`, сокет `wayland-*` — фолбэк.
-- dunst на Wayland работает через D-Bus (`dunstctl`); mako/swaync — опция.
-- Моста буфера X11↔Wayland нет: нужен cliphist + wl-clipboard вместо clipmenu.
+- dunst на Wayland — через D-Bus (`dunstctl`); mako/swaync — опция.
 - X11-only: `xdotool`, `xkill`, `clipmenu`, `feh`, `xbindkeys`, `xinput`,
   `numlockx`, `xset`.
 
 ### 6.1 Qtile: Wayland
 
-- Трей — `StatusNotifier` из ядра qtile, extras не нужен.
-- Буфер — `cliphist` + `wl-copy` на `W-c`; зеркало PRIMARY — `clip-mirror-wayland.sh`.
-- Обои — `set_wallpaper`; конфиг — `config.py`/`setbg-wayland.sh` (`W-C-b`).
 - Раскладка — `Alt+Shift` через xkb; индикатор читает LED клавиатуры,
   клик по индикатору — no-op.
-- `restart` недоступен: только `reload` (`W-S-r`), `W-C-r` не объявляется.
-- Температура: гаммой владеет один клиент; смена — перезапуск
-  `gammastep -O <temp>`, параллельный one-shot получает «Zero outputs».
 - `gsimplecal` позиционируется хуком под часами.
 
 Не переносятся: скругления и тени (picom), `xkill`, блокировка клавиатуры,
-`xinput` в рантайме, «мышь с клавиатуры», блокировка экрана, мост буфера.
+`xinput` в рантайме, «мышь с клавиатуры» (`W-Home`, только X11 — qtile/i3;
+в новых WM не делаем), блокировка экрана, мост буфера.
 
 ## 7. Критерии приёмки
 
