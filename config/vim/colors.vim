@@ -4,7 +4,7 @@
 
 " настройка цветовой схемы
 if ! has('nvim')
-    colorscheme desert
+    colorscheme PaperColor
 else
     colorscheme catppuccin-mocha
 endif
