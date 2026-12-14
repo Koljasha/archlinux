@@ -93,7 +93,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | Громкость XF86 | `XF86AudioRaiseVolume/LowerVolume/Mute` |
 | Скриншот: весь / область / edit | `Print` / `W-Print` / `W-S-Print` |
 | Уведомления: закрыть / история | `W-S-n` / `W-C-n` |
-| VPN / обновления | `W-S-v` (i3/openbox) / `W-S-u` |
+| VPN / обновления | `W-S-v` / `W-S-u` |
 | Терминал / второй / ranger | `W-Return` / `W-S-Return` / `W-C-Return` |
 | Браузер / htop | `W-b` / `W-t` |
 | Fn-клавиши | `XF86Explorer/HomePage/Mail/Tools/Calculator` |
@@ -115,8 +115,8 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 не предлагать.
 
 Меню (`W-grave`, клик по иконке в баре) — `menu.sh` на rofi-dmenu с темой
-`~/.config/rofi/menu.rasi`. jgmenu заменён: конфиг `~/.config/jgmenu/`
-сохранён, привязок к нему нет ни в одном WM.
+`~/.config/rofi/menu.rasi`. Конфиг `~/.config/jgmenu/` не используется,
+привязок к нему нет ни в одном WM.
 
 Если в новой WM клавиша невозможна — заменить минимально и **явно перечислить**
 замены в отчёте.
@@ -128,31 +128,41 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 
 ### 2.3 Скрипты: контракт
 
-Все действия — через `~/.config/scripts/*`, не инлайном:
+Действия — через готовые скрипты (таблица ниже). Инлайн допустим только для
+команд самого WM и запуска приложений. Новые скрипты и WM-ветки — по согласованию.
 
 | Скрипт | Аргументы / поведение |
 |---|---|
 | `workspaces.sh` | `change\|move`; список столов у WM (qtile/i3/openbox) |
-| `screenshot.sh` | `full\|region\|edit`; X11 и Wayland |
+| `menu.sh` | rofi-dmenu, тема `menu.rasi`, 12 строк (10 пунктов + 2 разделителя) |
+| `calendar.sh` | rofi-dmenu (`cal`, ◀/▶), тема `cal.rasi`, правый край; X11 и Wayland |
+| `screenshot.sh` | `full\|region\|edit`; X11 — `maim`, Wayland — `grim`/`slurp`; правка — `swappy` |
 | `volume.sh` | без аргумента — вывод для бара; `change` — меню |
-| `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift (X11) / gammastep (Wayland) |
+| `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift / gammastep |
 | `power.sh` | меню; `exit\|suspend\|reboot\|poweroff` — действие без меню |
-| `password.sh` | меню; `generate` — новый пароль |
-| `vpn_singbox.sh` | без аргумента — статус; `change` — toggle |
-| `updates.sh` | без аргумента — статус (polybar); `change` — окно |
+| `password.sh` | меню; `generate` — `openssl` + буфер (`wl-copy` / `xsel`) |
+| `vpn_singbox.sh` | без аргумента — статус; `change` — toggle (`sudo systemctl`) |
+| `updates.sh` | polybar: статус / `change` — окно; в qtile любой вызов — окно |
 | `memory.sh` | без аргумента — вывод для модуля `memory_htop` (polybar) |
 | `shell.sh` | `alacritty\|terminator`, каталог из `/tmp/whereami` |
 | `mouse_utils.sh` | `left_right\|scroll_button` |
-| `utils.sh` | `picom\|lock\|desktop`; lock: i3lock (X11) / swaylock (Wayland), фон — обои |
-| `kblock.py` | блокировка клавиатуры |
-| `calendar.sh` | календарь в rofi-dmenu (`cal`, ◀/▶), одинаково в X11 и Wayland |
-| `keyboard.sh` | раскладка; `change` — следующая (Wayland: no-op, только `Alt+Shift`) |
-| `clipboard.sh` | Wayland (`W-c`): история `cliphist` через rofi, выбор → `wl-copy` |
-| `setbg-wayland.sh` | Wayland: обои (`W-C-b`); в qtile — также `config.py` |
-| `clip-mirror-wayland.sh` | Wayland: зеркало CLIPBOARD → PRIMARY для `Shift+Insert` |
+| `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` (X11) / `swaylock` (Wayland) |
+| `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
+| `keyboard.sh` | раскладка: X11 — `xkb-switch`, Wayland — LED `input4`; `change` — no-op |
+| `clipboard.sh` | Wayland (`W-c`): `cliphist` → rofi → `wl-copy`; в X11 — `clipmenu` |
+| `clip-mirror.sh` | X11: CLIPBOARD → PRIMARY (`clipnotify` + `xclip`), запуск юнитом |
+| `clip-mirror-wayland.sh` | Wayland: то же (`wl-paste --watch` → `wl-copy --primary`), юнит |
+| `setbg-wayland.sh` | Wayland: обои (`W-C-b`); пишет `~/.cache/last-wallpaper` для лока |
+| `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
 | `session-type.sh` | `x11\|wayland`: rc 0 при совпадении с типом из `loginctl` |
-| `autostart.sh` | `<wm>`; общий запуск сессии |
+| `autostart.sh` | `<wm>`; X11: picom/polybar/`feh`/клип; Wayland: gammastep, `wl-paste`, зеркало |
 | `xbindkeys.sh` | X11-only, запускается из autostart |
+
+Рантайм-зависимости (ставятся `packages`): `rofi` (темы `menu.rasi`/`cal.rasi`),
+`cal`, `dmenu`, `magick`, `swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`,
+`clipnotify`/`xclip`/`clipmenud`, `cliphist`/`wl-copy`/`wl-paste`,
+`grim`/`slurp`/`swappy`/`maim`, `pactl`/`brightnessctl`, `xdotool`/`wmctrl`/`jq`,
+`openssl`/`pass`/`gpg`/`xsel`, `python` + `psutil`.
 
 `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`, не в `scripts/` (3.2).
 
@@ -183,10 +193,10 @@ i3 не умеет читать INI — там цвета продублиров
   `~/.config/rofi/menu.rasi`), столы, раскладка; центр — `polywins`; справа —
   громкость, яркость, температура, память, диск, VPN, обновления, часы;
   трей — справа. Имена — в `base.ini`.
-- **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг;
-  часы — `calendar.sh` (тема `cal.rasi`, одиночный клик);
-  память — htop; диск — ncdu. Выбор пункта: меню — двойной клик,
-  календарь — одиночный левый.
+- **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг
+  (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
+  диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
+  `MouseDPrimary`), календарь — одиночный левый.
 - **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` и autostart. Если у WM
   свой бар (как у qtile) — решить: свой или polybar, не держать два.
 - **Wayland-панель** — waybar/hyprpanel; под qtile waybar не рекомендуется —
@@ -238,9 +248,9 @@ sway — `input <identifier> { … }`; niri — `input { … }` в KDL.
 |---|---|
 | `ScrollMethod button` | `scroll_method on_button_down` |
 | `ScrollButton 3` (Kensington) | `scroll_button 0x111` (BTN_RIGHT) |
-| `ScrollButton 9` (Elecom/Orbit) | `scroll_button 0x114` (BTN_EXTRA), проверить на устройстве |
+| `ScrollButton 9` (Elecom/Orbit) | `0x117` в qtile (`type:pointer`); для Elecom/Orbit проверить `0x114` |
 | `AccelSpeed 0.10` | `pointer_accel 0.10` (тот же диапазон) |
-| `ScrollPixelDistance 25` | задать нельзя; у Kensington дефолт libinput уже 25 |
+| `ScrollPixelDistance 25` | задать нельзя; фактическое значение проверить на устройстве |
 | `ScrollPixelDistance 30` (Elecom/Orbit) | задать нельзя — скролл будет чуть быстрее |
 | `ScrollButtonLock` | в qtile `InputConfig` нет; проверить в целевой WM |
 | `ButtonMapping` | аналога в libinput нет; при необходимости — `evsieve` |
@@ -303,6 +313,7 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 
 - проверить уже установленное (`pacman -Q`), не предлагать лишнего;
 - имена пакетов уточнять `pacman -Ss`/`pacman -Si`, AUR — отдельно;
+  зависимости скриптов — §2.3;
 - **AUR согласуются отдельно и сводятся к минимуму**;
 - разделить «обязательно» и «опционально», объяснить каждый;
 - **агент не устанавливает ничего сам**: готовые команды (`sudo pacman -S ...`)
@@ -341,7 +352,7 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 | xkill | закрытие окна средствами WM |
 | feh (обои) | обои WM (hyprpaper/swaybg/qtile) |
 | xbindkeys | биндинги WM |
-| i3lock | swaylock; фон — обои, фолбэк `-c 000000`, анимации нет |
+| i3lock | swaylock; фон — обои, jpeg/webp → `magick`, фолбэк `-c 000000` |
 | redshift | gammastep / hyprsunset |
 | xinput (мышь) | конфиг устройства WM |
 
@@ -362,7 +373,8 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 ### 6.1 Qtile: Wayland
 
 - Раскладка — `Alt+Shift` через xkb; индикатор читает LED клавиатуры,
-  клик по индикатору — no-op.
+  клик по индикатору — no-op. Путь LED (`input4`) захардкожен в
+  `keyboard.sh` — на другой машине сверить `/sys/class/leds/`.
 - Календарь — `calendar.sh`: rofi-dmenu (`cal`), одинаково в X11 и Wayland.
   Позицию в Wayland задаёт WM: клиент её не выбирает. Скрывать окно через
   `hide()` перед позиционированием нельзя — qtile 0.37.1 падает.
