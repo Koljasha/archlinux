@@ -67,7 +67,7 @@
     </keybind>
     <keybind key="W-grave">
       <action name="Execute">
-        <command>jgmenu_run</command>
+        <command>~/.config/scripts/menu.sh</command>
       </action>
     </keybind>
     <keybind key="W-a">

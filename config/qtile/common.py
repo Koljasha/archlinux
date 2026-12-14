@@ -31,6 +31,7 @@ scripts = {
     "autostart": os.path.expanduser("~/.config/qtile/autostart.sh"),
     "shell": os.path.expanduser("~/.config/scripts/shell.sh"),
     "power": os.path.expanduser("~/.config/scripts/power.sh"),
+    "menu": os.path.expanduser("~/.config/scripts/menu.sh"),
     "picom_restart": os.path.expanduser("~/.config/scripts/utils.sh picom"),
     "voice_dictation": os.path.expanduser("~/.local/opt/gigaam/dictate toggle"),
     "kblock": os.path.expanduser("~/.config/scripts/kblock.py"),

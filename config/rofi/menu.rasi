@@ -1,0 +1,70 @@
+/* Меню приложений и питания. База — android_notification.rasi (та же тёмная
+   тема, что у остальных rofi-меню), палитра и геометрия — от jgmenu. */
+@import "/home/koljasha/.config/rofi/android_notification.rasi"
+
+* {
+    font:                        "DejaVu Sans Mono 11";
+    background:                  rgba ( 43, 48, 59, 100 % );
+    normal-background:           rgba ( 43, 48, 59, 100 % );
+    alternate-normal-background: rgba ( 43, 48, 59, 100 % );
+    urgent-background:           rgba ( 43, 48, 59, 100 % );
+    active-background:           rgba ( 43, 48, 59, 100 % );
+    foreground:                  rgba ( 143, 161, 179, 100 % );
+    normal-foreground:           rgba ( 143, 161, 179, 100 % );
+    alternate-normal-foreground: rgba ( 143, 161, 179, 100 % );
+    selected-normal-background:  rgba ( 74, 85, 104, 100 % );
+    selected-normal-foreground:  rgba ( 229, 233, 240, 100 % );
+}
+
+window {
+    width:         250px;
+    location:      northwest;
+    x-offset:      8px;
+    y-offset:      30px;
+    padding:       4px;
+    border:        1px;
+    border-color:  rgba ( 143, 161, 179, 60 % );
+    border-radius: 0px;
+}
+
+mainbox {
+    padding: 0;
+}
+
+inputbar {
+    padding: 2px;
+}
+
+prompt {
+    enabled:       true;
+    text-color:    rgba ( 143, 161, 179, 100 % );
+    padding:       0px 2px 0px 0px;
+}
+
+textbox-prompt-colon {
+    enabled: false;
+}
+
+listview {
+    lines:        12;
+    fixed-height: true;
+    scrollbar:    false;
+    columns:      1;
+    spacing:      1px;
+    padding:      2px 0px 0px;
+    border:       0;
+}
+
+element {
+    padding: 2px 4px;
+    spacing: 6px;
+}
+
+element-text {
+    background-color: inherit;
+    text-color:       inherit;
+}
+
+element-icon {
+    size: 20px;
+}

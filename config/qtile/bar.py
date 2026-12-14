@@ -123,7 +123,7 @@ my_bar = bar.Bar(
         widget.Spacer(length=5),
         widget.TextBox(
             fmt=f"<span color='{colors['red']}'></span> {{}}",
-            mouse_callbacks={"Button1": lambda: qtile.spawn("jgmenu_run")},
+            mouse_callbacks={"Button1": lambda: qtile.spawn(f"{scripts['menu']}")},
             padding=1,
         ),
         widget.Sep(padding=3),

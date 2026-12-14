@@ -83,7 +83,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | Сменить обои | `W-C-b` |
 | xkill / reboot | `C-A-Delete` / `W-C-A-Delete` |
 | Мышь: рука / кнопка скролла | `W-C-m` / `W-S-m` |
-| dmenu / jgmenu | `W-d` / `W-grave` |
+| dmenu / menu.sh (rofi) | `W-d` / `W-grave` |
 | rofi: drun / run / window | `W-a` / `W-S-a` / `W-Tab` |
 | Яркость / температура | `W-S-z` / `W-C-t` |
 | Буфер обмена | `W-c` |
@@ -113,6 +113,10 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 Мышь с клавиатуры (`W-Home`, `xdotool`) есть только в X11 — qtile и i3.
 В Wayland и в новых WM её не реализуем: в qtile Wayland уже нет, в новых
 не предлагать.
+
+Меню (`W-grave`, клик по иконке в баре) — `menu.sh` на rofi-dmenu с темой
+`~/.config/rofi/menu.rasi`. jgmenu заменён: его пакет и конфиг
+`~/.config/jgmenu/` сохранены, но привязок к нему нет ни в одном WM.
 
 Если в новой WM клавиша невозможна — заменить минимально и **явно перечислить**
 замены в отчёте.
@@ -173,9 +177,10 @@ i3 не умеет читать INI — там цвета продублиров
     `[bar/polybar]`, `inherit = bar/base`, `modules-left`;
   - запуск: `polybar/polybar.sh <wm>` из autostart;
   - `set_configs.sh` подставляет имена интерфейсов в `base.ini`.
-- **Модули (смысл сохранять):** слева — jgmenu, столы, раскладка;
-  центр — `polywins`; справа — громкость, яркость, температура, память,
-  диск, VPN, обновления, часы; трей — справа. Имена — в `base.ini`.
+- **Модули (смысл сохранять):** слева — `menu.sh` (rofi-dmenu, тема
+  `~/.config/rofi/menu.rasi`), столы, раскладка; центр — `polywins`; справа —
+  громкость, яркость, температура, память, диск, VPN, обновления, часы;
+  трей — справа. Имена — в `base.ini`.
 - **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг;
   часы — gsimplecal; память — htop; диск — ncdu.
 - **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` и autostart. Если у WM

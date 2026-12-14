@@ -1,8 +1,8 @@
 ^sep()
-Lock,/home/username/.config/scripts/utils.sh lock,system-lock-screen
+Lock,/home/koljasha/.config/scripts/utils.sh lock,system-lock-screen
 Exit,^checkout(exit),system-shutdown
 ^tag(exit)
-Exit,/home/username/.config/scripts/power.sh exit,system-log-out
+Exit,/home/koljasha/.config/scripts/power.sh exit,system-log-out
 Suspend,systemctl -i suspend,system-suspend
 Reboot,systemctl -i reboot,system-reboot
 Poweroff,systemctl -i poweroff,system-shutdown

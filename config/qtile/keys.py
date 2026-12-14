@@ -74,7 +74,7 @@ keys = [
     ),
     ######### Меню #########
     Key([mod], "d", lazy.spawn("dmenu_run -b -i"), desc="Запустить dmenu"),
-    Key([mod], "grave", lazy.spawn("jgmenu_run"), desc="Запустить jgmenu"),
+    Key([mod], "grave", lazy.spawn(scripts["menu"]), desc="Меню"),
     Key([mod], "a", lazy.spawn("rofi -show drun"), desc="Запустить rofi drun"),
     Key([mod, "shift"], "a", lazy.spawn("rofi -show run"), desc="Запустить rofi run"),
     Key([mod], "Tab", lazy.spawn("rofi -show window"), desc="Запустить rofi window"),

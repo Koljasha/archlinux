@@ -172,8 +172,8 @@
             <item label="Htop"> <action name="Execute">
                 <execute>gnome-terminal -e htop</execute>
             </action> </item>
-            <item label="jgmenu"> <action name="Execute">
-                <execute>jgmenu_run</execute>
+            <item label="menu"> <action name="Execute">
+                <execute>~/.config/scripts/menu.sh</execute>
             </action> </item>
             <item label="pstree"> <action name="Execute">
                 <execute>gnome-terminal -e pstree</execute>

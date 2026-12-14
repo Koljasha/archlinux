@@ -2,9 +2,12 @@
 
 #
 # Комбинированный скрипт управления питанием и выхода из оконного менеджера
-# Использование: 
+# Использование:
 #   ./power.sh        - показывает меню питания (полное меню)
-#   ./power.sh exit   - только выходит из WM (для jgmenu)
+#   ./power.sh exit   - только выходит из WM (для menu.sh)
+#   ./power.sh suspend - увести в сон
+#   ./power.sh reboot  - перезагрузить систему
+#   ./power.sh poweroff - выключить систему
 #
 
 # Функция выхода из оконного менеджера
@@ -24,31 +27,46 @@ if [[ "$1" == "exit" ]]; then
     exit 0
 fi
 
+# Аргументы для menu.sh: действия без показа меню
+if [[ "$1" == "suspend" ]]; then
+    systemctl -i suspend
+    exit 0
+fi
+
+if [[ "$1" == "reboot" ]]; then
+    systemctl -i reboot
+    exit 0
+fi
+
+if [[ "$1" == "poweroff" ]]; then
+    systemctl -i poweroff
+    exit 0
+fi
+
 declare -a options=(
-"Exit\0icon\x1fsystem-log-out"
-"Suspend\0icon\x1fsystem-suspend"
-"Reboot\0icon\x1fsystem-reboot"
-"PowerOff\0icon\x1fsystem-shutdown"
+    "Exit\0icon\x1fsystem-log-out"
+    "Suspend\0icon\x1fsystem-suspend"
+    "Reboot\0icon\x1fsystem-reboot"
+    "PowerOff\0icon\x1fsystem-shutdown"
 )
 
-choice=$(printf '%b\n' "${options[@]}" \
-        | rofi -dmenu -i -l 2 -p Exit)
-        # | dmenu -b -i -p Exit:`
+choice=$(printf '%b\n' "${options[@]}" |
+    rofi -dmenu -i -l 2 -p Exit -icon-theme Adwaita)
+# | dmenu -b -i -p Exit:`
 
 case $choice in
-        Exit)
-                exit_wm
-                ;;
-        Suspend)
-                systemctl -i suspend
-                ;;
-        Reboot)
-                systemctl -i reboot
-                ;;
-        PowerOff)
-                systemctl -i poweroff
-                ;;
-        *)
-                ;;
+Exit)
+    exit_wm
+    ;;
+Suspend)
+    systemctl -i suspend
+    ;;
+Reboot)
+    systemctl -i reboot
+    ;;
+PowerOff)
+    systemctl -i poweroff
+    ;;
+*)
+    ;;
 esac
-
