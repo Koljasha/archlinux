@@ -19,4 +19,3 @@ elif [[ $1 == 'terminator' ]]; then
         terminator --working-directory="$WHEREAMI"
     fi
 fi
-

@@ -18,3 +18,8 @@ if [[ -z $wallpaper ]]; then
 fi
 
 qtile cmd-obj -o screen -f set_wallpaper -a "$wallpaper" fill
+
+# Запоминаем текущие обои: их использует блокировка экрана (utils.sh lock)
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
+mkdir -p "${cache%/*}"
+printf '%s\n' "$wallpaper" >"$cache"

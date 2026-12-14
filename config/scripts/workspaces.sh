@@ -63,11 +63,12 @@ i3)
     current=${current%%:*}
     ;;
 openbox)
+    desktops=$(wmctrl -d)
     while read -r index _; do
         displays+=("$((index + 1))")
         targets+=("$index")
-    done < <(wmctrl -d)
-    current=$(wmctrl -d | awk '$2 == "*" { print $1 + 1 }')
+    done <<<"$desktops"
+    current=$(awk '$2 == "*" { print $1 + 1 }' <<<"$desktops")
     ;;
 esac
 

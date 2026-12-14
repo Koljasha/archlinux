@@ -41,42 +41,10 @@ def make_urgent(window):
 
 
 ######### Wayland #########
-# Специфика Wayland-бэкенда: gsimplecal под часами и настройки устройств.
+# Специфика Wayland-бэкенда: настройки устройств.
 # Документация: https://docs.qtile.org/en/latest/manual/wayland.html
 if qtile.core.name == "wayland":
     from libqtile.backend.wayland import InputConfig
-    from libqtile.log_utils import logger
-
-    @hook.subscribe.client_managed
-    def place_gsimplecal(window):
-        """Поставить gsimplecal под виджетом часов.
-
-        gsimplecal (XWayland) просит позицию по X11, qtile её игнорирует и
-        центрирует окно. Ждём появления окна и ставим его сами.
-        """
-
-        def move():
-            try:
-                wm_class = str(getattr(window, "wm_class", "") or "").lower()
-                name = str(getattr(window, "name", "") or "").lower()
-                if "gsimplecal" not in wm_class and "gsimplecal" not in name:
-                    return
-                if not window.floating:
-                    window.toggle_floating()
-                screen = qtile.current_screen
-                bar = screen.top
-                clock = next((w for w in bar.widgets if w.__class__.__name__ == "Clock"), None)
-                width = window.width or 180
-                if clock is not None:
-                    x = clock.offsetx + (clock.width - width) // 2
-                else:
-                    x = screen.width - width - 40
-                x = max(0, min(x, screen.width - width))
-                window.set_position_floating(x, bar.height + 15)
-            except Exception:  # noqa: BLE001 — хук не должен ломать WM
-                logger.exception("Не удалось позиционировать gsimplecal")
-
-        qtile.call_later(0.2, move)
 
     # Устройства и раскладка. Список устройств: qtile cmd-obj -o core -f get_inputs
     wl_input_rules = {

@@ -252,7 +252,7 @@ my_bar = bar.Bar(
         widget.Sep(padding=5),
         widget.Clock(
             format="%A %Y-%m-%d %H:%M:%S",
-            mouse_callbacks={"Button1": lambda: qtile.spawn("gsimplecal")},
+            mouse_callbacks={"Button1": lambda: qtile.spawn(scripts["calendar"])},
             fmt=" {}",
             padding=1,
         ),

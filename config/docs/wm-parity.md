@@ -83,7 +83,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | Сменить обои | `W-C-b` |
 | xkill / reboot | `C-A-Delete` / `W-C-A-Delete` |
 | Мышь: рука / кнопка скролла | `W-C-m` / `W-S-m` |
-| dmenu / menu.sh (rofi) | `W-d` / `W-grave` |
+| dmenu / menu.sh (rofi) | `W-d` (только X11) / `W-grave` |
 | rofi: drun / run / window | `W-a` / `W-S-a` / `W-Tab` |
 | Яркость / температура | `W-S-z` / `W-C-t` |
 | Буфер обмена | `W-c` |
@@ -93,7 +93,7 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | Громкость XF86 | `XF86AudioRaiseVolume/LowerVolume/Mute` |
 | Скриншот: весь / область / edit | `Print` / `W-Print` / `W-S-Print` |
 | Уведомления: закрыть / история | `W-S-n` / `W-C-n` |
-| VPN / обновления | `W-S-v` / `W-S-u` |
+| VPN / обновления | `W-S-v` (i3/openbox) / `W-S-u` |
 | Терминал / второй / ranger | `W-Return` / `W-S-Return` / `W-C-Return` |
 | Браузер / htop | `W-b` / `W-t` |
 | Fn-клавиши | `XF86Explorer/HomePage/Mail/Tools/Calculator` |
@@ -115,8 +115,8 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 не предлагать.
 
 Меню (`W-grave`, клик по иконке в баре) — `menu.sh` на rofi-dmenu с темой
-`~/.config/rofi/menu.rasi`. jgmenu заменён: его пакет и конфиг
-`~/.config/jgmenu/` сохранены, но привязок к нему нет ни в одном WM.
+`~/.config/rofi/menu.rasi`. jgmenu заменён: конфиг `~/.config/jgmenu/`
+сохранён, привязок к нему нет ни в одном WM.
 
 Если в новой WM клавиша невозможна — заменить минимально и **явно перечислить**
 замены в отчёте.
@@ -136,14 +136,16 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | `screenshot.sh` | `full\|region\|edit`; X11 и Wayland |
 | `volume.sh` | без аргумента — вывод для бара; `change` — меню |
 | `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift (X11) / gammastep (Wayland) |
-| `power.sh`, `password.sh` | меню (`password.sh generate`) |
+| `power.sh` | меню; `exit\|suspend\|reboot\|poweroff` — действие без меню |
+| `password.sh` | меню; `generate` — новый пароль |
 | `vpn_singbox.sh` | без аргумента — статус; `change` — toggle |
 | `updates.sh` | без аргумента — статус (polybar); `change` — окно |
 | `memory.sh` | без аргумента — вывод для модуля `memory_htop` (polybar) |
 | `shell.sh` | `alacritty\|terminator`, каталог из `/tmp/whereami` |
 | `mouse_utils.sh` | `left_right\|scroll_button` |
-| `utils.sh` | `picom\|lock\|desktop` |
+| `utils.sh` | `picom\|lock\|desktop`; lock: i3lock (X11) / swaylock (Wayland), фон — обои |
 | `kblock.py` | блокировка клавиатуры |
+| `calendar.sh` | календарь в rofi-dmenu (`cal`, ◀/▶), одинаково в X11 и Wayland |
 | `keyboard.sh` | раскладка; `change` — следующая (Wayland: no-op, только `Alt+Shift`) |
 | `clipboard.sh` | Wayland (`W-c`): история `cliphist` через rofi, выбор → `wl-copy` |
 | `setbg-wayland.sh` | Wayland: обои (`W-C-b`); в qtile — также `config.py` |
@@ -182,7 +184,9 @@ i3 не умеет читать INI — там цвета продублиров
   громкость, яркость, температура, память, диск, VPN, обновления, часы;
   трей — справа. Имена — в `base.ini`.
 - **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг;
-  часы — gsimplecal; память — htop; диск — ncdu.
+  часы — `calendar.sh` (тема `cal.rasi`, одиночный клик);
+  память — htop; диск — ncdu. Выбор пункта: меню — двойной клик,
+  календарь — одиночный левый.
 - **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` и autostart. Если у WM
   свой бар (как у qtile) — решить: свой или polybar, не держать два.
 - **Wayland-панель** — waybar/hyprpanel; под qtile waybar не рекомендуется —
@@ -194,9 +198,9 @@ i3 не умеет читать INI — там цвета продублиров
 ### 2.6 Автозапуск
 
 `~/.config/scripts/autostart.sh <wm>`: общие апплеты, X11-ветка (picom,
-polybar по WM, feh, redshift, клип-сервисы) и Wayland-ветка (gammastep,
+polybar по WM, `feh` (стандартные обои) + кэш, redshift, клип-сервисы) и Wayland-ветка (gammastep,
 `nm-applet --indicator`, `wl-paste --watch cliphist store`; обои —
-`setbg-wayland.sh`). WM-локальные файлы — тонкие обёртки. `gammastep` — только
+`config.py`, смена — `W-C-b`). WM-локальные файлы — тонкие обёртки. `gammastep` — только
 в Wayland; `pkill -x gammastep` выполняется один раз до ветвления, не в обеих
 ветках.
 
@@ -211,8 +215,12 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 `clipmenud`, `clip-mirror` — только X11 (`ExecCondition=session-type.sh x11`).
 `clip-mirror-wayland` — зеркало CLIPBOARD → PRIMARY для Wayland
 (`ExecCondition=session-type.sh wayland`): `wl-paste --watch` + `wl-copy --primary`
-для `Shift+Insert` после копирования из TUI.
-`setbg` — `feh`, только X11; `yay_update`, `firefox-bookmarks-backup`,
+для `Shift+Insert` после копирования из TUI. `ExecCondition` проверяется только
+при старте user-manager, поэтому вход в Wayland из X11 требует
+`systemctl --user restart clip-mirror-wayland` — это делает `autostart.sh`.
+В X11-ветке он перезапускает `clipmenud` и `clip-mirror`, в Wayland-ветке —
+останавливает `clipmenud`, `clip-mirror`, `setbg`.
+`setbg` — `feh --randomize`, только X11 (юнит отключён); `yay_update`, `firefox-bookmarks-backup`,
 `gigaam-dictate` — от WM не зависят. Тип сессии — `loginctl show-session -p Type`.
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
@@ -333,7 +341,7 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 | xkill | закрытие окна средствами WM |
 | feh (обои) | обои WM (hyprpaper/swaybg/qtile) |
 | xbindkeys | биндинги WM |
-| i3lock | hyprlock/swaylock |
+| i3lock | swaylock; фон — обои, фолбэк `-c 000000`, анимации нет |
 | redshift | gammastep / hyprsunset |
 | xinput (мышь) | конфиг устройства WM |
 
@@ -355,18 +363,23 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 
 - Раскладка — `Alt+Shift` через xkb; индикатор читает LED клавиатуры,
   клик по индикатору — no-op.
-- `gsimplecal` позиционируется хуком под часами.
+- Календарь — `calendar.sh`: rofi-dmenu (`cal`), одинаково в X11 и Wayland.
+  Позицию в Wayland задаёт WM: клиент её не выбирает. Скрывать окно через
+  `hide()` перед позиционированием нельзя — qtile 0.37.1 падает.
+
+Блокировка экрана — `swaylock -i` (обои), фолбэк `-c 000000`.
 
 Не переносятся: скругления и тени (picom), `xkill`, блокировка клавиатуры,
 `xinput` в рантайме, «мышь с клавиатуры» (`W-Home`, только X11 — qtile/i3;
-в новых WM не делаем), блокировка экрана, мост буфера.
+в новых WM не делаем), мост буфера.
 
 ## 7. Критерии приёмки
 
 - [ ] другие сессии и WM не затронуты: qtile X11, qtile Wayland, i3, openbox
       (и любая ранее добавленная WM);
 - [ ] терминалы: `W-Return`, `W-S-Return`, `W-C-Return`;
-- [ ] меню: `W-d`, `W-a`, `W-S-a`, `W-Tab`, `W-grave`;
+- [ ] меню: `W-d` (X11), `W-a`, `W-S-a`, `W-Tab`, `W-grave`;
+- [ ] календарь по клику на часы; lock: обои, снятие паролем;
 - [ ] столы: `W-1..0`, `W-S-1..0`, `W-x`, `W-S-x`;
 - [ ] трекбол: скролл назначенной кнопкой, ускорение как в X11,
       курсор не «улетает»; X11-конфиг `70-trackball.conf` не изменён;

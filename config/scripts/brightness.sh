@@ -26,8 +26,6 @@ if [[ $1 == 'temperature' ]]; then
 
     brightness=$(printf '%b\n' "${options[@]}" |
         rofi -dmenu -l 3 -select "$brightness" -p Temperature)
-    # смена на dmenu -> переместить выше rofi
-    # | dmenu -b -i -p Brightness:`
     if [[ $brightness == "" ]]; then
         exit 0
     fi
@@ -98,8 +96,6 @@ declare -a options=(
 
 brightness=$(printf '%b\n' "${options[@]}" |
     rofi -dmenu -l 3 -select "$brightness" -p Brightness)
-# смена на dmenu -> переместить выше rofi
-# | dmenu -b -i -p Brightness:`
 if [[ $brightness == "" ]]; then
     exit 0
 fi

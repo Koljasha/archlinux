@@ -24,8 +24,8 @@ declare -a options=(
 )
 
 choice=$(printf '%b\n' "${options[@]}" |
-    rofi -dmenu -i -no-custom -show-icons -l 12 -p "Menu: " \
-        -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi")
+    rofi -dmenu -i -no-custom -show-icons \
+        -l 12 -p "Menu: " -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi")
 
 case $choice in
 Alacritty)

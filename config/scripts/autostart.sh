@@ -64,8 +64,11 @@ if is_x11; then
         ;;
     esac
 
-    # Фоновое изображение
+    # Фоновое изображение (стандартные обои) + кэш пути для локера
     feh --bg-scale /usr/share/backgrounds/archlinux/simple.png &
+    wallpaper_cache=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
+    mkdir -p "${wallpaper_cache%/*}"
+    printf '%s\n' /usr/share/backgrounds/archlinux/simple.png >"$wallpaper_cache"
 
     # Меняем цветовую температуру
     /usr/bin/redshift -P -O 4000
@@ -84,9 +87,13 @@ else
         wl-paste --watch cliphist store &
     fi
 
+    # Перезапускаем зеркало CLIPBOARD -> PRIMARY: ExecCondition юнита
+    # проверяется только при старте user-manager, в другую сессию — вручную
+    systemctl --user restart clip-mirror-wayland.service
+
+    # X11-сервисы буфера и обоев в Wayland не нужны (их держит X11-ветка)
+    systemctl --user stop clipmenud.service clip-mirror.service setbg.service
+
     # Апплет NetworkManager
     nm-applet --indicator &
 fi
-
-# Устанавливаем разрешение экрана для VirtualBox
-# xrandr -s 1360x768 &

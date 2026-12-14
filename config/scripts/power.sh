@@ -21,27 +21,31 @@ exit_wm() {
     fi
 }
 
-# Если первый аргумент "exit" — просто выходим из WM
-if [[ "$1" == "exit" ]]; then
-    exit_wm
-    exit 0
-fi
+# Действие питания: exit — выход из WM, остальные — systemctl
+do_power_action() {
+    case "$1" in
+    exit)
+        exit_wm
+        ;;
+    suspend)
+        systemctl -i suspend
+        ;;
+    reboot)
+        systemctl -i reboot
+        ;;
+    poweroff)
+        systemctl -i poweroff
+        ;;
+    esac
+}
 
 # Аргументы для menu.sh: действия без показа меню
-if [[ "$1" == "suspend" ]]; then
-    systemctl -i suspend
+case "$1" in
+exit | suspend | reboot | poweroff)
+    do_power_action "$1"
     exit 0
-fi
-
-if [[ "$1" == "reboot" ]]; then
-    systemctl -i reboot
-    exit 0
-fi
-
-if [[ "$1" == "poweroff" ]]; then
-    systemctl -i poweroff
-    exit 0
-fi
+    ;;
+esac
 
 declare -a options=(
     "Exit\0icon\x1fsystem-log-out"
@@ -56,16 +60,16 @@ choice=$(printf '%b\n' "${options[@]}" |
 
 case $choice in
 Exit)
-    exit_wm
+    do_power_action exit
     ;;
 Suspend)
-    systemctl -i suspend
+    do_power_action suspend
     ;;
 Reboot)
-    systemctl -i reboot
+    do_power_action reboot
     ;;
 PowerOff)
-    systemctl -i poweroff
+    do_power_action poweroff
     ;;
 *)
     ;;

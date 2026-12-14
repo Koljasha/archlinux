@@ -192,15 +192,6 @@
             <item label="Calculator"> <action name="Execute">
                 <execute>gnome-calculator</execute>
             </action> </item>
-            <item label="Console Matrix (Text)"> <action name="Execute">
-                <execute>gnome-terminal -e cmatrix</execute>
-            </action> </item>
-            <item label="Console Matrix (Virtual Console)"> <action name="Execute">
-                <execute>gnome-terminal -e cmatrix -l</execute>
-            </action> </item>
-            <item label="Console Matrix (X11)"> <action name="Execute">
-                <execute>cmatrix -x</execute>
-            </action> </item>
             <item label="Info"> <action name="Execute">
                 <execute>gnome-terminal -e info</execute>
             </action> </item>

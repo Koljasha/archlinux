@@ -28,16 +28,18 @@ kblock.py — блокировка клавиатуры в X11 с разблок
 
            sudo pacman -S python-xlib
 
-    2) Разместите этот файл, например, в ~/.local/bin:
+    2) Скрипт уже лежит по пути ~/.config/scripts/kblock.py и исполняем;
+       копировать его в ~/.local/bin не требуется.
 
-           install -Dm755 kblock.py ~/.local/bin/kblock.py
+    3) Запуск привязан к хоткею в ~/.config/qtile/keys.py (только X11) через
+       scripts из ~/.config/qtile/common.py, где mod = "mod4" (Win/Super):
 
-    3) Привяжите запуск к хоткею в конфиге Qtile
-       (~/.config/qtile/config.py), где mod = "mod4" (клавиша Win/Super):
+           # ~/.config/qtile/common.py
+           "kblock": os.path.expanduser("~/.config/scripts/kblock.py"),
 
-           from libqtile.config import Key
-           Key([mod], "Pause", lazy.spawn("kblock.py"),
-               desc="Блокировка/разблокировка клавиатуры"),
+           # ~/.config/qtile/keys.py
+           *x11_only(Key([mod], "Pause", lazy.spawn(scripts["kblock"]),
+                         desc="Блокировка клавиатуры")),
 
        ВНИМАНИЕ: keysym клавиши "Pb" (Pause/Break) в Qtile называется "Pause".
        Убедитесь, что эта комбинация не занята другой привязкой.
@@ -51,8 +53,8 @@ kblock.py — блокировка клавиатуры в X11 с разблок
         KBLOCK_KEY=F12
     Список имён можно смотреть командой `xev` (нажмите клавишу и смотрите
     поле keysym) или в /usr/include/X11/keysymdef.h.
-    Если меняете клавишу, не забудьте поменять и её имя в биндинге Qtile,
-    например Key([mod], "p", lazy.spawn("kblock.py")).
+    Если меняете клавишу, поменяйте её и в биндинге ~/.config/qtile/keys.py,
+    например Key([mod], "p", lazy.spawn(scripts["kblock"])).
 
 КАК ЭТО РАБОТАЕТ
     * grab_keyboard(...) берёт активный захват клавиатуры (XGrabKeyboard).

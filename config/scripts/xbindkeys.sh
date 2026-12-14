@@ -19,4 +19,3 @@ elif [[ $orbit_fusion != '' ]]; then
 else
     xbindkeys -f ~/.config/xbindkeys/xbindkeysrc
 fi
-
