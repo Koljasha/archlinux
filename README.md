@@ -91,3 +91,32 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 * обновить кэш иконок для нового значка: `sudo gtk-update-icon-cache -f /usr/share/icons/hicolor/`
 ***
 ***
+
+## Что не попадает в слепок
+
+Слепок собирается **явным списком файлов**, а не копированием каталогов.
+Эти пути в репозиторий не кладутся:
+
+- `config/fish/functions/`: личные функции доступа к хостам (RDP/SSH/VPN)
+  и приватные обёртки; остальные функции и `config.fish` — в слепке;
+- `config/fish/conf.d/`, `config/fish/completions/`,
+  `config/fish/fish_variables` — генерируются Oh My Fish;
+- `config/qutebrowser/quickmarks`, `config/gtk-3.0/bookmarks` — личные ссылки;
+- `config/herdr/sessions*`, `config/herdr/.plugins.lock`,
+  `config/herdr/plugins.json` — состояние приложения;
+- `config/zellij/*.bak*`, `config/nvim/lazy-lock.json`,
+  `config/htop/htop_history`, `config/qutebrowser/bookmarks*` —
+  рантайм и резервные копии;
+- `config/systemd/user/*.wants/`, `config/systemd/user/gigaam-dictate.service`
+  — симлинки включения;
+- `config/tmux/plugins/`, `config/ranger/plugins/` — сторонний код
+  (внутри свои `.git`, ставится `packages`).
+
+Отдельные правила:
+
+- `config/plank/dock1/launchers/terminator.dockitem` — путь держится
+  с плейсхолдером `username`: установщик подставляет имя сам (`packages`);
+- `config/qt5ct/`, `config/qt6ct/` — позиция окон (`geometry`) не слепкуется.
+
+Проверка перед коммитом: для приватных путей
+`git log --all --oneline -- <путь>` должен быть пуст.

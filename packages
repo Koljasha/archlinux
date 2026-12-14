@@ -464,6 +464,10 @@ mkdir -p ~/.local/share/applications
 
 if [[ $de == "koljasha_wm" ]]; then
     # ~/.config
+    # ВНИМАНИЕ: слепок собирается явным списком файлов. Не класть личные
+    # fish-функции доступа к хостам, qutebrowser/quickmarks, gtk bookmarks,
+    # рантайм (sessions, *.bak, history) и сторонние плагины.
+    # Подробности — раздел «Что не попадает в слепок» в README.md.
     [[ -d config ]] || die "каталог config не найден — нечего копировать"
     cp -r config/* ~/.config/ || die "не удалось скопировать ~/.config"
 
