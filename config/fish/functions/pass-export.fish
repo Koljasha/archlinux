@@ -10,7 +10,7 @@ function pass-export --description 'экспорт паролей pass'
         echo "Файл экспорта создан"
 
         # копирование в zip-источник
-        #
+        cp pass.tar.gz.gpg /run/mount/storage/zip/Koljasha/zip/pass.tar.gz.gpg
 
         rm pass.tar.gz.gpg
     else

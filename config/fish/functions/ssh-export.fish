@@ -11,7 +11,7 @@ function ssh-export --description 'экспорт SSH-ключей и конфи
         echo "Файл экспорта создан"
 
         # копирование в zip-источник
-        #
+        cp ssh_keys.tar.gz.gpg /run/mount/storage/zip/Koljasha/zip/ssh_keys.tar.gz.gpg
 
         rm ssh_keys.tar.gz.gpg
     else
