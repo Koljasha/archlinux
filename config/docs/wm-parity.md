@@ -133,7 +133,9 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 
 | Скрипт | Аргументы / поведение |
 |---|---|
-| `workspaces.sh` | `change\|move`; список столов у WM (qtile/i3/openbox) |
+| `wm.sh` | source-only: реестр WM, детекция, команды WM и панели (см. §4.3) |
+| `settings.sh` | source-only: `WALLPAPER_DIR`, `WALLPAPER_DEFAULT` |
+| `workspaces.sh` | `change\|move`; меню столов (rofi); данные и действия — через `wm.sh` |
 | `menu.sh` | rofi-dmenu, тема `menu.rasi`, 12 строк (10 пунктов + 2 разделителя) |
 | `calendar.sh` | rofi-dmenu (`cal`, ◀/▶), тема `cal.rasi`, правый край; X11 и Wayland |
 | `screenshot.sh` | `full\|region\|edit`; X11 — `maim`, Wayland — `grim`/`slurp`; правка — `swappy` |
@@ -141,20 +143,20 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift / gammastep |
 | `power.sh` | меню; `exit\|suspend\|reboot\|poweroff` — действие без меню |
 | `password.sh` | меню; `generate` — `openssl` + буфер (`wl-copy` / `xsel`) |
-| `vpn_singbox.sh` | без аргумента — статус; `change` — toggle (`sudo systemctl`) |
-| `updates.sh` | polybar: статус / `change` — окно; в qtile любой вызов — окно |
+| `vpn_singbox.sh` | без аргумента — статус (формат по `wm_bar_kind`); `change` — toggle |
+| `updates.sh` | формат по `wm_bar_kind`: polybar — статус / `change` — окно; qtile — окно |
 | `memory.sh` | без аргумента — вывод для модуля `memory_htop` (polybar) |
 | `shell.sh` | `alacritty\|terminator`, каталог из `/tmp/whereami` |
 | `mouse_utils.sh` | `left_right\|scroll_button` |
-| `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` (X11) / `swaylock` (Wayland) |
+| `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` / `swaylock`; desktop — openbox |
 | `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
 | `keyboard.sh` | раскладка: X11 — `xkb-switch`, Wayland — LED `input4`; `change` — no-op |
 | `clipboard.sh` | Wayland (`W-c`): `cliphist` → rofi → `wl-copy`; в X11 — `clipmenu` |
 | `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip`, Wayland — `wl-paste --watch` → `wl-copy --primary` |
-| `setbg.sh` | обои: без аргумента — случайные (`W-C-b`), `default` — из `settings.sh`; X11 `feh`, Wayland qtile; кэш для лока |
+| `setbg.sh` | обои: случайные (`W-C-b`) или `default` из `settings.sh`; X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
 | `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
-| `session-type.sh` | `x11\|wayland`: rc 0 при совпадении с типом из `loginctl` |
-| `autostart.sh` | `<wm>`; X11: picom/polybar/`feh`/клип; Wayland: gammastep, `wl-paste`, зеркало |
+| `session-type.sh` | `x11\|wayland`; logind → сокет → `wm_x11_running`; для systemd/вне сессии |
+| `autostart.sh` | `<wm>`; панель — `wm_bar_start`, `export WM_NAME`; X11/Wayland — см. §2.6 |
 | `xbindkeys.sh` | X11-only, запускается из autostart |
 
 Рантайм-зависимости (ставятся `packages`): `rofi` (темы `menu.rasi`/`cal.rasi`),
@@ -162,6 +164,10 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 `clipnotify`/`xclip`/`clipmenud`, `cliphist`/`wl-copy`/`wl-paste`,
 `grim`/`slurp`/`swappy`/`maim`, `pactl`/`brightnessctl`, `xdotool`/`wmctrl`/`jq`,
 `openssl`/`pass`/`gpg`/`xsel`, `python` + `psutil`.
+
+Тип сессии: в сессионных скриптах — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh`
+— для systemd (`ExecCondition`) и того, что переживает смену сессии. WM —
+только через `scripts/wm.sh` (`wm_name`; override `WM_NAME` — для тестов).
 
 `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`, не в `scripts/` (3.2).
 
@@ -186,7 +192,7 @@ i3 не умеет читать INI — там цвета продублиров
     `wm-restack` выключен (полноэкранное видео не перекрывается);
   - `polybar/<wm>.conf` — небольшой файл: `include-file = base.ini`,
     `[bar/polybar]`, `inherit = bar/base`, `modules-left`;
-  - запуск: `polybar/polybar.sh <wm>` из autostart;
+  - запуск: `polybar/polybar.sh <wm>` через `wm_bar_start` из `wm.sh`;
   - `set_configs.sh` подставляет имена интерфейсов в `base.ini`.
 - **Модули (смысл сохранять):** слева — `menu.sh` (rofi-dmenu, тема
   `~/.config/rofi/menu.rasi`), столы, раскладка; центр — `polywins`; справа —
@@ -196,8 +202,9 @@ i3 не умеет читать INI — там цвета продублиров
   (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
   диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
   `MouseDPrimary`), календарь — одиночный левый.
-- **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` и autostart. Если у WM
-  свой бар (как у qtile) — решить: свой или polybar, не держать два.
+- **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` + блок в `wm.sh`
+  (`wm_bar_kind/start/refresh_updates`, §4.3); `autostart.sh` не ветвится.
+  Если у WM свой бар (как у qtile) — решить: свой или polybar, не держать два.
 - **Wayland-панель** — waybar/hyprpanel; под qtile waybar не рекомендуется —
   нет ext-workspace-v1 (см. `wm-ideas`, §waybar).
 - **Трей:** polybar — X11 tray; qtile в Wayland — `StatusNotifier`
@@ -206,8 +213,9 @@ i3 не умеет читать INI — там цвета продублиров
 
 ### 2.6 Автозапуск
 
-`~/.config/scripts/autostart.sh <wm>`: общие апплеты, X11-ветка (picom,
-polybar по WM, `setbg.sh default`, redshift, `clipmenud`), Wayland-ветка
+`~/.config/scripts/autostart.sh <wm>`: проверка `wm_supported`, `export WM_NAME`,
+панель `wm_bar_start`. Общие апплеты, X11-ветка (picom, `wm_bar_start`,
+`setbg.sh default`, redshift, `clipmenud`), Wayland-ветка
 (gammastep, `nm-applet --indicator`, `wl-paste --watch cliphist store`;
 обои — `config.py`, смена — `W-C-b` → `setbg.sh`). WM-локальные файлы —
 тонкие обёртки. `gammastep` — только в Wayland; `pkill -x gammastep`
@@ -228,7 +236,8 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 `session-type.sh`. `autostart.sh` перезапускает его в каждой сессии (юнит
 один раз при старте user-manager) и в Wayland останавливает `clipmenud`.
 `yay_update`, `firefox-bookmarks-backup`, `gigaam-dictate` — от WM не зависят.
-Тип сессии — `loginctl show-session -p Type`.
+Сессионные скрипты — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh` — для юнитов
+(`loginctl show-session -p Type`), `clip-mirror` и вне сессионного окружения.
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
 
@@ -292,9 +301,9 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 - Переменные из include **не видны в родителе** — `$mod`/`$workspace*` живут
   в entry, include'ы только используют.
 - Проверка: `i3 -C -c config`; IPC `i3-msg`.
-- `move_window.sh`, `workspaces.sh` читают `$workspace` из `config`;
-  `show_binding.sh` грепает `config` и `keys.conf`. Все три — в
-  `~/.config/i3/`, не в `scripts/`; при переименовании файлов обновить.
+- `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`; i3-ветка `wm.sh`
+  (`wm_workspaces`) читает метки `$workspace` из `config`, `show_binding.sh`
+  грепает `config` и `keys.conf`; при переименовании файлов обновить.
 
 ### 3.3 openbox (только плавающий)
 
@@ -341,10 +350,24 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 3. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
    **bar** → session/startup. Бар: X11 — `<wm>.conf` к polybar; Wayland —
    waybar/hyprpanel с той же палитрой и модулями.
-4. Переиспользовать скрипты; WM-ветки в `workspaces.sh`, `autostart.sh`,
-   `session-type.sh`.
+4. Переиспользовать скрипты §2.3; новая WM — конфиг `~/.config/<wm>/` + блок
+   в `scripts/wm.sh` (§4.3); потребители по WM не ветвятся.
 5. Прогнать критерии (раздел 7); отчёт: пакеты, изменения, замены,
    что не работает; репо — только по команде.
+
+### 4.3 Добавление WM в скрипты (wm.sh)
+
+1. Конфиг и session-файл — в `~/.config/<wm>/`; wrapper
+   `~/.config/<wm>/autostart.sh` → `exec ~/.config/scripts/autostart.sh <wm>`.
+2. Реестр `wm.sh`: `WM_ORDER`, `WM_PROC`, `WM_BACKENDS`.
+3. Ветки в `wm.sh` по `case $wm`: `wm_exit`, `wm_workspaces`,
+   `wm_workspace_action`, `wm_set_wallpaper`, `wm_bar_kind`, `wm_bar_start`,
+   `wm_bar_refresh_updates` (+ `wm_show_desktop`, если есть).
+4. Панель: формат вывода и обновление — ветка по `wm_bar_kind` в `updates.sh`
+   и `vpn_singbox.sh` (waybar), не по WM.
+5. `workspaces.sh`, `setbg.sh`, `power.sh`, `autostart.sh`, `session-type.sh`
+   не правятся; `menu.sh`, `calendar.sh`, `utils.sh lock` от WM не зависят.
+6. Клавиши — свои в `~/.config/<wm>/`; канон — §2.1.
 
 ## 5. Замены для Wayland
 
@@ -375,6 +398,10 @@ Logitech MX Ergo, Nordic 2.4G — правила держать на каждо�
 - dunst на Wayland — через D-Bus (`dunstctl`); mako/swaync — опция.
 - X11-only: `xdotool`, `xkill`, `clipmenu`, `feh`, `xbindkeys`, `xinput`,
   `numlockx`, `xset`.
+- WM определяется в `scripts/wm.sh` (`pgrep -u $UID -x` по `WM_ORDER`);
+  при нескольких WM пользователя порядок задаёт `WM_ORDER`, override —
+  `WM_NAME`. Панель — по `wm_bar_kind`, не по факту процесса панели.
+- `session-type.sh` — logind → сокет `wayland-*` → `wm_x11_running`.
 
 ### 6.1 Qtile: Wayland
 

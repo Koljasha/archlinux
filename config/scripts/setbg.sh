@@ -15,6 +15,8 @@ set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
 # shellcheck source=settings.sh
 source "$HERE/settings.sh"
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
 
@@ -32,14 +34,18 @@ if [[ ! -f $wallpaper ]]; then
     exit 1
 fi
 
-if "$HERE/session-type.sh" wayland; then
-    # qtile; для новых WM — своя ветка (swaybg, hyprpaper/swww)
-    if pgrep -x qtile >/dev/null 2>&1; then
-        qtile cmd-obj -o screen -f set_wallpaper -a "$wallpaper" fill
-    else
-        echo "setbg.sh: Wayland без qtile пока не поддержан" >&2
+session=${XDG_SESSION_TYPE:-}
+# В сессии переменная задана; вне её (ручной запуск из голого окружения) —
+# спрашиваем session-type.sh.
+if [[ -z $session ]]; then
+    if "$HERE/session-type.sh" wayland; then session=wayland; else session=x11; fi
+fi
+
+if [[ $session == wayland ]]; then
+    wm_set_wallpaper "$wallpaper" fill || {
+        echo "setbg.sh: Wayland: WM не смог установить обои" >&2
         exit 1
-    fi
+    }
 else
     feh --bg-scale "$wallpaper"
 fi

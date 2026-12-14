@@ -14,7 +14,7 @@ fi
 mode=$1
 screenshot="$(xdg-user-dir)/Downloads/screenshot-$(date +'%Y_%m_%d-%H_%M_%S').png"
 
-if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
+if [[ "${XDG_SESSION_TYPE:-x11}" == "wayland" ]]; then
     case $mode in
     full)
         grim "$screenshot"

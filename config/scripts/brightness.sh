@@ -29,7 +29,7 @@ if [[ $1 == 'temperature' ]]; then
     if [[ $brightness == "" ]]; then
         exit 0
     fi
-    if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
+    if [[ "${XDG_SESSION_TYPE:-x11}" == "wayland" ]]; then
         # В Wayland гаммой владеет ровно один клиент: параллельный запуск
         # получает «Zero outputs support gamma adjustment». Поэтому меняем
         # температуру перезапуском единственного демона.

@@ -4,16 +4,14 @@
 # разные утилиты
 #
 
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
+
 if [[ $1 == 'desktop' ]]; then
 
     # свернуть|развернуть приложения на рабочем столе (для Openbox)
-
-    status=$(wmctrl -m | grep "showing the desktop" | awk -F ": " '{ print $2 }')
-    if [[ $status == "OFF" ]]; then
-        wmctrl -k on
-    else
-        wmctrl -k off
-    fi
+    wm_show_desktop || true
 
     exit 0
 fi

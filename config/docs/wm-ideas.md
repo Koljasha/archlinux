@@ -87,10 +87,12 @@ waybar требует отдельных lock/idle/уведомлений/лау
 Конфиги: `~/.config/sway/config` — из `~/.config/i3/config`;
 `~/.config/waybar/` — `config` и `style.css` в палитре §2.4.
 
-Ветки в скриптах: `workspaces.sh` — `swaymsg -t get_workspaces`;
-`setbg.sh` — ветка `swaybg` вместо `qtile cmd-obj set_wallpaper`;
-`autostart.sh` — ветка `sway`. `menu.sh`, `calendar.sh`, `utils.sh lock`
-меняются только вызовом, не логикой (rofi и swaylock работают как есть).
+Скрипты: `sway` в реестр и ветки `wm.sh` (выход, столы `swaymsg -t
+get_workspaces`, обои через `swaybg`, `wm_bar_kind` → `waybar`, `wm_bar_start`);
+формат обновлений — ветка `waybar` в `updates.sh`/`vpn_singbox.sh`.
+Wrapper `~/.config/sway/autostart.sh` → `scripts/autostart.sh sway`;
+`session-type.sh` не правится (`WM_BACKENDS`). `menu.sh`, `calendar.sh`,
+`utils.sh lock` не трогать.
 
 Трекбол — обязательный пункт (§2.9 `wm-parity.md`) для любого Wayland-
 окружения, не только sway: блок `input <identifier> { … }` на каждое

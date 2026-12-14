@@ -10,22 +10,15 @@
 #   ./power.sh poweroff - выключить систему
 #
 
-# Функция выхода из оконного менеджера
-exit_wm() {
-    if [[ -n $(pgrep -x openbox) ]]; then
-        openbox --exit
-    elif [[ -n $(pgrep -x i3) ]]; then
-        i3-msg "exit"
-    elif [[ -n $(pgrep -x qtile) ]]; then
-        qtile cmd-obj -o cmd -f shutdown
-    fi
-}
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
 
 # Действие питания: exit — выход из WM, остальные — systemctl
 do_power_action() {
     case "$1" in
     exit)
-        exit_wm
+        wm_exit
         ;;
     suspend)
         systemctl -i suspend

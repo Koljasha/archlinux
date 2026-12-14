@@ -13,18 +13,14 @@
 
 set -u
 
-wm=''
-for candidate in qtile i3 openbox; do
-    if pgrep -x "$candidate" >/dev/null 2>&1; then
-        wm=$candidate
-        break
-    fi
-done
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
 
-if [[ -z $wm ]]; then
+wm=$(wm_name) || {
     echo 'Error: unknown window manager'
     exit 2
-fi
+}
 
 mode=${1:-}
 if (($# != 1)) || [[ $mode != 'change' && $mode != 'move' ]]; then
@@ -36,41 +32,13 @@ displays=() # то, что видит пользователь в меню
 targets=()  # то, чем переключает WM
 current=''
 
-case $wm in
-qtile)
-    # имена групп: "1: <иконка>", "2: <иконка>" ...
-    groups=$(qtile cmd-obj -o root -f get_groups)
-    mapfile -t labels < <(jq -r 'keys[]' <<<"$groups" |
-        grep -E '^[0-9]+:' | sort -n)
-    for label in "${labels[@]}"; do
-        displays+=("${label%%:*}")
-        targets+=("$label")
-    done
-    # текущий стол — группа, закреплённая за экраном
-    current=$(jq -r 'to_entries[] | select(.value.screen != null) | .key' <<<"$groups" |
-        grep -E '^[0-9]+:' | head -1)
-    current=${current%%:*}
-    ;;
-i3)
-    # имена столов берём из конфига: "1: <иконка>", "2: <иконка>" ...
-    mapfile -t labels < <(grep -E '^set [$]workspace' "$HOME/.config/i3/config" |
-        cut -d'"' -f2)
-    for label in "${labels[@]}"; do
-        displays+=("${label%%:*}")
-        targets+=("$label")
-    done
-    current=$(i3-msg -t get_workspaces | jq -r '.[] | select(.focused) | .name')
-    current=${current%%:*}
-    ;;
-openbox)
-    desktops=$(wmctrl -d)
-    while read -r index _; do
-        displays+=("$((index + 1))")
-        targets+=("$index")
-    done <<<"$desktops"
-    current=$(awk '$2 == "*" { print $1 + 1 }' <<<"$desktops")
-    ;;
-esac
+while IFS=$'\t' read -r display target is_current; do
+    displays+=("$display")
+    targets+=("$target")
+    if [[ $is_current == 1 ]]; then
+        current=$display
+    fi
+done < <(wm_workspaces)
 
 if ((${#displays[@]} == 0)); then
     echo "Error: workspace list is empty (wm=$wm)"
@@ -108,27 +76,4 @@ if [[ -z $target ]]; then
     exit 2
 fi
 
-case $wm in
-qtile)
-    if [[ $mode == 'change' ]]; then
-        qtile cmd-obj -o group "$target" -f toscreen
-    else
-        qtile cmd-obj -o window -f togroup -a "$target" -k switch_group=True || exit 2
-    fi
-    ;;
-i3)
-    if [[ $mode == 'change' ]]; then
-        i3-msg "workspace \"$target\""
-    else
-        i3-msg "move container to workspace \"$target\"; workspace \"$target\""
-    fi
-    ;;
-openbox)
-    if [[ $mode == 'change' ]]; then
-        wmctrl -s "$target"
-    else
-        wmctrl -r :ACTIVE: -t "$target" || exit 2
-        wmctrl -s "$target"
-    fi
-    ;;
-esac
+wm_workspace_action "$mode" "$target" || exit $?

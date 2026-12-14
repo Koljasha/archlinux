@@ -5,7 +5,12 @@
 # !!! -> нужно yay -Sy как таймер или cron
 #
 
-if [[ -n $(pgrep -x polybar) ]]; then
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
+
+case $(wm_bar_kind) in
+polybar)
     # для Polybar (Openbox, i3wm)
     if (($# == 0)); then
         yay=$(yay -Qu | wc -l)
@@ -21,10 +26,16 @@ if [[ -n $(pgrep -x polybar) ]]; then
 
     if [[ $1 == 'change' ]]; then
         terminator -m -x yay -Su --removemake --cleanafter
-        polybar-msg cmd restart
+        wm_bar_refresh_updates
     fi
-else
+    ;;
+qtile)
     # для Qtile
     terminator -x yay -Su --removemake --cleanafter
-    qtile cmd-obj -o widget checkupdates -f force_update
-fi
+    wm_bar_refresh_updates
+    ;;
+*)
+    echo 'Error: unknown window manager' >&2
+    exit 2
+    ;;
+esac

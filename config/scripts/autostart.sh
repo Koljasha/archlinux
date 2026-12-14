@@ -8,14 +8,17 @@
 # WM-специфичное (панель, док) выбирается по аргументу, остальное одинаково.
 #
 
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
+
 wm=${1:-}
-case $wm in
-qtile | i3 | openbox) ;;
-*)
-    echo 'Error: Invalid arguments [ qtile | i3 | openbox ]'
+if ! wm_supported "$wm"; then
+    wm_list_str=$(wm_list)
+    echo "Error: Invalid arguments [ ${wm_list_str// / | } ]"
     exit 2
-    ;;
-esac
+fi
+export WM_NAME="$wm"
 
 is_x11() { [ "${XDG_SESSION_TYPE:-x11}" = "x11" ]; }
 
@@ -54,15 +57,7 @@ if is_x11; then
     nm-applet &
 
     # Панель и док — по WM
-    case $wm in
-    i3)
-        ~/.config/polybar/polybar.sh i3 &
-        ;;
-    openbox)
-        ~/.config/polybar/polybar.sh openbox &
-        plank &
-        ;;
-    esac
+    wm_bar_start
 
     # Фоновое изображение (стандартные обои + кэш пути для локера)
     ~/.config/scripts/setbg.sh default &
@@ -93,4 +88,7 @@ else
 
     # Апплет NetworkManager
     nm-applet --indicator &
+
+    # Панель WM (у qtile встроенная — no-op)
+    wm_bar_start
 fi

@@ -5,7 +5,7 @@
 if [[ $1 == 'generate' ]]; then
 
     password=$(openssl rand -base64 24)
-    if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
+    if [[ "${XDG_SESSION_TYPE:-x11}" == "wayland" ]]; then
         printf '%s' "$password" | wl-copy -n
     else
         printf '%s' "$password" | xsel --input --clipboard -z

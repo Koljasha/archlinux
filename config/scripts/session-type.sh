@@ -21,6 +21,10 @@
 
 set -u
 
+HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
+
 usage() {
     printf 'Использование: %s x11|wayland\n' "${0##*/}" >&2
     exit 2
@@ -33,7 +37,7 @@ esac
 
 # 1) Авторитетно: тип активной сессии из logind.
 if command -v loginctl >/dev/null 2>&1; then
-    sid=$(loginctl show-user "$USER" -p Display --value 2>/dev/null || true)
+    sid=$(loginctl show-user "${USER:-$(id -un)}" -p Display --value 2>/dev/null || true)
     if [[ -n $sid ]]; then
         t=$(loginctl show-session "$sid" -p Type --value 2>/dev/null || true)
         if [[ $t == x11 || $t == wayland ]]; then
@@ -50,10 +54,8 @@ if [[ -n $rt ]] && compgen -G "$rt/wayland-*" >/dev/null; then
     exit
 fi
 
-# 3) Фолбэк: запущен ли X11-оконный менеджер.
-if pgrep -x qtile >/dev/null 2>&1 ||
-    pgrep -x i3 >/dev/null 2>&1 ||
-    pgrep -x openbox >/dev/null 2>&1; then
+# 3) Фолбэк: запущен X11-оконный менеджер.
+if wm_x11_running; then
     [[ $want == x11 ]]
     exit
 fi
