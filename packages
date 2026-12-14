@@ -188,7 +188,7 @@ wmctrl brightnessctl redshift xclip xdotool xbindkeys bash-completion lesspipe c
 cryptsetup upower udisks2 smartmontools dmidecode btrfs-progs earlyoom timeshift
 git pass pwgen trash-cli numlockx wget curl httpie bind knot
 fzf fd ripgrep jq tree highlight eza bat bat-extras git-delta gitleaks git-filter-repo ncdu mc
-screenfetch htop btop inxi cmatrix lm_sensors lsof strace
+screenfetch htop btop inxi lm_sensors lsof strace
 atool p7zip unrar unzip zip
 openssh freerdp gufw rsync rclone
 openvpn networkmanager-openvpn wireguard-tools systemd-resolvconf sshuttle sing-box
@@ -222,8 +222,8 @@ if [[ $de == "koljasha_wm" ]]; then
     polkit-gnome lxappearance picom
     terminator alacritty
     feh ffmpegthumbnailer ranger ueberzugpp
-    dmenu rofi jgmenu i3lock dunst clipmenu
-    gvim gsimplecal
+    dmenu rofi i3lock swaylock dunst clipmenu
+    gvim
     neovim python-pynvim nodejs npm
     maim grim slurp swappy
     qutebrowser python-requests python-beautifulsoup4
@@ -514,8 +514,8 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo rm /usr/share/backgrounds/archlinux/archlinux.stw
     sudo rm /usr/share/backgrounds/archlinux/archbtw.png
 
-    # jgmenu «Выход» для пользователя
-    sed -i "s/username/$username/" ~/.config/jgmenu/append.csv
+    # jgmenu «Выход» для пользователя (пакет снят; подстановка не нужна)
+    # sed -i "s/username/$username/" ~/.config/jgmenu/append.csv
 
     # terminator для plank
     sed -i "s/username/$username/" ~/.config/plank/dock1/launchers/terminator.dockitem
