@@ -235,14 +235,22 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
 
-Трекбол — часть рабочего места, а не опция. X11-эталон:
+Трекбол — часть рабочего места, а не опция. В X11 один файл на все указатели:
 `/etc/X11/xorg.conf.d/70-trackball.conf` — `InputClass` на каждое устройство
 (`ScrollMethod button`, `ScrollButton`, `ScrollPixelDistance`, `AccelSpeed`,
-`ScrollButtonLock`, `ButtonMapping`).
+`ScrollButtonLock`, `ButtonMapping`). Глобального файла в Wayland нет: правила
+живут в конфиге композитора и задаются на идентификатор устройства — qtile
+`wl_input_rules` в `config.py`; sway `input <identifier> { … }`; Hyprland
+`input { device { … } }`; niri `input { … }` в KDL.
 
-В Wayland настройка живёт в конфиге WM (libinput, per-device): qtile —
-`wl_input_rules` в `config.py`; Hyprland — `input { device { … } }`;
-sway — `input <identifier> { … }`; niri — `input { … }` в KDL.
+Как не размножать правила по окружениям:
+
+- в конфиге композитора держать только переносимые параметры (`pointer_accel`,
+  `scroll_method`, `scroll_button`) — по короткой строке на устройство;
+- то, чего libinput не умеет (`ScrollPixelDistance`, `ButtonMapping`,
+  `ScrollButtonLock`) — на системном уровне: `files/hwdb.d/70-mouse-remap.hwdb`
+  или `evsieve`; тогда поведение одинаково во всех WM и в X11;
+- реестр идентификаторов устройств держать в этом разделе, чтобы не искать.
 
 | X11 | Wayland / libinput |
 |---|---|

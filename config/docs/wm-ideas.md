@@ -92,9 +92,10 @@ waybar требует отдельных lock/idle/уведомлений/лау
 `autostart.sh` — ветка `sway`. `menu.sh`, `calendar.sh`, `utils.sh lock`
 меняются только вызовом, не логикой (rofi и swaylock работают как есть).
 
-Трекбол — обязательный пункт (§2.9 `wm-parity.md`): в конфиге sway блок
-`input <identifier> { … }` на каждое устройство, идентификатор —
-`swaymsg -t get_inputs`; X11-эталон `70-trackball.conf` не трогать.
+Трекбол — обязательный пункт (§2.9 `wm-parity.md`) для любого Wayland-
+окружения, не только sway: блок `input <identifier> { … }` на каждое
+устройство, идентификатор — `swaymsg -t get_inputs`; X11-эталон
+`70-trackball.conf` не трогать.
 
 Не делаем: авто-блокировку и idle (`swayidle` не ставим), «мышь
 с клавиатуры», эффекты и анимации.
