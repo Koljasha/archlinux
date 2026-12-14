@@ -114,8 +114,10 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 
 Отдельные правила:
 
-- `config/plank/dock1/launchers/terminator.dockitem` — путь держится
-  с плейсхолдером `username`: установщик подставляет имя сам (`packages`);
+- файлы, которые установщик патчит после копирования, держатся в исходном
+  виде: `config/vim/colors.vim` — `colorscheme desert` (установщик меняет
+  на PaperColor), `config/plank/.../terminator.dockitem` — плейсхолдер
+  `username` (установщик подставляет имя);
 - `config/qt5ct/`, `config/qt6ct/` — позиция окон (`geometry`) не слепкуется.
 
 Проверка перед коммитом: для приватных путей
