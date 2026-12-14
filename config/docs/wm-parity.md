@@ -248,8 +248,9 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 - в конфиге композитора держать только переносимые параметры (`pointer_accel`,
   `scroll_method`, `scroll_button`) — по короткой строке на устройство;
 - то, чего libinput не умеет (`ScrollPixelDistance`, `ButtonMapping`,
-  `ScrollButtonLock`) — на системном уровне: `files/hwdb.d/70-mouse-remap.hwdb`
-  или `evsieve`; тогда поведение одинаково во всех WM и в X11;
+  `ScrollButtonLock`), системно не решено: `files/hwdb.d/70-mouse-remap.hwdb`
+  и `files/evsieve/evsieve.example` — заготовки, на этой системе не проверены;
+  пока единственный проверенный путь — правила в конфиге композитора;
 - реестр идентификаторов устройств держать в этом разделе, чтобы не искать.
 
 | X11 | Wayland / libinput |
