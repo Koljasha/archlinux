@@ -41,7 +41,7 @@
     </keybind>
     <keybind key="W-C-b">
       <action name="Execute">
-        <command>systemctl --user start setbg.service</command>
+        <command>~/.config/scripts/setbg.sh</command>
       </action>
     </keybind>
     <keybind key="C-A-Delete">

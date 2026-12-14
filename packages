@@ -12,7 +12,7 @@ die() {
 }
 
 # Переменные интерактивных вопросов (пустое значение = ещё не выбрано)
-drivers=""; de=""; mlist=""; chbg=""; ufw=""; blue=""; vnc=""; smb=""; vvsync=""
+drivers=""; de=""; mlist=""; ufw=""; blue=""; vnc=""; smb=""; vvsync=""
 confirm=""
 
 # Защита от запуска на рабочей системе
@@ -956,25 +956,6 @@ fi
 ###############
 
 if [[ $de == "koljasha_wm" ]]; then
-    # включение смены обоев
-    while [[ $chbg != "1" ]] && [[ $chbg != "2" ]]; do
-        echo; echo
-        echo "####################"
-        echo "Enable change backgrounds"
-        echo "1) yes"
-        echo "2) no"
-        echo "####################"
-        read -rn1 -p">" chbg
-    done
-    echo; echo
-
-    if [[ $chbg == "1" ]]; then
-        systemctl --user enable setbg.timer
-    fi
-    echo "Ok"
-
-    ###############
-
     # включение брандмауэра ufw
     while [[ $ufw != "1" ]] && [[ $ufw != "2" ]]; do
         echo; echo

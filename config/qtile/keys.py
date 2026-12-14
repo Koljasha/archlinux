@@ -40,9 +40,7 @@ keys = [
     Key(
         [mod, "control"],
         "b",
-        lazy.spawn(
-            scripts["setbg_wayland"] if IS_WAYLAND else "systemctl --user start setbg.service"
-        ),
+        lazy.spawn(scripts["setbg"]),
         desc="Сменить обои",
     ),
     # Убить окно

@@ -1,10 +1,9 @@
-# clip-mirror.service — зеркалирование CLIPBOARD -> PRIMARY
+# clip-mirror.service — зеркалирование CLIPBOARD -> PRIMARY (X11 и Wayland)
 
 [Unit]
 Description=Clipboard to Primary mirror (clip-mirror)
 
 [Service]
-ExecCondition=%h/.config/scripts/session-type.sh x11
 ExecStart=%h/.config/scripts/clip-mirror.sh
 Restart=always
 RestartSec=3

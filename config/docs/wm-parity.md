@@ -36,7 +36,7 @@
 ### 1.1 Wayland: отличия
 
 Wayland-ветка автозапуска минимальна: gammastep, `nm-applet --indicator`,
-`wl-paste --watch cliphist store`, обои — `config.py`/`setbg-wayland.sh`.
+`wl-paste --watch cliphist store`, обои — `config.py`/`setbg.sh`.
 X11-путь не ломать: новое добавлять backend-ветками рядом с существующими.
 Контракт скриптов — §2.3, замены X11→Wayland — §5, env и тип сессии — §6,
 что не переносится — §6.1.
@@ -150,9 +150,8 @@ i3, openbox — и так же для любой **будущей** WM (Hyprland
 | `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
 | `keyboard.sh` | раскладка: X11 — `xkb-switch`, Wayland — LED `input4`; `change` — no-op |
 | `clipboard.sh` | Wayland (`W-c`): `cliphist` → rofi → `wl-copy`; в X11 — `clipmenu` |
-| `clip-mirror.sh` | X11: CLIPBOARD → PRIMARY (`clipnotify` + `xclip`), запуск юнитом |
-| `clip-mirror-wayland.sh` | Wayland: то же (`wl-paste --watch` → `wl-copy --primary`), юнит |
-| `setbg-wayland.sh` | Wayland: обои (`W-C-b`); пишет `~/.cache/last-wallpaper` для лока |
+| `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip`, Wayland — `wl-paste --watch` → `wl-copy --primary` |
+| `setbg.sh` | обои: без аргумента — случайные (`W-C-b`), `default` — из `settings.sh`; X11 `feh`, Wayland qtile; кэш для лока |
 | `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
 | `session-type.sh` | `x11\|wayland`: rc 0 при совпадении с типом из `loginctl` |
 | `autostart.sh` | `<wm>`; X11: picom/polybar/`feh`/клип; Wayland: gammastep, `wl-paste`, зеркало |
@@ -208,11 +207,12 @@ i3 не умеет читать INI — там цвета продублиров
 ### 2.6 Автозапуск
 
 `~/.config/scripts/autostart.sh <wm>`: общие апплеты, X11-ветка (picom,
-polybar по WM, `feh` (стандартные обои) + кэш, redshift, клип-сервисы) и Wayland-ветка (gammastep,
-`nm-applet --indicator`, `wl-paste --watch cliphist store`; обои —
-`config.py`, смена — `W-C-b`). WM-локальные файлы — тонкие обёртки. `gammastep` — только
-в Wayland; `pkill -x gammastep` выполняется один раз до ветвления, не в обеих
-ветках.
+polybar по WM, `setbg.sh default`, redshift, `clipmenud`), Wayland-ветка
+(gammastep, `nm-applet --indicator`, `wl-paste --watch cliphist store`;
+обои — `config.py`, смена — `W-C-b` → `setbg.sh`). WM-локальные файлы —
+тонкие обёртки. `gammastep` — только в Wayland; `pkill -x gammastep`
+выполняется один раз до ветвления, не в обеих ветках. Общие пути
+(`WALLPAPER_DIR`, `WALLPAPER_DEFAULT`) — `~/.config/scripts/settings.sh`.
 
 ### 2.7 Терминалы и приложения
 
@@ -222,16 +222,13 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 
 ### 2.8 Сервисы (systemd --user)
 
-`clipmenud`, `clip-mirror` — только X11 (`ExecCondition=session-type.sh x11`).
-`clip-mirror-wayland` — зеркало CLIPBOARD → PRIMARY для Wayland
-(`ExecCondition=session-type.sh wayland`): `wl-paste --watch` + `wl-copy --primary`
-для `Shift+Insert` после копирования из TUI. `ExecCondition` проверяется только
-при старте user-manager, поэтому вход в Wayland из X11 требует
-`systemctl --user restart clip-mirror-wayland` — это делает `autostart.sh`.
-В X11-ветке он перезапускает `clipmenud` и `clip-mirror`, в Wayland-ветке —
-останавливает `clipmenud`, `clip-mirror`, `setbg`.
-`setbg` — `feh --randomize`, только X11 (юнит отключён); `yay_update`, `firefox-bookmarks-backup`,
-`gigaam-dictate` — от WM не зависят. Тип сессии — `loginctl show-session -p Type`.
+`clipmenud` — только X11 (`ExecCondition=session-type.sh x11`).
+`clip-mirror` — зеркало CLIPBOARD → PRIMARY для `Shift+Insert` после
+копирования из TUI: один юнит на X11 и Wayland, ветку выбирает скрипт по
+`session-type.sh`. `autostart.sh` перезапускает его в каждой сессии (юнит
+один раз при старте user-manager) и в Wayland останавливает `clipmenud`.
+`yay_update`, `firefox-bookmarks-backup`, `gigaam-dictate` — от WM не зависят.
+Тип сессии — `loginctl show-session -p Type`.
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
 

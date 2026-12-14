@@ -1,21 +1,45 @@
 #!/usr/bin/env bash
-# clip-mirror.sh — зеркалит CLIPBOARD -> PRIMARY.
-# Событийный режим через clipnotify + тик раз в T_WAIT секунд (самовосстановление,
-# если событие пропущено или X-события отвалились). Все блокирующие вызовы под
-# timeout: зависший владелец selection не способен остановить цикл навсегда —
-# по таймауту итерация пропускается, а не выходит: exit на каждом тике
-# заставлял systemd перезапускать сервис каждые T_WAIT секунд.
-# Зависимости: clipnotify, xclip, timeout (coreutils), systemd-cat.
+# clip-mirror.sh — зеркалит CLIPBOARD -> PRIMARY в X11 и Wayland.
+#
+# X11: событийный режим через clipnotify + тик раз в T_WAIT секунд
+# (самовосстановление, если событие пропущено или X-события отвалились).
+# Все блокирующие вызовы под timeout: зависший владелец selection не способен
+# остановить цикл навсегда — по таймауту итерация пропускается, а не выходит:
+# exit на каждом тике заставлял systemd перезапускать сервис каждые T_WAIT.
+# Wayland: wl-paste --watch + wl-copy --primary (событийно, без цикла).
+# Зависимости: X11 — clipnotify, xclip, timeout (coreutils), systemd-cat;
+#              Wayland — wl-clipboard, systemd-cat.
 
 set -Eeuo pipefail
 
+HERE=$(dirname "$(readlink -f "$0")")
+
+# Лог в журнал systemd: journalctl --user -t clip-mirror -f
+log() { printf '%s\n' "$*" | systemd-cat -t clip-mirror -p warning; }
+
+# --- Wayland ---
+if "$HERE/session-type.sh" wayland; then
+    mirror() {
+        local tmp
+        tmp=$(mktemp) || {
+            log "mktemp не удался"
+            exit 1
+        }
+        cat >"$tmp"
+        if [[ -s $tmp ]]; then
+            wl-copy --primary <"$tmp" || log "wl-copy --primary не удался"
+        fi
+        rm -f "$tmp"
+    }
+    export -f log mirror
+    exec wl-paste --watch bash -c 'mirror'
+fi
+
+# --- X11 ---
 T_WAIT=30 # макс. пауза между итерациями (событие или тик), сек
 T_XCLIP=3 # таймаут на чтение/запись xclip, сек
 TMP=""
 PRIM=""
-
-# Лог в журнал systemd: journalctl --user -t clip-mirror -f
-log() { printf '%s\n' "$*" | systemd-cat -t clip-mirror -p warning; }
 
 # Сброс временных файлов после итерации
 reset_tmps() {
@@ -71,7 +95,12 @@ while true; do
     # Сверка с живым PRIMARY, а не с кэшем LAST:
     # выделение текста затирает PRIMARY, и повторный Ctrl+C того же
     # содержимого обязан перезеркалить. Иначе Shift-Ins вставляет stale.
-    if ! timeout "$T_XCLIP" xclip -selection primary -o >"$PRIM" 2>/dev/null; then
+    # Если владельца PRIMARY нет (rc=1), PRIM остаётся пустым — это норма,
+    # дальше cmp покажет различие и запишет PRIMARY. Таймаут (rc=124) —
+    # другое дело: пропускаем итерацию.
+    prim_rc=0
+    timeout "$T_XCLIP" xclip -selection primary -o >"$PRIM" 2>/dev/null || prim_rc=$?
+    if ((prim_rc == 124)); then
         log "xclip primary -o не ответил за ${T_XCLIP}s — повтор на следующем тике"
         reset_tmps
         continue

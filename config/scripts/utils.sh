@@ -20,7 +20,7 @@ fi
 
 if [[ $1 == 'lock' ]]; then
 
-    # блокировка экрана; фон — текущие обои (кэш пишет setbg-wayland.sh)
+    # блокировка экрана; фон — текущие обои (кэш пишет setbg.sh)
     wallpaper_file=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
     wallpaper=""
     [[ -s $wallpaper_file ]] && wallpaper=$(<"$wallpaper_file")

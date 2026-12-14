@@ -88,7 +88,7 @@ waybar требует отдельных lock/idle/уведомлений/лау
 `~/.config/waybar/` — `config` и `style.css` в палитре §2.4.
 
 Ветки в скриптах: `workspaces.sh` — `swaymsg -t get_workspaces`;
-`setbg-wayland.sh` — `swaybg` вместо `qtile cmd-obj set_wallpaper`;
+`setbg.sh` — ветка `swaybg` вместо `qtile cmd-obj set_wallpaper`;
 `autostart.sh` — ветка `sway`. `menu.sh`, `calendar.sh`, `utils.sh lock`
 меняются только вызовом, не логикой (rofi и swaylock работают как есть).
 

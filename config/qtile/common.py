@@ -44,7 +44,7 @@ scripts = {
     "workspaces": os.path.expanduser("~/.config/scripts/workspaces.sh"),
     "keyboard": os.path.expanduser("~/.config/scripts/keyboard.sh"),
     "clipboard": os.path.expanduser("~/.config/scripts/clipboard.sh"),
-    "setbg_wayland": os.path.expanduser("~/.config/scripts/setbg-wayland.sh"),
+    "setbg": os.path.expanduser("~/.config/scripts/setbg.sh"),
     "mouse_right_left": os.path.expanduser("~/.config/scripts/mouse_utils.sh left_right"),
     "mouse_scrolling_button": os.path.expanduser("~/.config/scripts/mouse_utils.sh scroll_button"),
     "screenshot": os.path.expanduser("~/.config/scripts/screenshot.sh"),

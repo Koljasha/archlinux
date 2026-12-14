@@ -64,11 +64,8 @@ if is_x11; then
         ;;
     esac
 
-    # Фоновое изображение (стандартные обои) + кэш пути для локера
-    feh --bg-scale /usr/share/backgrounds/archlinux/simple.png &
-    wallpaper_cache=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
-    mkdir -p "${wallpaper_cache%/*}"
-    printf '%s\n' /usr/share/backgrounds/archlinux/simple.png >"$wallpaper_cache"
+    # Фоновое изображение (стандартные обои + кэш пути для локера)
+    ~/.config/scripts/setbg.sh default &
 
     # Меняем цветовую температуру
     /usr/bin/redshift -P -O 4000
@@ -87,12 +84,12 @@ else
         wl-paste --watch cliphist store &
     fi
 
-    # Перезапускаем зеркало CLIPBOARD -> PRIMARY: ExecCondition юнита
-    # проверяется только при старте user-manager, в другую сессию — вручную
-    systemctl --user restart clip-mirror-wayland.service
+    # Зеркало CLIPBOARD -> PRIMARY: один юнит на обе сессии, ветку выбирает
+    # скрипт; перезапуск — чтобы ветка соответствовала текущей сессии
+    systemctl --user restart clip-mirror.service
 
-    # X11-сервисы буфера и обоев в Wayland не нужны (их держит X11-ветка)
-    systemctl --user stop clipmenud.service clip-mirror.service setbg.service
+    # X11-сервис буфера в Wayland не нужен (его держит X11-ветка)
+    systemctl --user stop clipmenud.service
 
     # Апплет NetworkManager
     nm-applet --indicator &
