@@ -210,6 +210,37 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 `setbg` — `feh`, только X11; `yay_update`, `firefox-bookmarks-backup`,
 `gigaam-dictate` — от WM не зависят. Тип сессии — `loginctl show-session -p Type`.
 
+### 2.9 Устройства ввода: трекбол (обязательно)
+
+Трекбол — часть рабочего места, а не опция. X11-эталон:
+`/etc/X11/xorg.conf.d/70-trackball.conf` — `InputClass` на каждое устройство
+(`ScrollMethod button`, `ScrollButton`, `ScrollPixelDistance`, `AccelSpeed`,
+`ScrollButtonLock`, `ButtonMapping`).
+
+В Wayland настройка живёт в конфиге WM (libinput, per-device): qtile —
+`wl_input_rules` в `config.py`; Hyprland — `input { device { … } }`;
+sway — `input <identifier> { … }`; niri — `input { … }` в KDL.
+
+| X11 | Wayland / libinput |
+|---|---|
+| `ScrollMethod button` | `scroll_method on_button_down` |
+| `ScrollButton 3` (Kensington) | `scroll_button 0x111` (BTN_RIGHT) |
+| `ScrollButton 9` (Elecom/Orbit) | `scroll_button 0x114` (BTN_EXTRA), проверить на устройстве |
+| `AccelSpeed 0.10` | `pointer_accel 0.10` (тот же диапазон) |
+| `ScrollPixelDistance 25` | задать нельзя; у Kensington дефолт libinput уже 25 |
+| `ScrollPixelDistance 30` (Elecom/Orbit) | задать нельзя — скролл будет чуть быстрее |
+| `ScrollButtonLock` | в qtile `InputConfig` нет; проверить в целевой WM |
+| `ButtonMapping` | аналога в libinput нет; при необходимости — `evsieve` |
+
+Идентификатор устройства — `vendor:product:name` (qtile:
+`qtile cmd-obj -o core -f get_inputs`; sway: `swaymsg -t get_inputs`;
+Hyprland: `hyprctl devices`). Использовавшиеся устройства: Kensington Expert
+(1149:4128), Elecom Deft Pro, Elecom Huge, Kensington Orbit Fusion,
+Logitech MX Ergo, Nordic 2.4G — правила держать на каждое, а не на «мышь».
+
+Проверка: скролл назначенной кнопкой, ускорение как в X11, курсор не «улетает».
+В X11-сессии `70-trackball.conf` не трогать.
+
 ## 3. Существующие WM: что уникально
 
 ### 3.1 qtile (X11 и Wayland)
@@ -275,12 +306,14 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 
 1. Определить backend (X11/Wayland) и таблицу:
    «каноническая фича → возможно / заменяется на X / невозможно».
-2. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
+2. Настроить устройства ввода — трекбол по §2.9 (в Wayland — в конфиге WM,
+   X11-эталон не трогать).
+3. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
    **bar** → session/startup. Бар: X11 — `<wm>.conf` к polybar; Wayland —
    waybar/hyprpanel с той же палитрой и модулями.
-3. Переиспользовать скрипты; WM-ветки в `workspaces.sh`, `autostart.sh`,
+4. Переиспользовать скрипты; WM-ветки в `workspaces.sh`, `autostart.sh`,
    `session-type.sh`.
-4. Прогнать критерии (раздел 7); отчёт: пакеты, изменения, замены,
+5. Прогнать критерии (раздел 7); отчёт: пакеты, изменения, замены,
    что не работает; репо — только по команде.
 
 ## 5. Замены для Wayland
@@ -330,6 +363,8 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 - [ ] терминалы: `W-Return`, `W-S-Return`, `W-C-Return`;
 - [ ] меню: `W-d`, `W-a`, `W-S-a`, `W-Tab`, `W-grave`;
 - [ ] столы: `W-1..0`, `W-S-1..0`, `W-x`, `W-S-x`;
+- [ ] трекбол: скролл назначенной кнопкой, ускорение как в X11,
+      курсор не «улетает»; X11-конфиг `70-trackball.conf` не изменён;
 - [ ] окна: фокус/перенос/размер, `W-S-space`, `W-C-space`, `A-Tab`;
 - [ ] `Print`/`W-Print`/`W-S-Print`, громкость, яркость, VPN, обновления;
 - [ ] reload/restart/выход; меню питания (Wayland: только reload);
