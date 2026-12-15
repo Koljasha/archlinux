@@ -512,6 +512,8 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo cp files/badge/qtile_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/qtile_badge-symbolic.svg
     sudo cp files/badge/qtile-wayland_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/qtile-wayland_badge-symbolic.svg
     sudo cp files/badge/sway_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/sway_badge-symbolic.svg
+    sudo cp files/badge/hyprland_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/hyprland_badge-symbolic.svg
+    sudo cp files/badge/niri_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/niri_badge-symbolic.svg
     sudo gtk-update-icon-cache /usr/share/icons/hicolor
 
     # тема GTK и значки Wayland
