@@ -20,7 +20,8 @@ window {
     width:         230px;
     location:      northeast;
     x-offset:      -8px;
-    y-offset:      30px;
+    /* 25px — X11 и qtile-wayland; 0px передаёт только sway (exclusive zone бара) */
+    y-offset:      25px;
     padding:       4px;
     border:        1px;
     border-color:  rgba ( 143, 161, 179, 60 % );

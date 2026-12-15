@@ -3,8 +3,8 @@
 kblock.py — блокировка клавиатуры в X11 с разблокировкой той же комбинацией.
 
 НАЗНАЧЕНИЕ
-    По нажатию горячей комбинации (по умолчанию Win+Pause/Break, т.е. клавиша
-    "Pb" в ряду Ps/Sl/Pb) скрипт перехватывает клавиатуру целиком: все нажатия
+    По нажатию горячей комбинации (в конфигах — Win+Shift+Pause/Break, т.е.
+    клавиша "Pb" в ряду Ps/Sl/Pb) скрипт перехватывает клавиатуру целиком: все нажатия
     "проглатываются" и никуда не доходят. Повторное нажатие той же комбинации
     снимает блокировку и завершает скрипт. Мышь при этом продолжает работать.
 
@@ -31,14 +31,12 @@ kblock.py — блокировка клавиатуры в X11 с разблок
     2) Скрипт уже лежит по пути ~/.config/scripts/kblock.py и исполняем;
        копировать его в ~/.local/bin не требуется.
 
-    3) Запуск привязан к хоткею в ~/.config/qtile/keys.py (только X11) через
-       scripts из ~/.config/qtile/common.py, где mod = "mod4" (Win/Super):
-
-           # ~/.config/qtile/common.py
-           "kblock": os.path.expanduser("~/.config/scripts/kblock.py"),
+    3) Запуск привязан к хоткею Win+Shift+Pause (только X11: qtile, i3,
+       openbox). В qtile — в ~/.config/qtile/keys.py через scripts из
+       ~/.config/qtile/common.py, где mod = "mod4" (Win/Super):
 
            # ~/.config/qtile/keys.py
-           *x11_only(Key([mod], "Pause", lazy.spawn(scripts["kblock"]),
+           *x11_only(Key([mod, "shift"], "Pause", lazy.spawn(scripts["kblock"]),
                          desc="Блокировка клавиатуры")),
 
        ВНИМАНИЕ: keysym клавиши "Pb" (Pause/Break) в Qtile называется "Pause".
@@ -54,10 +52,11 @@ kblock.py — блокировка клавиатуры в X11 с разблок
     Список имён можно смотреть командой `xev` (нажмите клавишу и смотрите
     поле keysym) или в /usr/include/X11/keysymdef.h.
     Если меняете клавишу, поменяйте её и в биндинге ~/.config/qtile/keys.py,
-    например Key([mod], "p", lazy.spawn(scripts["kblock"])).
+    например Key([mod, "shift"], "p", lazy.spawn(scripts["kblock"])).
 
 КАК ЭТО РАБОТАЕТ
     * grab_keyboard(...) берёт активный захват клавиатуры (XGrabKeyboard).
+    * Разблокировка срабатывает на Win+Pause (Shift не проверяется).
     * Сначала скрипт ждёт, пока вы отпустите все клавиши (query_keymap),
       чтобы авто-повтор удерживаемой комбинации не снял блокировку сразу.
     * Затем в цикле читает события клавиатуры и игнорирует их, пока не

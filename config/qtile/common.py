@@ -35,6 +35,7 @@ scripts = {
     "calendar": os.path.expanduser("~/.config/scripts/calendar.sh"),
     "picom_restart": os.path.expanduser("~/.config/scripts/utils.sh picom"),
     "voice_dictation": os.path.expanduser("~/.local/opt/gigaam/dictate toggle"),
+    "lock": os.path.expanduser("~/.config/scripts/utils.sh lock"),
     "kblock": os.path.expanduser("~/.config/scripts/kblock.py"),
     "brightness": os.path.expanduser("~/.config/scripts/brightness.sh"),
     "brightness_temperature": os.path.expanduser("~/.config/scripts/brightness.sh temperature"),

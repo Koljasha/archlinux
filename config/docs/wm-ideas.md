@@ -1,16 +1,21 @@
 # Направления развития koljasha_de (идеи, не решения)
 
-Идеи, не решения; ничего не установлено. Текущая конфигурация — Qtile в X11
-и Wayland (`wm-parity.md`); ниже — направления и порядок работ.
+Идеи, не решения. Установлены sway, waybar, swaybg, xdg-desktop-portal-wlr,
+xorg-xwayland (шаг 1). Текущие сессии — X11: i3, openbox, qtile; Wayland:
+qtile, sway (sway принят после живой проверки) — `wm-parity.md`; ниже —
+направления и порядок работ.
 
 ## Кандидаты
 
 ### sway
 
-Прямая замена i3 в Wayland (wlroots): конфиг переносится из `~/.config/i3`
-почти дословно (`bindsym`, `exec`, `for_window`), IPC — `swaymsg`.
-Пакеты в `extra`: `sway`, `waybar`, `swaybg`. Эффектов нет, моста буфера
-X11↔Wayland нет. Панель — waybar (`sway/workspaces`, `sway/mode`, `tray`).
+Прямая замена i3 в Wayland (wlroots): конфиг разбит как в `~/.config/i3`
+(`bindsym`, `exec`, `for_window`), IPC — `swaymsg`. Пакеты в `extra`
+установлены: `sway` 1.12, `waybar` 0.16, `swaybg`, `xdg-desktop-portal-wlr`,
+`xorg-xwayland`. Эффектов нет, моста буфера X11↔Wayland нет. Панель — waybar
+(`custom/menu`, `custom/layout`, `custom/workspaces`, `sway/mode`,
+`sway/workspaces`, `wlr/taskbar`, `custom/keyboard`, `tray`); подробности —
+`wm-parity.md` §2.5, §3.4.
 
 ### Hyprland
 
@@ -37,7 +42,8 @@ MPRIS, календарь, буфер, lock/idle, темизацию от обо
 Статус-бар для Wayland (C++, layer-shell), замена polybar. Модули — CSS/JSON,
 клики — через IPC композитора или скрипты. Под qtile запускается, но нет
 нативных столов: qtile не реализует ext-workspace-v1. waybar — панель для
-sway и Hyprland (`sway/*`, `hyprland/*`); под qtile — компромисс.
+sway и Hyprland (`sway/*`, `hyprland/*`); в текущей конфигурации под qtile
+не используется (см. `wm-parity.md` §2.5).
 
 Композиторы, под которых waybar поддерживается нативно:
 
@@ -67,7 +73,8 @@ waybar требует отдельных lock/idle/уведомлений/лау
 ## Порядок работ
 
 Каждое окружение — постоянное: предыдущие сессии не удаляются (выбор
-в LightDM), снимок конфигов — по §0/§2.0 `wm-parity.md`, откат через git.
+в LightDM), снимок/бэкап — `~/tmp/archlinux` по §1 `wm-parity.md`, перед
+правкой общего файла — §2.0 п.6; откат через git.
 
 1. **sway + waybar** — полноценное окружение `koljasha_de`, не эксперимент:
    привычная модель i3, панель waybar, нативные столы, портал `-wlr`.
@@ -79,32 +86,35 @@ waybar требует отдельных lock/idle/уведомлений/лау
 4. **niri + dux-shell** — только если нужна лента: у niri нет фиксированных
    10 столов, инвариант §2.2 и `workspaces.sh` один-в-один не переносятся.
 
-### Шаг 1: sway + waybar (план)
+### Шаг 1: sway + waybar (реализовано и принято после live-проверки)
 
-Пакеты: `sway`, `waybar`, `swaybg`. Уже стоят: `swaylock`, `rofi`,
-`wl-clipboard`, `cliphist`, `grim`, `slurp`, `swappy`, `gammastep`.
+Статус: реализовано и принято пользователем после живой сессии. Первый вариант
+был нерабочим, сессия заняла день; чек-лист §8 `wm-parity.md` существует,
+чтобы шаг 2 не повторил это.
 
-Конфиги: `~/.config/sway/config` — из `~/.config/i3/config`;
-`~/.config/waybar/` — `config` и `style.css` в палитре §2.4.
+Уникальные решения sway (канон — §2.1/§2.5/§2.9/§3.4 `wm-parity.md`):
 
-Скрипты: `sway` в реестр и ветки `wm.sh` (выход, столы `swaymsg -t
-get_workspaces`, обои через `swaybg`, `wm_bar_kind` → `waybar`, `wm_bar_start`);
-формат обновлений — ветка `waybar` в `updates.sh`/`vpn_singbox.sh`.
-Wrapper `~/.config/sway/autostart.sh` → `scripts/autostart.sh sway`;
-`session-type.sh` не правится (`WM_BACKENDS`). `menu.sh`, `calendar.sh`,
-`utils.sh lock` не трогать.
+- `sway/appearance.conf`: `gaps inner 3`, `hide_edge_borders --i3 none`;
+  в `sway/config` — include'ы, `xwayland enable`, `font pango:Sans 7`;
+- waybar: `fixed-center: false`, CSS-градиенты вместо border, `custom/keyboard`
+  вместо пустого `sway/language`, `custom/workspaces` для `change|move`,
+  нативные клики `sway/workspaces`;
+- `workspaces.sh` поддерживает `move-prev|move-next` вместо отдельного скрипта;
+  `for_window ... urgent enable` вместо native urgency; rofi `y-offset: 0px`
+  в sway (layer-shell), 25px в остальных сессиях.
 
-Трекбол — обязательный пункт (§2.9 `wm-parity.md`) для любого Wayland-
-окружения, не только sway: блок `input <identifier> { … }` на каждое
-устройство, идентификатор — `swaymsg -t get_inputs`; X11-эталон
-`70-trackball.conf` не трогать.
+Ограничения: taskbar в tabbed/stacking показывает только активную вкладку
+текущего стола; клики «предыдущий» не сделаны (факультатив); скорость скролла
+Qtile W 0.37.1 недоступна. Приёмка — §7.1, уроки — §8 `wm-parity.md`.
+Слепок `~/tmp/archlinux` — только по отдельному подтверждению.
 
-Не делаем: авто-блокировку и idle (`swayidle` не ставим), «мышь
-с клавиатуры», эффекты и анимации.
+### Шаг 2: Hyprland + waybar (чек-лист перед стартом)
 
-Приёмка: §7 `wm-parity.md` целиком; отдельно — трекбол через
-`swaymsg -t get_inputs`, трей waybar (SNI), 10 столов, session-файл
-в LightDM, панель в палитре, `sway -C -c ~/.config/sway/config` без ошибок.
+Hyprland-специфика: модули `hyprland/*` вместо `sway/*` в waybar, портал
+`-hyprland`, эффекты (blur/скругления/тени/анимации), мост буфера X11↔Wayland;
+аналог `--to-code`, layer-shell/`y-offset`, скорость скролла трекбола и дубли
+конфигов/скриптов проверять живой сессией. Общие правила — §7, §8.3, §4.3
+`wm-parity.md`; чекбоксы §7 — на каждое окружение.
 
 Сквозные правила:
 

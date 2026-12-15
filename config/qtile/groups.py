@@ -56,7 +56,7 @@ layouts = [
         border_normal=[colors["dark_gray"], colors["dark_gray"]],
         border_normal_stack=[colors["dark_gray"], colors["dark_gray"]],
         border_width=1,
-        margin=5,
+        margin=3,
     ),
     layout.Max(margin=1),
 ]

@@ -34,8 +34,10 @@ keys = [
     # Голосовой ввод
     Key([mod], "Insert", lazy.spawn(scripts["voice_dictation"]), desc="Голосовой ввод"),
     Key([mod], "F1", lazy.spawn(scripts["voice_dictation"]), desc="Голосовой ввод"),
-    # Блокировка клавиатуры
-    *x11_only(Key([mod], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры")),
+    # Блокировка экрана (Wayland — swaylock, X11 — i3lock)
+    Key([mod], "Pause", lazy.spawn(scripts["lock"]), desc="Блокировка экрана"),
+    # Блокировка клавиатуры (только X11)
+    *x11_only(Key([mod, "shift"], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры")),
     # Сменить обои
     Key(
         [mod, "control"],

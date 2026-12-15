@@ -1,0 +1,212 @@
+/* Цвета (sync: ~/.config/colorschemes/palette.ini):
+   dark_gray #222222, light_blue #99d3ff, white #dfdfdf, gray #757575,
+   panel_gray #444444, light_gray #f3f4f5, red #bd2c40, green #55aa55,
+   yellow #ffb52a. Шрифт/размер — как в polybar (FontAwesome 9pt +
+   DejaVu Sans Mono 9pt ≈ 12px). */
+
+* {
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+}
+
+/* Высота задана в config ("height": 25); GTK CSS не поддерживает height. */
+window#waybar {
+  background-color: rgba(34, 34, 34, 0.95);
+  color: #99d3ff;
+  font-family: "FontAwesome", "DejaVu Sans Mono";
+  font-size: 12px;
+  padding: 0 5px;
+}
+
+/* Разделитель: тонкая линия 1px × 16px по центру справа,
+   подчёркивание: 2px × 85% ширины модуля по центру снизу (не сливается
+   с соседними); оба — CSS-фоны, а не border. */
+#custom-menu,
+#custom-layout,
+#custom-workspaces,
+#mode,
+#custom-keyboard,
+#pulseaudio,
+#backlight,
+#temperature,
+#memory,
+#disk,
+#custom-singbox,
+#custom-updates,
+#clock {
+  background-repeat: no-repeat;
+  background-size: 1px 16px, 85% 2px;
+  background-position: right center, center bottom;
+}
+
+/* Отступы вокруг линии: слева 7px, справа 5px (на 1px больше было). */
+#custom-menu,
+#custom-layout,
+#custom-workspaces,
+#mode,
+#workspaces {
+  padding: 0 7px;
+}
+
+#custom-keyboard,
+#pulseaudio,
+#backlight,
+#temperature,
+#memory,
+#disk,
+#custom-singbox,
+#custom-updates,
+#clock {
+  padding: 0 5px;
+}
+
+#taskbar {
+  padding: 0 3px 0 10px;
+  margin-right: 4px;
+}
+
+#custom-menu,
+#custom-keyboard {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#bd2c40, #bd2c40);
+}
+
+#custom-menu {
+  color: #bd2c40;
+}
+
+#custom-layout,
+#custom-workspaces {
+  color: #ffb52a;
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#ffb52a, #ffb52a);
+}
+
+#mode {
+  background-color: #bd2c40;
+  background-image: linear-gradient(#99d3ff, #99d3ff);
+  background-size: 1px 16px;
+  background-position: right center;
+  color: #99d3ff;
+}
+
+#workspaces button {
+  color: #99d3ff;
+  padding: 0 2px;
+  background: transparent;
+}
+
+#workspaces button.focused {
+  background-color: #444444;
+  color: #99d3ff;
+  background-image: linear-gradient(#55aa55, #55aa55);
+  background-size: 85% 2px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+
+#workspaces button.urgent {
+  background-color: #bd2c40;
+  color: #f3f4f5;
+}
+
+/* Центр: задачи (цвета/подчёркивание как polywins). */
+#taskbar button {
+  color: #666666;
+  padding: 0 5px;
+  background: transparent;
+}
+
+#taskbar button.active {
+  color: #99d3ff;
+  background-image: linear-gradient(#55aa55, #55aa55);
+  background-size: 85% 2px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+
+/* Правая часть: текст light_blue, иконки и подчёркивания — по polybar. */
+#custom-keyboard,
+#pulseaudio,
+#backlight,
+#temperature,
+#memory,
+#disk {
+  color: #99d3ff;
+}
+
+#pulseaudio,
+#backlight,
+#temperature,
+#memory,
+#disk {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#ffb52a, #ffb52a);
+}
+
+#pulseaudio.muted {
+  color: #444444;
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#444444, #444444);
+}
+
+#temperature.critical {
+  color: #bd2c40;
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#bd2c40, #bd2c40);
+}
+
+#custom-singbox,
+#custom-updates,
+#clock {
+  color: #99d3ff;
+}
+
+#custom-singbox {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#99d3ff, #99d3ff);
+}
+
+#custom-singbox.active {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#55aa55, #55aa55);
+}
+
+#custom-updates {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#99d3ff, #99d3ff);
+}
+
+#custom-updates.updates {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#ffb52a, #ffb52a);
+}
+
+#clock {
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#99d3ff, #99d3ff);
+}
+
+#tray {
+  padding: 0 4px;
+}
+
+tooltip {
+  background-color: rgba(34, 34, 34, 0.95);
+  color: #dfdfdf;
+  border: 1px solid #757575;
+  font-family: "DejaVu Sans Mono";
+  font-size: 12px;
+  padding: 3px;
+}

@@ -53,6 +53,11 @@ if qtile.core.name == "wayland":
             pointer_accel=0.10,
             scroll_method="on_button_down",
             scroll_button=0x111,  # BTN_RIGHT = 273 в linux/input-event-codes.h
+            # Скорость скролла в Qtile Wayland 0.37.1 не настраивается:
+            # нет поля scroll_factor/ScrollPixelDistance в InputConfig.
+            # Эталон X11 — ScrollPixelDistance 25 (70-trackball.conf);
+            # в sway — scroll_factor 0.4 (input.conf). Перепроверить при
+            # обновлении qtile / патче Wayland-бэкенда.
         ),
         # прочие (пример настройки для Elecom)
         "type:pointer": InputConfig(

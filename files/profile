@@ -8,7 +8,9 @@ export LANG=ru_RU.UTF8
 export EDITOR=vim
 
 # окружение для Koljasha DE
-if [[ "$XDG_SESSION_DESKTOP" =~ (qtile|i3|openbox) ]]; then
+# единый список поддерживаемых WM; новые WM добавлять сюда
+# (hyprland|niri — задел на будущее; шаблон матчит и qtile-wayland)
+if [[ "$XDG_SESSION_DESKTOP" =~ (qtile|i3|openbox|sway|hyprland|niri) ]]; then
 
     # окружение для приложений QT
     export QT_AUTO_SCREEN_SCALE_FACTOR=0
@@ -22,17 +24,20 @@ if [[ "$XDG_SESSION_DESKTOP" =~ (qtile|i3|openbox) ]]; then
 
     # окружение для Wayland
     if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
-        # LightDM не задаёт его для пакетного qtile-wayland.desktop
-        export XDG_CURRENT_DESKTOP=qtile
+        # LightDM не задаёт его для пакетного qtile-wayland.desktop;
+        # sway.desktop уже задаёт DesktopNames=sway;wlroots — не перезаписываем.
+        if [[ -z ${XDG_CURRENT_DESKTOP:-} ]]; then
+            # qtile-wayland → qtile, sway → sway
+            export XDG_CURRENT_DESKTOP="${XDG_SESSION_DESKTOP%%-wayland}"
+        fi
 
         # раскладка клавиатуры
         export XKB_DEFAULT_LAYOUT=us,ru
         export XKB_DEFAULT_OPTIONS=grp:alt_shift_toggle
 
-        # firefox
-        export MOZ_ENABLE_WAYLAND=1
+        # Firefox с 121 сам выбирает Wayland (MOZ_ENABLE_WAYLAND не нужен)
 
-        # приложения qt
+        # приложения qt — явно native Wayland (Telegram и др.)
         export QT_QPA_PLATFORM=wayland
     fi
 

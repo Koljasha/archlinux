@@ -4,6 +4,7 @@
 # WM-адаптер: единая точка, где перечислены WM и их команды.
 # Только для source; не запускать как отдельный скрипт.
 #
+# Поддерживаемые WM: qtile, i3, openbox, sway.
 # Добавление новой WM:
 #   1) строки в WM_ORDER, WM_PROC, WM_BACKENDS;
 #   2) ветки в функциях-возможностях (case $wm) ниже;
@@ -16,9 +17,9 @@
 #
 
 # Порядок детекции WM и соответствие «id → процесс, бэкенды».
-WM_ORDER=(qtile i3 openbox)
-declare -A WM_PROC=([qtile]=qtile [i3]=i3 [openbox]=openbox)
-declare -A WM_BACKENDS=([qtile]="x11 wayland" [i3]=x11 [openbox]=x11)
+WM_ORDER=(qtile i3 openbox sway)
+declare -A WM_PROC=([qtile]=qtile [i3]=i3 [openbox]=openbox [sway]=sway)
+declare -A WM_BACKENDS=([qtile]="x11 wayland" [i3]=x11 [openbox]=x11 [sway]=wayland)
 
 # Печатает список поддерживаемых WM через пробел (для сообщений об ошибках).
 wm_list() {
@@ -30,14 +31,6 @@ wm_supported() {
     local wm=${1-}
     [[ -n $wm ]] || return 1
     [[ -n ${WM_PROC[$wm]-} ]]
-}
-
-# Печатает бэкенды WM <wm> через пробел: x11, wayland или x11 wayland.
-wm_backends() {
-    local wm=${1-}
-    [[ -n $wm ]] || return 1
-    [[ -n ${WM_BACKENDS[$wm]-} ]] || return 1
-    printf '%s\n' "${WM_BACKENDS[$wm]}"
 }
 
 # Определяет активную WM: WM_NAME (override) или первый процесс из WM_ORDER.
@@ -71,7 +64,7 @@ wm_x11_running() {
     return 1
 }
 
-# Выход из WM: qtile shutdown, i3 exit, openbox --exit.
+# Выход из WM: qtile shutdown, i3 exit, openbox --exit, sway exit.
 wm_exit() {
     local wm
     wm=$(wm_name) || return 1
@@ -79,12 +72,13 @@ wm_exit() {
     qtile) qtile cmd-obj -o cmd -f shutdown ;;
     i3) i3-msg "exit" ;;
     openbox) openbox --exit ;;
+    sway) swaymsg exit ;;
     *) return 1 ;;
     esac
 }
 
 # Печатает список столов строками display<TAB>target<TAB>is_current (0/1).
-# qtile — группы «N:…», i3 — метки из конфига, openbox — wmctrl -d.
+# qtile — группы «N:…», i3/sway — метки из конфига, openbox — wmctrl -d.
 wm_workspaces() {
     local wm
     wm=$(wm_name) || return 1
@@ -120,6 +114,21 @@ wm_workspaces() {
             printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
         done
         ;;
+    sway)
+        local labels label current flag
+        mapfile -t labels < <(grep -E '^set [$]workspace' "$HOME/.config/sway/config" |
+            cut -d'"' -f2)
+        current=$(swaymsg -t get_workspaces |
+            jq -r '.[] | select(.focused) | .name' || true)
+        current=${current%%:*}
+        for label in "${labels[@]}"; do
+            flag=0
+            if [[ -n $current && ${label%%:*} == "$current" ]]; then
+                flag=1
+            fi
+            printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
+        done
+        ;;
     openbox)
         local desktops index current idx flag
         local -a indices=()
@@ -142,7 +151,7 @@ wm_workspaces() {
 
 # Действие над столом: wm_workspace_action change|move <target>.
 # change — перейти, move — перенести активное окно; rc2 — ошибка операции
-# (qtile/openbox; у i3 — код i3-msg).
+# (qtile/openbox; у i3/sway — код i3-msg/swaymsg).
 wm_workspace_action() {
     local mode=${1-}
     local target=${2-}
@@ -167,6 +176,13 @@ wm_workspace_action() {
             i3-msg "move container to workspace \"$target\"; workspace \"$target\""
         fi
         ;;
+    sway)
+        if [[ $mode == change ]]; then
+            swaymsg "workspace \"$target\""
+        else
+            swaymsg "move container to workspace \"$target\"; workspace \"$target\""
+        fi
+        ;;
     openbox)
         if [[ $mode == change ]]; then
             wmctrl -s "$target"
@@ -179,15 +195,63 @@ wm_workspace_action() {
     esac
 }
 
-# Ставит обои <file> с режимом <mode> (по умолчанию fill); только qtile.
+# Ставит обои <file> с режимом <mode> (по умолчанию fill).
+# qtile — IPC; sway — меняем swaybg этого пользователя; остальные — rc1.
+# Для картинки swaybg поддерживает stretch|fit|fill|center|tile (solid_color —
+# только заливка цветом). Любая ошибка — rc1, чтобы setbg.sh прервался.
 wm_set_wallpaper() {
     local file=${1-}
     local mode=${2:-fill}
     local wm
+    local i
+    local pid
+    local gone
     [[ -n $file ]] || return 1
     wm=$(wm_name) || return 1
-    [[ $wm == qtile ]] || return 1
-    qtile cmd-obj -o screen -f set_wallpaper -a "$file" "$mode"
+    case $wm in
+    qtile) qtile cmd-obj -o screen -f set_wallpaper -a "$file" "$mode" ;;
+    sway)
+        [[ -f $file && -r $file ]] || {
+            printf 'wm.sh: файл обоев недоступен: %s\n' "$file" >&2
+            return 1
+        }
+        case $mode in
+        stretch | fit | fill | center | tile) ;;
+        *)
+            printf 'wm.sh: неизвестный режим swaybg: %s\n' "$mode" >&2
+            return 1
+            ;;
+        esac
+        command -v swaybg >/dev/null 2>&1 || {
+            printf 'wm.sh: swaybg не найден в PATH\n' >&2
+            return 1
+        }
+        # Старый swaybg этого пользователя мешает новому процессу: ждём
+        # ограниченное время, чтобы не завести второй экземпляр.
+        pkill -u "$UID" -x swaybg 2>/dev/null || true
+        gone=1
+        for ((i = 0; i < 20; i++)); do
+            if ! pgrep -u "$UID" -x swaybg >/dev/null 2>&1; then
+                gone=0
+                break
+            fi
+            sleep 0.05
+        done
+        if ((gone)); then
+            printf 'wm.sh: swaybg не завершился за 1 секунду\n' >&2
+            return 1
+        fi
+        swaybg -i "$file" -m "$mode" >/tmp/swaybg.log 2>&1 &
+        pid=$!
+        sleep 0.15
+        if ! kill -0 "$pid" 2>/dev/null; then
+            printf 'wm.sh: swaybg не запустился, лог: /tmp/swaybg.log\n' >&2
+            return 1
+        fi
+        return 0
+        ;;
+    *) return 1 ;;
+    esac
 }
 
 # Переключает «показать рабочий стол» (свернуть все окна); только openbox.
@@ -205,18 +269,20 @@ wm_show_desktop() {
     fi
 }
 
-# Вид панели: qtile (встроенный бар) или polybar (i3, openbox).
+# Вид панели: qtile (встроенный бар), polybar (i3, openbox), waybar (sway).
 wm_bar_kind() {
     local wm
     wm=$(wm_name) || return 1
     case $wm in
     qtile) printf '%s\n' qtile ;;
     i3 | openbox) printf '%s\n' polybar ;;
+    sway) printf '%s\n' waybar ;;
     *) return 1 ;;
     esac
 }
 
-# Запускает панель/док в фоне: polybar для i3/openbox, для qtile — no-op.
+# Запускает панель/док в фоне: polybar для i3/openbox, waybar для sway,
+# для qtile — no-op. Защита от дубля — только у waybar.
 wm_bar_start() {
     local wm
     wm=$(wm_name) || return 1
@@ -227,18 +293,52 @@ wm_bar_start() {
         ~/.config/polybar/polybar.sh openbox &
         plank &
         ;;
+    sway)
+        if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+            waybar >/tmp/waybar.log 2>&1 &
+        fi
+        ;;
     *) return 1 ;;
     esac
     return 0
 }
 
-# Обновляет виджет обновлений: qtile checkupdates force_update, polybar restart.
+# Обновляет виджет обновлений: qtile checkupdates force_update, polybar restart,
+# waybar — сигнал SIGRTMIN+8 (signal: 8 в custom/updates). В фолбэке ждём
+# завершения старого waybar, иначе новый не стартует из-за дубля.
 wm_bar_refresh_updates() {
     local wm
+    local sig
+    local i
+    local gone
     wm=$(wm_name) || return 1
     case $wm in
     qtile) qtile cmd-obj -o widget checkupdates -f force_update ;;
     i3 | openbox) polybar-msg cmd restart ;;
+    sway)
+        sig=$(kill -l RTMIN+8 2>/dev/null) || sig=42
+        if pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+            if pkill -u "$UID" -x -"$sig" waybar 2>/dev/null; then
+                return 0
+            fi
+            pkill -u "$UID" -x waybar 2>/dev/null || true
+            gone=1
+            for ((i = 0; i < 20; i++)); do
+                if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+                    gone=0
+                    break
+                fi
+                sleep 0.05
+            done
+            if ((gone)); then
+                printf 'wm.sh: waybar не завершился за 1 секунду\n' >&2
+                return 1
+            fi
+            # Прямой запуск вместо wm_bar_start: тот ещё раз вызвал бы pgrep
+            # и мог увидеть умирающий процесс.
+            waybar >/tmp/waybar.log 2>&1 &
+        fi
+        ;;
     *) return 1 ;;
     esac
 }

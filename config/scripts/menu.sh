@@ -7,6 +7,20 @@
 #
 
 HERE=$(dirname "$(readlink -f "$0")")
+# shellcheck source=wm.sh
+source "$HERE/wm.sh"
+
+# Wayland: повторный клик по виджету бара закрывает открытое меню; календарь
+# перед открытием меню тоже убираем, чтобы не висели два rofi. В X11 поведение
+# не меняем — там меню закрывается при клике по бару.
+if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]]; then
+    wm_user=${USER:-$(id -un)}
+    if pgrep -u "$wm_user" -f 'rofi .*menu\.rasi' >/dev/null 2>&1; then
+        pkill -u "$wm_user" -f 'rofi .*menu\.rasi' >/dev/null 2>&1 || true
+        exit 0
+    fi
+    pkill -u "$wm_user" -f 'rofi .*cal\.rasi' >/dev/null 2>&1 || true
+fi
 
 declare -a options=(
     "Alacritty\0icon\x1fAlacritty"
@@ -23,9 +37,18 @@ declare -a options=(
     "PowerOff\0icon\x1fsystem-shutdown"
 )
 
+# В sway layer-shell учитывает высоту бара (exclusive zone): y-offset=0
+# ставит меню вплотную под бар. В Qtile Wayland/X11, i3, openbox берём 25px
+# из menu.rasi (иначе меню залезает на бар).
+rofi_extra=()
+if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]] && [[ $(wm_name 2>/dev/null || true) == sway ]]; then
+    rofi_extra=(-theme-str 'window { y-offset: 0px; }')
+fi
+
 choice=$(printf '%b\n' "${options[@]}" |
     rofi -dmenu -i -no-custom -show-icons \
-        -l 12 -p "Menu: " -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi")
+        -l 12 -p "Menu: " -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi" \
+        "${rofi_extra[@]}")
 
 case $choice in
 Alacritty)

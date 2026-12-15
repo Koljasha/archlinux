@@ -1,0 +1,41 @@
+# Sway: точка входа. Структура и имена столов — как в i3.
+# $>sway -C -c ~/.config/sway/config — проверка конфига без запуска сессии.
+
+set $mod Mod4
+set $alt Mod1
+
+# Мышь + $mod — таскать/placing плавающие окна (аналог i3).
+floating_modifier $mod
+
+# Шрифт заголовков tabbed/stacked (как font pango:Sans 7 в i3).
+font pango:Sans 7
+
+# Рабочие столы (sync: ~/.config/i3/config, экранирование дословно).
+set $workspace1 "1:  "
+set $workspace2 "2:  "
+set $workspace3 "3:  "
+set $workspace4 "4:  "
+set $workspace5 "5:  "
+set $workspace6 "6:  "
+set $workspace7 "7:  "
+set $workspace8 "8:  "
+set $workspace9 "9:  "
+set $workspace10 "10:  "
+
+include ~/.config/sway/appearance.conf
+include ~/.config/sway/apps.conf
+include ~/.config/sway/keys.conf
+include ~/.config/sway/input.conf
+
+# Switching: X11-приложения (Terminator, рofi, терминалы) идут через XWayland.
+xwayland enable
+
+# Импорт окружения в systemd user (DISPLAY, WAYLAND_DISPLAY, SWAYSOCK).
+# В /etc/sway/config.d/ только 50-systemd-user.conf — ничего лишнего не подключаем.
+include /etc/sway/config.d/*
+
+exec ~/.config/sway/autostart.sh
+exec ~/.config/scripts/setbg.sh default
+
+# Панель — только waybar (запускается из autostart.sh); блока bar {} нет.
+# swayidle не ставим (lock — W-Pause); эффектов/анимаций у sway нет — они в Hyprland.

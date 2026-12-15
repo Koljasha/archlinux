@@ -29,6 +29,25 @@ polybar)
         wm_bar_refresh_updates
     fi
     ;;
+waybar)
+    # для Waybar (sway): JSON с Pango-текстом и классом; underline рисует CSS
+    if (($# == 0)); then
+        yay=$(yay -Qu | wc -l)
+
+        if ((yay != 0)); then
+            printf '%s\n' "{\"text\":\"<span foreground='#ffb52a'>  $yay Updates</span>\",\"class\":\"updates\"}"
+        else
+            printf '%s\n' "{\"text\":\"<span foreground='#99d3ff'>  No Updates</span>\",\"class\":\"no-updates\"}"
+        fi
+
+        exit 0
+    fi
+
+    if [[ $1 == 'change' ]]; then
+        terminator -x yay -Su --removemake --cleanafter
+        wm_bar_refresh_updates
+    fi
+    ;;
 qtile)
     # для Qtile
     terminator -x yay -Su --removemake --cleanafter

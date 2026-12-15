@@ -19,6 +19,15 @@ if (($# == 0)); then
             echo "%{F#55aa55}%{u#55aa55}%{+u}  SB%{u-}%{F-}"
         fi
         ;;
+    waybar)
+        # для Waybar (sway): JSON с Pango-текстом и классом состояния;
+        # подчёркивание рисует CSS, а не markup (return-type: json).
+        if [[ $status != "active" ]]; then
+            printf '%s\n' "{\"text\":\"<span foreground='#99d3ff'>  SB</span>\",\"class\":\"inactive\"}"
+        else
+            printf '%s\n' "{\"text\":\"<span foreground='#55aa55'>  SB</span>\",\"class\":\"active\"}"
+        fi
+        ;;
     *)
         if [[ $status != "active" ]]; then
             echo "<span foreground='#99d3ff'> SB</span>"

@@ -1,0 +1,172 @@
+// Waybar для sway: верхняя панель в стиле qtile/polybar.
+// Формат — JSONC (waybar 0.16): //-комментарии допустимы.
+// Палитра и шрифты — в style.css; источник цветов — palette.ini (§2.4).
+// Порядок модулей повторяет qtile/bar.py и polybar/base.ini:
+// слева — меню/режим/столы, центр — задачи, справа — статус и трей.
+{
+  // Слой и положение; высота задаётся здесь (в GTK CSS property недоступна).
+  "layer": "top",
+  "position": "top",
+  "height": 25,
+  // Промежутки задают CSS padding и пробелы в форматах.
+  "spacing": 0,
+  // Центр — в свободном промежутке между левой и правой группами (как polybar).
+  "fixed-center": false,
+
+  // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
+  "modules-left": ["custom/menu", "custom/layout", "custom/workspaces", "sway/mode", "sway/workspaces"],
+  // Центр: список открытых окон.
+  "modules-center": ["wlr/taskbar"],
+  // Справа: статус, VPN/обновления, часы; трей — последним.
+  "modules-right": [
+    "custom/keyboard",
+    "pulseaudio",
+    "backlight",
+    "temperature",
+    "memory",
+    "disk",
+    "custom/singbox",
+    "custom/updates",
+    "clock",
+    "tray"
+  ],
+
+  // Меню: глиф и клик по rofi-dmenu через scripts/menu.sh; пробелы после глифа.
+  "custom/menu": {
+    "format": "  ",
+    "on-click": "~/.config/scripts/menu.sh",
+    "tooltip": false
+  },
+
+  // Раскладка окон: как polybar i3_layout, клик переключает layout.
+  "custom/layout": {
+    "exec": "printf ''",
+    "interval": 3600,
+    "format": "{}  ",
+    "on-click": "swaymsg layout toggle",
+    "tooltip": false
+  },
+
+  // Меню столов: как polybar i3_workspaces (левый клик — change, правый — move).
+  "custom/workspaces": {
+    "exec": "printf ''",
+    "interval": 3600,
+    "format": "{}  ",
+    "on-click": "~/.config/scripts/workspaces.sh change",
+    "on-click-right": "~/.config/scripts/workspaces.sh move",
+    "tooltip": false
+  },
+
+  // Режимы sway ("  ", "  "); глиф в формате модуля.
+  "sway/mode": {
+    "format": "{}",
+    "tooltip": false
+  },
+
+  // Столы: имена/иконки из ~/.config/sway/config, клики нативные.
+  // Правый клик workspaces.sh move у sway/workspaces в 0.16 не поддержан.
+  "sway/workspaces": {
+    "format": "{value}"
+  },
+
+  // Задачи: иконки 16 px, «иконка + заголовок»; левый — activate, средний — close.
+  "wlr/taskbar": {
+    "format": "{icon} {title}",
+    "icon-size": 16,
+    "on-click": "activate",
+    "on-click-middle": "close",
+    "tooltip": false
+  },
+
+  // Раскладка xkb: встроенный sway/language пуст, берём en/ru из скрипта.
+  "custom/keyboard": {
+    "exec": "~/.config/scripts/keyboard.sh",
+    "interval": 1,
+    "on-click": "~/.config/scripts/keyboard.sh change",
+    "escape": true,
+    "tooltip": false
+  },
+
+  // Звук: левый клик — mute, правый — меню громкости, колесо — шаг 2 %.
+  "pulseaudio": {
+    "format": "<span foreground='#ffb52a'></span>  {volume}%",
+    "format-muted": " muted",
+    "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
+    "on-click-right": "~/.config/scripts/volume.sh change",
+    "scroll-step": 2,
+    "tooltip": false
+  },
+
+  // Яркость: устройство intel_backlight, клик — brightness.sh change.
+  "backlight": {
+    "device": "intel_backlight",
+    "interval": 5,
+    "format": "<span foreground='#ffb52a'></span>  {percent}%",
+    "on-click": "~/.config/scripts/brightness.sh change",
+    "tooltip": false
+  },
+
+  // Температура coretemp: hwmon1/temp1_input, опрос каждые 10 с.
+  "temperature": {
+    "hwmon-path": "/sys/devices/platform/coretemp.0/hwmon/hwmon1/temp1_input",
+    "format": "<span foreground='#ffb52a'></span>  {temperatureC}°C",
+    "critical-threshold": 80,
+    "format-critical": "<span foreground='#bd2c40'></span>  {temperatureC}°C",
+    "interval": 2,
+    "tooltip": false
+  },
+
+  // Память: клик открывает htop в терминале.
+  "memory": {
+    "format": "<span foreground='#ffb52a'></span>  {used:0.2f}G | {total:0.2f}G",
+    "interval": 2,
+    "on-click": "terminator -x htop",
+    "tooltip": false
+  },
+
+  // Корневой раздел: клик открывает ncdu.
+  "disk": {
+    "paths": ["/"],
+    "interval": 5,
+    "format": "<span foreground='#ffb52a'></span>  {used:G}G | {total:G}G",
+    "on-click": "terminator -x ncdu",
+    "tooltip": false
+  },
+
+  // VPN: статус каждые 5 с, JSON с Pango-текстом и классом состояния.
+  "custom/singbox": {
+    "exec": "~/.config/scripts/vpn_singbox.sh",
+    "interval": 5,
+    "on-click": "~/.config/scripts/vpn_singbox.sh change",
+    "return-type": "json",
+    "escape": false,
+    "tooltip": false
+  },
+
+  // Обновления: опрос 600 с + сигнал 8 (SIGRTMIN+8 из wm.sh), клик — change.
+  "custom/updates": {
+    "exec": "~/.config/scripts/updates.sh",
+    "interval": 600,
+    "signal": 8,
+    "on-click": "~/.config/scripts/updates.sh change",
+    "return-type": "json",
+    "escape": false,
+    "tooltip": false
+  },
+
+  // Часы: %S требует interval 1; {:L...} — русская локаль; клик — календарь.
+  "clock": {
+    "format": "  {:L%A %Y-%m-%d %H:%M:%S}",
+    "interval": 1,
+    "locale": "ru_RU.UTF-8",
+    "on-click": "~/.config/scripts/calendar.sh",
+    "tooltip": false
+  },
+
+  // Трей StatusNotifier: иконки 16 px, последний в правой группе.
+  "tray": {
+    "icon-size": 16,
+    "spacing": 5,
+    "tooltip": false
+  }
+}

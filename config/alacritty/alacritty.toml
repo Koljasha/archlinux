@@ -1,6 +1,5 @@
 [env]
 TERM = "xterm-256color"
-WINIT_X11_SCALE_FACTOR = "0.98"
 
 [font]
 size = 10.0

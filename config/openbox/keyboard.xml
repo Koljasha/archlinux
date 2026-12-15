@@ -36,6 +36,11 @@
     </keybind>
     <keybind key="W-Pause">
       <action name="Execute">
+        <command>~/.config/scripts/utils.sh lock</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-Pause">
+      <action name="Execute">
         <command>~/.config/scripts/kblock.py</command>
       </action>
     </keybind>
