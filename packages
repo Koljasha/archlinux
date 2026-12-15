@@ -477,12 +477,6 @@ if [[ $de == "koljasha_wm" ]]; then
     # включение numlockx в lightdm
     sudo sed -i 's/#greeter-setup-script=/greeter-setup-script=\/usr\/bin\/numlockx on/' /etc/lightdm/lightdm.conf
 
-    # сессия Qtile
-    sudo mv /usr/share/xsessions/qtile.desktop /usr/share/xsessions/qtile.desktop_
-    sudo cp files/sessions/qtile.desktop /usr/share/xsessions/qtile.desktop
-    sudo mv /usr/share/wayland-sessions/qtile.desktop /usr/share/wayland-sessions/qtile.desktop_
-    sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
-
     # настройка сервисов
     sudo cp files/sudo/sudo_openvpn /etc/sudoers.d/openvpn
     sudo cp files/sudo/sudo_pacman /etc/sudoers.d/pacman
@@ -500,6 +494,17 @@ if [[ $de == "koljasha_wm" ]]; then
 
     # правила polkit для udisks2
     sudo cp files/rules.d/55-arch.rules /etc/polkit-1/rules.d/55-arch.rules
+
+    # сессии рабочих столов: стандарт Name, Comment, Exec, TryExec,
+    # Type=Application, DesktopNames=<wm>; debug-сессию i3 скрыть
+    sudo cp files/sessions/i3.desktop /usr/share/xsessions/i3.desktop
+    sudo cp files/sessions/openbox.desktop /usr/share/xsessions/openbox.desktop
+    sudo cp files/sessions/qtile.desktop /usr/share/xsessions/qtile.desktop
+    sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
+    sudo cp files/sessions/sway.desktop /usr/share/wayland-sessions/sway.desktop
+    if [[ -f /usr/share/xsessions/i3-with-shmlog.desktop ]]; then
+        sudo mv -f /usr/share/xsessions/i3-with-shmlog.desktop /usr/share/xsessions/i3-with-shmlog.desktop.hide
+    fi
 
     # копирование значков рабочего стола
     sudo cp files/badge/i3_badge-symbolic.svg /usr/share/icons/hicolor/scalable/places/i3_badge-symbolic.svg

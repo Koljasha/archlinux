@@ -24,8 +24,8 @@ if [[ "$XDG_SESSION_DESKTOP" =~ (qtile|i3|openbox|sway|hyprland|niri) ]]; then
 
     # окружение для Wayland
     if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
-        # LightDM не задаёт его для пакетного qtile-wayland.desktop;
-        # sway.desktop уже задаёт DesktopNames=sway;wlroots — не перезаписываем.
+        # LightDM может не задать XDG_CURRENT_DESKTOP; наши session-файлы
+        # задают DesktopNames=<wm> — не перезаписываем заданное значение.
         if [[ -z ${XDG_CURRENT_DESKTOP:-} ]]; then
             # qtile-wayland → qtile, sway → sway
             export XDG_CURRENT_DESKTOP="${XDG_SESSION_DESKTOP%%-wayland}"

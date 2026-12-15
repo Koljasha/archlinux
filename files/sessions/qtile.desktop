@@ -1,6 +1,7 @@
 [Desktop Entry]
-Name=Qtile
-Comment=Qtile Session
-Exec=/usr/bin/qtile start
+Name=Qtile X11
+Comment=Тайловый оконный менеджер Qtile (X11)
+Exec=qtile start
+TryExec=qtile
 Type=Application
-Keywords=wm;tiling
+DesktopNames=qtile

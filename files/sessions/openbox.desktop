@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Openbox X11
+Comment=Плавающий оконный менеджер Openbox (X11)
+Exec=openbox-session
+TryExec=openbox-session
+Type=Application
+DesktopNames=openbox

@@ -1,6 +1,7 @@
 [Desktop Entry]
-Name=Qtile (Wayland)
-Comment=Qtile Session
+Name=Qtile Wayland
+Comment=Тайловый композитор Qtile (Wayland)
 Exec=qtile start -b wayland
+TryExec=qtile
 Type=Application
-Keywords=wm;tiling
+DesktopNames=qtile

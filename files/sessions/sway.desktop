@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Sway Wayland Waybar
+Comment=Тайловый композитор Sway (Wayland) + Waybar
+Exec=sway
+TryExec=sway
+Type=Application
+DesktopNames=sway

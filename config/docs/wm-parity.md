@@ -31,11 +31,10 @@
   waybar 0.16, polybar 3.7.2, alacritty 0.17, terminator 2.1.6,
   rofi 2.1.2 (сборка с Wayland), dunst 1.13.2.
 - Сессии: X11 — i3, openbox, qtile; Wayland — qtile, sway. Session-файлы —
-  пакетные, принадлежат pacman: `/usr/share/wayland-sessions/sway.desktop`
-  (`Exec=sway`, `DesktopNames=sway;wlroots`),
-  `/usr/share/wayland-sessions/qtile-wayland.desktop`
-  (`Exec=qtile start -b wayland`), `/usr/share/xsessions/qtile.desktop`
-  (`Exec=/usr/bin/qtile start`); не перезаписывать (§4.3, §6).
+  наши (`files/sessions/`, копируются `packages`, ветка `koljasha_wm`) в
+  `/usr/share/xsessions/` и `/usr/share/wayland-sessions/`; стандарт полей:
+  `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`,
+  `DesktopNames=<wm>`; `i3-with-shmlog.desktop` скрыт (`.hide`).
 
 ### 1.1 Wayland: отличия
 
@@ -435,7 +434,7 @@ Sway, не API libinput). Это известный пробел/кандида�
 (комментарий: новые WM добавлять сюда; шаблон матчит и `qtile-wayland`).
 В Wayland `XDG_CURRENT_DESKTOP` НЕ перезаписывается, если уже задан; иначе
 `${XDG_SESSION_DESKTOP%%-wayland}` (`qtile-wayland` → `qtile`, `sway` → `sway`).
-LightDM для пакетного `sway.desktop` задаёт `DesktopNames=sway;wlroots`, откуда
+Наши session-файлы задают `DesktopNames=<wm>` (`sway`, `qtile`, ...), откуда
 берётся `XDG_CURRENT_DESKTOP=sway`; `50-systemd-user.conf` (§2.6) задаёт его же
 в systemd/D-Bus. `GDK_BACKEND` не задаётся. X11-поведение qtile/i3/openbox не
 изменилось. Незакреплённый regex может матчить похожие имена DE — не
@@ -571,11 +570,13 @@ Lock — `swaylock` (обои из кэша, фолбэк
 ### 4.3 Добавление WM в скрипты (wm.sh)
 
 1. Конфиг и wrapper `~/.config/<wm>/autostart.sh` →
-   `exec ~/.config/scripts/autostart.sh <wm>`. Session-файл — пакетный, если
-   есть: `/usr/share/wayland-sessions/<wm>.desktop` или
-   `/usr/share/xsessions/<wm>.desktop`, `Exec=` напрямую; пакетные не трогать.
-   Нет пакетного — пользователь создаёт файл через sudo по своему согласию;
-   агент только выдаёт команду, sudo не запускает и файл не пишет.
+   `exec ~/.config/scripts/autostart.sh <wm>`. Session-файл — наш в
+   `files/sessions/`, копируется `packages` (`koljasha_wm`) в
+   `/usr/share/wayland-sessions/` или `/usr/share/xsessions/`; стандарт:
+   `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`,
+   `DesktopNames=<wm>`. Пакетный файл перезаписывается нашим (обновление
+   пакета вернёт родной — `packages` копирует снова). Новую WM добавлять так
+   же; sudo агент не запускает и системные файлы не пишет.
 2. Реестр `wm.sh`: `WM_ORDER`, `WM_PROC`, `WM_BACKENDS` (массив нужен
    `wm_x11_running`; отдельной функции-дубля для бэкендов нет). Функции:
    `wm_list`, `wm_supported`, `wm_name` (override `WM_NAME`),
@@ -593,10 +594,10 @@ Lock — `swaylock` (обои из кэша, фолбэк
 6. Клавиши — свои в `~/.config/<wm>/`; канон — §2.1.
 7. Проверить живой `~/.profile` (в репо — `files/profile`): единый список WM,
    Wayland-env без перезаписи заданного `XDG_CURRENT_DESKTOP` (§2.10).
-8. Проверить systemd-юниты/сервисы (гейт `session-type.sh`, §2.8) и session-файл:
-   пакетный не перезаписывать. Где достаточно `XDG_SESSION_TYPE` или
-   `session-type.sh` — WM не перечислять; неизбежные списки — в одном месте
-   (`wm.sh`, `.profile`).
+8. Проверить systemd-юниты/сервисы (гейт `session-type.sh`, §2.8) и session-файл
+   в `files/sessions/` (+ копирование в `packages`, §1). Где достаточно
+   `XDG_SESSION_TYPE` или `session-type.sh` — WM не перечислять; неизбежные
+   списки — в одном месте (`wm.sh`, `.profile`).
 9. Скрипты-дубли не создавать: навигация по столам — только `workspaces.sh`.
    Общие скрипты меняются аддитивно; после правок — независимое ревью/аудит,
    проверка дублей и мёртвого кода, живая приёмка (§7, уроки §8). Документы
@@ -621,9 +622,9 @@ Lock — `swaylock` (обои из кэша, фолбэк
 
 ## 6. Подводные камни
 
-- Session-файл: пакетный (`/usr/share/wayland-sessions/`,
-  `/usr/share/xsessions/`), `Exec=` напрямую; не перезаписывать, нет пакетного —
-  создаёт пользователь через sudo (§4.3).
+- Session-файл: наш в `files/sessions/`, копируется `packages` в
+  `/usr/share/wayland-sessions/` или `/usr/share/xsessions/`; стандарт полей
+  и скрытие `i3-with-shmlog` — §1, §4.3.
 - Wayland-env задаётся в `~/.profile`; дублировать в конфиге WM не нужно.
 - Тип сессии — `loginctl show-session -p Type`; фолбэк — сокет `wayland-*`.
 - Температура: гаммой владеет один клиент; смена — перезапуск демона
