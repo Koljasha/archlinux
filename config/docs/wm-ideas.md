@@ -7,6 +7,25 @@ qtile, sway (sway принят после живой проверки) — `wm-p
 
 ## Кандидаты
 
+### Wayland-композиторы
+
+| Композитор | Что это | Стек / база | Кратко | Arch |
+|---|---|---|---|---|
+| Sway | i3-совместимый тайловый Wayland-композитор | C, wlroots | Waybar/DMS/Noctalia поддерживают | extra |
+| Hyprland | Динамический тайловый, «с картинкой» | C++, независимый (без wlroots) | Blur, тени, анимации, градиентные рамки, плагины, IPC | extra |
+| niri | Scrollable-tiling: колонки на бесконечной ленте | Rust, GPL-3 | Динамические столы, overview, плавные анимации; выбор команды DMS | extra |
+| Mango (mangowc/mangowm) | Динамический тайлинг в духе dwm | C, на базе dwl | Теги вместо workspace, scroller/master-stack/dwindle, эффекты (scenefx), XWayland | extra (mangowm) |
+| Labwc | Стекующий композитор в стиле Openbox | C, wlroots | Минимум «рюшей», без анимаций, Openbox-подобный конфиг | extra |
+| Miracle WM | Тайловый композитор на Mir | C++, Mir (не wlroots) | i3/Sway-совместимый IPC (swaymsg, Waybar), анимации, hot-reload, WASM-плагины | AUR (miracle-wm) |
+| Umbriel | Композитор от команды Noctalia | C++23, wlroots + umbrielfx (форк SceneFX) | Scroll/dwindle/master/stacking, табы, scratchpads, blur/тени/HDR/VRR; в паре с Noctalia | extra |
+| Scroll | Форк Sway со скроллингом | C, форк Sway | Один layout в стиле PaperWM/niri; совместим с Sway-конфигом частично | AUR (sway-scroll) |
+| River | Немонолитный композитор | Zig | Композитор отдельно, WM — отдельно через river-window-management-v1; старый тайлинг — river-classic | extra |
+| DWL | Минималистичный dwm-для-Wayland | C, один файл, wlroots | config.h + патчи, без панели; Waybar работает через dwl IPC patch | AUR (dwl) |
+| Wayfire | 3D-композитор в духе Compiz | C++, wlroots | Плагины, анимации, объёмные эффекты, настраиваемость | extra |
+
+Arch — пакет в официальных репозиториях (`extra`) или AUR; имена и наличие
+могут меняться.
+
 ### sway
 
 Прямая замена i3 в Wayland (wlroots): конфиг разбит как в `~/.config/i3`
@@ -72,6 +91,67 @@ sway и Hyprland (`sway/*`, `hyprland/*`); в текущей конфигура�
 ### Возможные другие варианты
 
 Не зафиксированы; рассматривать только вместе с критериями ниже.
+
+### Оболочки и панели (активные, ранжирование)
+
+Все проекты ниже активны (коммиты и релизы 2026); заброшенные и уходящие
+исключены: Yambar («NOT DEVELOPED ANYMORE»), HyprPanel (maintenance, готовится
+к архивации; преемник Wayle), Ax-Shell (архивирован; преемник Ambxst).
+Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ведёт на
+`duxlabs-dev/dux-shell`), не отдельная альтернатива.
+
+Оболочки целиком (замена waybar + lock/уведомлений/лаунчера), предпочтение
+для нас (порядок — очередь проверки, не окончательный вердикт):
+
+| # | Проект | Стек / база | Композиторы | Arch | Мнение |
+|---|---|---|---|---|---|
+| 1–2 | Dux / DMS (`dux-shell`) | Quickshell + Go, QML | niri, Hyprland, Sway, Mango, labwc, Scroll, Miracle | extra | Основной кандидат шага 3, паритет с Noctalia; широкая поддержка, активен; бывший DankMaterialShell |
+| 1–2 | Noctalia | Wayland/OpenGL ES, без Qt/GTK | niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel | extra | Второй кандидат, паритет с Dux; легче по зависимостям, нативная пара с Umbriel |
+| 3 | Caelestia (`caelestia-shell`) | Quickshell | Hyprland | AUR | Очень активный, красивый; минус — Hyprland-only и AUR |
+| 4 | Wayle (`wayle` / `wayle-bin`) | Rust, GTK4, Relm4 | Hyprland, Niri, Mango (Sway планируется) | AUR | Новый преемник HyprPanel; перспективный, но молодой |
+| 5 | Ambxst | Python/Fabric | Hyprland | нет (скрипт установки) | Преемник Ax-Shell, активен; вне Arch/AUR, Hyprland-only — низкий приоритет |
+
+Фреймворки: Quickshell (`extra`) — база для Dux/Caelestia, не готовая
+оболочка; AGS + Astal (`AUR`, `ags`) — конструктор своего GTK-shell.
+
+Панели (замена только waybar), ранжирование для нас:
+
+| # | Проект | Стек / база | Композиторы | Arch | Мнение |
+|---|---|---|---|---|---|
+| 1 | Waybar | C++, GTK3, layer-shell | Sway, Hyprland, niri, River, DWL, Mango, Wayfire, Umbriel | extra | Уже настроен и активен; для шага 2 — лучший выбор |
+| 2 | Ironbar | Rust, GTK4 | Sway, Hyprland (first-class), Niri (частично) | extra | Лучшая замена Waybar при его ограничениях; попапы, богатые модули, CSS |
+| 3 | nwg-panel | Python, GTK3 | Sway, Hyprland | extra | Есть GUI-настройка; тяжелее, GTK3, niri не заявлен |
+| 4 | SFWBar | C | stacking-композиторы (labwc и др.) | AUR | Активен, но под наш тайлинг/10 столов не подходит |
+| 5 | Eww | Rust, GTK3 | любые | AUR | Конструктор виджетов, не готовая панель; для экспериментов |
+| 6 | Zebar (`zebar-bin`) | Rust, WebView | любые (layer-shell) | AUR | Кроссплатформенный виджет-бар, нишевый |
+
+### Интересные комбинации
+
+- Основной трек — как в плане: `Hyprland + waybar` (шаг 2) →
+  `Hyprland + Dux/DMS или Noctalia` (шаг 3) → `niri + выбранная оболочка`
+  (шаг 4). Обе оболочки есть в `extra`, поддерживают Hyprland и niri; Dux —
+  шире по композиторам, Noctalia — легче по стеку (без Qt/GTK) и в паре с
+  Umbriel. Dux/DMS и Noctalia — паритет 1–2: это очередь проверки, а не
+  окончательный вердикт; сравниваем их в первую очередь.
+- **Caelestia** — красиво и очень активно, но только Hyprland + AUR; интересно
+  как эксперимент на Hyprland, для niri не подходит.
+- **Wayle** — перспективный Rust/GTK4-шелл, преемник HyprPanel; AUR,
+  поддерживает Hyprland/Niri/Mango, Sway заявлен «скоро». Молодой —
+  наблюдаем.
+- **Umbriel + Noctalia** — нативная пара от одной команды, очень живая; можно
+  попробовать как отдельную связку после основного плана, но композитор
+  молодой (v1.1) и со своей моделью раскладок.
+- **Scroll + waybar** — способ получить ленту, оставаясь в Sway-конфиге; AUR,
+  форк Sway. Альтернатива niri, если niri не зайдёт из-за фиксированных
+  10 столов.
+- **Mango + Dux/Noctalia/Waybar** — очень активен, но модель тегов вместо
+  10 именованных workspace; интересно, если готовы менять инвариант.
+- **Waybar остаётся основной панелью**; **Ironbar** — лучший запасной вариант
+  именно панели, если упрёмся в ограничения Waybar (например, taskbar в
+  tabbed/stacking).
+- Малый интерес для нас: **labwc** (Openbox-стиль, у нас уже есть Openbox
+  X11), **River** (модульный, сложнее), **DWL** (минимализм+патчи),
+  **Miracle WM** (Mir, AUR), **Wayfire** (3D-эффекты, не наш стиль).
 
 ### dux-shell против waybar (к вопросу «что интереснее»)
 
