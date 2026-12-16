@@ -79,9 +79,11 @@
   },
 
   // Раскладка xkb: встроенный sway/language пуст, берём en/ru из скрипта.
+  // Иконка красная (format-prefix polybar xkeyboard), текст — light_blue.
   "custom/keyboard": {
     "exec": "~/.config/scripts/keyboard.sh",
     "interval": 1,
+    "format": "<span foreground='#bd2c40'></span>  {}",
     "on-click": "~/.config/scripts/keyboard.sh change",
     "escape": true,
     "tooltip": false

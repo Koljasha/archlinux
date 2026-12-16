@@ -219,13 +219,23 @@ Waybar (GTK CSS) тоже не поддерживает `include-file`: цвет
 Конфиг waybar — JSONC: русские `//`-комментарии допустимы; `style.css` — GTK CSS,
 комментарии там только `/* */`.
 
+### 2.4.1 Единый стиль (обязателен)
+
+Все WM и их панели должны выглядеть как одна система: цвета — только из
+`palette.ini` (§2.4), одинаковые иконки, акценты и подчёркивания для одинаковых
+смыслов (меню/раскладка — красный `#bd2c40`, статус — жёлтый `#ffb52a`,
+разделители/подчёркивания — как в §2.5), без «своего стиля» в новой WM.
+Пример синхронизации: раскладка — красная иконка клавиатуры `U+F11C` в
+waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
+
 ### 2.5 Панель
 
 Панель — отдельный слой, о нём нельзя забыть при переносе.
 
 - **X11:** polybar.
   - `polybar/base.ini` — палитра через `include-file`, `[bar/base]`, все модули;
-    `modules-center = polywins`, `modules-right` начинается с `xkeyboard`;
+    `modules-center = polywins`, `modules-right` начинается с `xkeyboard`
+    (красная иконка клавиатуры `U+F11C`);
     мёртвые (`cpu/memory/vpn/openvpn/wireguard/date`) — в конце,
     закомментированы; `wm-restack` выключен;
   - `polybar/<wm>.conf` — небольшой файл: `include-file = base.ini`,
@@ -263,7 +273,8 @@ Waybar (GTK CSS) тоже не поддерживает `include-file`: цвет
     `"{}  "`) → `swaymsg layout toggle`; `custom/workspaces` (`printf ''`)
     — левый `workspaces.sh change`, правый `move`; `sway/mode` и
     `sway/workspaces` — нативные; `wlr/taskbar` — левый `activate`, средний
-    `close` (формат `{icon} {title}`, icon-size 16); `custom/keyboard` →
+    `close` (формат `{icon} {title}`, icon-size 16); `custom/keyboard` —
+    `format` с красной иконкой клавиатуры `U+F11C` и `{}`, клик —
     `keyboard.sh change`; `pulseaudio` — левый mute, правый `volume.sh change`,
     scroll-step 2 (2 %); `backlight` — `brightness.sh change`, interval 5;
     `temperature` — hwmon1 (`/sys/devices/platform/coretemp.0/hwmon/hwmon1/temp1_input`),
