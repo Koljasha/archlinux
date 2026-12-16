@@ -210,7 +210,7 @@ fullscreen toggle, `W-S-f` — floating toggle. В sway X11-only-клавиши
 `blue #215578`, `gray #757575` (рамки/фокус), `panel_gray #444444` (панель),
 `light_gray #f3f4f5` (стек), `dark_gray #222222`, `white #dfdfdf`, `black #000000`.
 Исключение: `#666666` (неактивный слот taskbar, §2.5) в палитре нет —
-задаётся в CSS кастомного `taskbar.py`.
+задаётся в `style.css` у `#custom-taskbar-N` (§2.5).
 
 polybar подключает файл через `include-file`, qtile читает `configparser`;
 i3 не умеет читать INI — там цвета продублированы вручную с комментарием sync.
@@ -303,7 +303,7 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
     `#workspaces button.urgent` — `background-color:#bd2c40`,
     `color:#f3f4f5`; у `#workspaces`/слотов taskbar разделителя нет;
     `#custom-singbox`/`#custom-updates` — классы `.active`/`.updates`;
-    `#custom-taskbar-N` — `#666666` (неактивное окно), этого цвета нет в §2.4,
+    `#custom-taskbar-N` — `#666666` (неактивное окно, исключение §2.4),
     `padding: 0 5px`, у слота 0 `padding-left: 10px`; пустые слоты скрываются;
     tooltip стилизован; левые модули `padding: 0 7px`, правые `0 5px`;
     рамки — глобальный `* { border: none }`, отдельные `border-*: none` не нужны;
@@ -777,7 +777,8 @@ X11↔Wayland (не `clip-mirror`).
 Unicode/`<&>`/длинные имена, 11+ окон с overflow `+2` и его кликом; reload
 waybar и синглтон вотчера; в `/tmp/waybar.log` и `/tmp/waybar-taskbar.log`
 нет ошибок. Проведён и прогон отката: stock `wlr/taskbar` восстановлен из
-прошлых версий файлов, кастомные файлы затем успешно возвращены (§2.5).
+предыдущих версий файлов (эквивалент git-истории `3c129e1`), кастомные файлы
+затем успешно возвращены (§2.5).
 
 Ниже — контрольный список live-прогона sway (шаг 1); общий шаблон для новых WM — §7:
 
