@@ -221,6 +221,32 @@ Hyprland-специфика: модули `hyprland/*` вместо `sway/*` в 
 конфигов/скриптов проверять живой сессией. Общие правила — §7, §8.3, §4.3
 `wm-parity.md`; чекбоксы §7 — на каждое окружение.
 
+Ориентиры по раскладкам (Hyprland 0.57.2, live не проверено):
+
+- нативные engines: `dwindle`, `master`, `scrolling`, `monocle`; `floating` —
+  отдельное состояние окна, не режим раскладки;
+- tabbed/stacking — нативные группы (`group.toggle`, `groupbar.stacked`), без
+  плагинов; `hyprland-plugins` для этого не нужен;
+- **W-w:** на первый заход — переключение всех режимов кроме floating (набор
+  и порядок уточнить live), своей Lua-функцией/биндом: готового i3-цикла
+  splith↔tabbed↔stacking нет; floating остаётся отдельно;
+- **W-e:** отдельно спроектировать split (`dwindle.preserve_split`,
+  `force_split`, `preselect`, `splitratio`; в master `addmaster`); ориентир —
+  Qtile (`qtile/groups.py`/layout-виджет; привычный набор tiling + max);
+- 10 столов — бинды `MOD+1..0`/`+SHIFT`, `workspace_rule` persistent;
+  Lua-конфиг 0.57.2 (`hyprland.lua`, `hl.*`) проверить в live.
+
+Эффекты (ориентир — qtile X11 + picom: `shadow=true`, `corner-radius=5`,
+`frame-opacity=0.9`, `backend=egl`; рамки — qtile; полный набор сверить live):
+
+- кандидаты Hyprland `decoration.*`: blur, скругления, тени, рамки/градиенты,
+  прозрачность/dim, анимации; составить соответствие «picom/qtile → Hyprland»;
+- на iGPU начинать с `new_optimizations=true`, `xray=false`, `kawase`,
+  целочисленного scale, без `*angle loop` и тяжёлых blur-вариантов, мерить FPS;
+  конкретные значения и включение — только после live-замеров;
+- окончательные список/порядок W-w, Lua-функции, W-e и параметры эффектов не
+  фиксируем до живой сессии; в `wm-parity.md` канон — после приёмки.
+
 Сквозные правила:
 
 - один чек-лист приёмки (§7 `wm-parity.md`) на каждом окружении;
