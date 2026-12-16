@@ -61,9 +61,25 @@ window#waybar {
   padding: 0 5px;
 }
 
-#taskbar {
-  padding: 0 3px 0 10px;
-  margin-right: 4px;
+/* Центр: 10 слотов custom-таскбара. Разделителей между слотами нет. */
+#custom-taskbar-0,
+#custom-taskbar-1,
+#custom-taskbar-2,
+#custom-taskbar-3,
+#custom-taskbar-4,
+#custom-taskbar-5,
+#custom-taskbar-6,
+#custom-taskbar-7,
+#custom-taskbar-8,
+#custom-taskbar-9 {
+  color: #666666;
+  padding: 0 5px;
+  background: transparent;
+}
+
+/* Первый слот: отступ слева вместо разделителя. */
+#custom-taskbar-0 {
+  padding-left: 10px;
 }
 
 #custom-menu,
@@ -113,14 +129,18 @@ window#waybar {
   color: #f3f4f5;
 }
 
-/* Центр: задачи (цвета/подчёркивание как polywins). */
-#taskbar button {
-  color: #666666;
-  padding: 0 5px;
-  background: transparent;
-}
-
-#taskbar button.active {
+/* Активное окно: light_blue + зелёное подчёркивание 85% × 2px снизу.
+   Класс active ставится и на переполнении, если фокус в скрытом окне. */
+#custom-taskbar-0.active,
+#custom-taskbar-1.active,
+#custom-taskbar-2.active,
+#custom-taskbar-3.active,
+#custom-taskbar-4.active,
+#custom-taskbar-5.active,
+#custom-taskbar-6.active,
+#custom-taskbar-7.active,
+#custom-taskbar-8.active,
+#custom-taskbar-9.active {
   color: #99d3ff;
   background-image: linear-gradient(#55aa55, #55aa55);
   background-size: 85% 2px;

@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+"""Панель задач Waybar для sway: 10 слотов в одном потребительском модуле.
+
+Слои: константы/модели, чистая логика, SwayBackend, Store, CLI watch/render/click.
+Только стандартная библиотека. Будущий Hyprland — comment-без реализации.
+"""
+
+import fcntl
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SLOT_COUNT, OVERFLOW_SLOT, PLAIN_SLOTS, TITLE_LIMIT = 10, 9, 9, 20
+SCRATCH_WS, GLYPH_FALLBACK = "__i3_scratch", "\uf2d2"
+DEBOUNCE_SECONDS, WAYBAR_SIGNAL = 0.05, int(signal.SIGRTMIN) + 9
+SUBSCRIBE_EVENTS = ["window", "workspace", "output"]
+EMPTY_PAYLOAD: dict[str, Any] = {"text": "", "class": ["empty"]}
+PANGO_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
+
+# Глифы сверены с сеткой /usr/share/fonts/awesome-terminal-fonts/fontawesome-regular.ttf.
+_GLYPH_SPEC = (
+    "firefox:269 chrome:268 chromium:268 brave:268 "
+    "terminal:120 konsole:120 alacritty:120 kitty:120 wezterm:120 xterm:120 urxvt:120 foot:120 "
+    "nautilus:07b thunar:07b pcmanfm:07b dolphin:07b nemo:07b "
+    "obsidian:02d vlc:03d mpv:03d telegram:2c6 virtualbox:1b2 boxes:1b2 remmina:108 "
+    "calculator:1ec calc:1ec screenshot:030 flameshot:030 scrot:030"
+)
+GLYPH_RULES = tuple(
+    (n, chr(0xF000 + int(c, 16))) for n, c in (part.split(":") for part in _GLYPH_SPEC.split())
+)
+
+# --- Модели ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Window:
+    """Окно дерева sway: идентификатор, заголовок, опознаватели."""
+
+    con_id: int
+    title: str
+    app_id: str = ""
+    window_class: str = ""
+    instance: str = ""
+
+
+@dataclass(frozen=True)
+class Slot:
+    """Слот панели: вид, текст, цель клика, CSS-классы."""
+
+    index: int
+    text: str
+    con_id: int | None
+    classes: list[str]
+
+
+class Mru:
+    """История фокуса по рабочим столам, свежие окна впереди."""
+
+    def __init__(self) -> None:
+        self._order: dict[str, list[int]] = {}
+
+    def get(self, workspace: str) -> list[int]:
+        """Порядок окон рабочего стола."""
+        return list(self._order.get(workspace, []))
+
+    def init(self, workspace: str, focused: int | None, ids: Iterable[int]) -> None:
+        """Начальная история: фокус, затем остальные в порядке дерева."""
+        self._order[workspace] = ([focused] if focused is not None else []) + [
+            i for i in ids if i != focused
+        ]
+
+    def update(self, workspace: str, con_id: int | None) -> None:
+        """Поднять окно на вершину после события фокуса."""
+        if con_id is not None:
+            self._order[workspace] = [con_id] + [i for i in self.get(workspace) if i != con_id]
+
+    def prune(self, workspace: str, valid: set[int]) -> None:
+        """Выбросить устаревшие идентификаторы."""
+        self._order[workspace] = [i for i in self.get(workspace) if i in valid]
+
+
+# --- Чистая логика -----------------------------------------------------------
+
+
+def normalize_text(raw: str) -> str:
+    """Убрать управляющие символы, свернуть пробелы, сохранить Unicode."""
+    clean = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in raw)
+    return re.sub(r"\s+", " ", clean, flags=re.UNICODE).strip()
+
+
+def format_title(raw: str) -> str:
+    """Нормализовать, урезать до 20 символов + …, экранировать Pango."""
+    text = normalize_text(raw)
+    if len(text) > TITLE_LIMIT:
+        text = text[:TITLE_LIMIT] + "…"
+    return text.translate(PANGO_ESCAPE)
+
+
+def extract_title(node: dict[str, Any]) -> str:
+    """Источник: name -> window title -> app_id/class/instance -> «окно»."""
+    props = node.get("window_properties") or {}
+    for value in (
+        node.get("name"),
+        props.get("title"),
+        node.get("app_id"),
+        props.get("class"),
+        props.get("instance"),
+    ):
+        if isinstance(value, str) and normalize_text(value):
+            return value
+    return "окно"
+
+
+def window_from_node(node: dict[str, Any]) -> Window | None:
+    """Окно из узла дерева; узел без опознавателей не окно."""
+    props = node.get("window_properties") or {}
+    app_id, cls = node.get("app_id") or "", props.get("class") or ""
+    instance, prop_title = props.get("instance") or "", props.get("title") or ""
+    if not (app_id or cls or instance or prop_title):
+        return None
+    return Window(
+        int(node.get("id") or 0), extract_title(node), str(app_id), str(cls), str(instance)
+    )
+
+
+def collect_windows(tree: dict[str, Any], workspace: str) -> list[Window]:
+    """DFS по nodes и floating_nodes: скрытые вкладки видны, scratchpad — нет."""
+    found: list[Window] = []
+
+    def walk(node: dict[str, Any], current: str) -> None:
+        if node.get("scratchpad_state") not in (None, "none"):
+            return
+        if node.get("type") == "workspace":
+            current = str(node.get("name") or "")
+            if current == SCRATCH_WS:
+                return
+        if node.get("type") == "con":
+            window = window_from_node(node)
+            if window is not None and current == workspace:
+                found.append(window)
+        for child in list(node.get("nodes") or []) + list(node.get("floating_nodes") or []):
+            if isinstance(child, dict):
+                walk(child, current)
+
+    if isinstance(tree, dict):
+        walk(tree, "")
+    return found
+
+
+def focus_info(tree: Any) -> tuple[str, int | None]:
+    """Фокусный стол и окно из дерева (один обход)."""
+    workspace = ""
+
+    def walk(node: Any, current: str) -> tuple[str, int | None] | None:
+        nonlocal workspace
+        if not isinstance(node, dict):
+            return None
+        if node.get("type") == "workspace":
+            current = str(node.get("name") or "")
+            if node.get("focused"):
+                workspace = current
+        if node.get("focused") and node.get("type") == "con":
+            return current, int(node.get("id") or 0) or None
+        for child in list(node.get("nodes") or []) + list(node.get("floating_nodes") or []):
+            found = walk(child, current)
+            if found is not None:
+                return found
+        return None
+
+    found = walk(tree, "") if isinstance(tree, dict) else None
+    return (found[0] if found else workspace), (found[1] if found else None)
+
+
+def find_focused_workspace(workspaces: Any, tree: Any) -> str:
+    """Активный стол из get_workspaces, иначе из фокусного листа дерева."""
+    for ws in workspaces if isinstance(workspaces, list) else []:
+        if isinstance(ws, dict) and ws.get("focused"):
+            return str(ws.get("name") or "")
+    return focus_info(tree)[0]
+
+
+def find_focused_id(tree: Any, workspace: str) -> int | None:
+    """Идентификатор фокусного окна на заданном столе."""
+    found_ws, con_id = focus_info(tree)
+    return con_id if found_ws == workspace else None
+
+
+def glyph_for(app_id: str, window_class: str, instance: str) -> str:
+    """Глиф по приложению, иначе универсальный \uf2d2."""
+    ident = " ".join(str(part or "").lower() for part in (app_id, window_class, instance))
+    return next((g for n, g in GLYPH_RULES if n in ident), GLYPH_FALLBACK)
+
+
+def previous_mru(order: Iterable[int], current: Any, live: set[int]) -> int | None:
+    """Окно после текущего в MRU; при одном окне — no-op."""
+    if len(live) <= 1:
+        return None
+    sequence = list(order)
+    after = sequence[sequence.index(current) + 1 :] if current in sequence else []
+    return next((cid for cid in [*after, *sequence] if cid != current and cid in live), None)
+
+
+def build_slots(windows: list[Window], focused: int | None, order: list[int]) -> list[Slot]:
+    """Разложить окна по 10 слотам, считая переполнение и активный класс."""
+    ids = [w.con_id for w in windows]
+    overflow = len(ids) > SLOT_COUNT
+    visible = ids[:PLAIN_SLOTS] if overflow else ids
+    hidden = ids[PLAIN_SLOTS:] if overflow else []
+    slots: list[Slot] = []
+    for index in range(SLOT_COUNT):
+        if index < len(visible):
+            cid, window = visible[index], windows[index]
+            glyph = glyph_for(window.app_id, window.window_class, window.instance)
+            text = glyph + " " + format_title(window.title)
+            classes = ["active"] if cid == focused else ["inactive"]
+            slots.append(Slot(index, text, cid, classes))
+        elif overflow and index == OVERFLOW_SLOT:
+            active = focused not in visible
+            hidden_live = set(hidden)
+            if active:
+                target = previous_mru(order, focused, hidden_live | set(visible))
+            else:
+                target = next((c for c in order if c in hidden_live), hidden[0] if hidden else None)
+            classes = ["overflow"] + (["active"] if active else [])
+            slots.append(Slot(index, f"+{len(ids) - PLAIN_SLOTS}", target, classes))
+        else:
+            slots.append(Slot(index, "", None, ["empty"]))
+    return slots
+
+
+def state_payload(
+    workspace: str, focused: int | None, windows: list[Window], slots: list[Slot], order: list[int]
+) -> dict[str, Any]:
+    """Снимок состояния для команды click."""
+
+    def kind(s: Slot) -> str:
+        return (
+            "empty"
+            if s.classes == ["empty"]
+            else ("overflow" if "overflow" in s.classes else "window")
+        )
+
+    return {
+        "workspace": workspace,
+        "focused": focused,
+        "windows": [w.con_id for w in windows],
+        "mru": list(order),
+        "slots": {
+            str(s.index): {"kind": kind(s), "con_id": s.con_id, "active": "active" in s.classes}
+            for s in slots
+        },
+    }
+
+
+def click_target(index: int, state: dict[str, Any], live_ids: set[int]) -> int | None:
+    """Цель клика: активный слот -> предыдущий MRU, пустой/устаревший -> no-op."""
+    slots = state.get("slots")
+    slot = slots.get(str(index)) if isinstance(slots, dict) else None
+    if not isinstance(slot, dict) or slot.get("kind") == "empty":
+        return None
+    cid = slot.get("con_id")
+    if not isinstance(cid, int) or cid not in live_ids:
+        return None
+    return (
+        previous_mru(state.get("mru") or [], state.get("focused"), live_ids)
+        if slot.get("active")
+        else cid
+    )
+
+
+def valid_payload(data: Any) -> bool:
+    """Проверить JSON-нагрузку слота перед выдачей Waybar."""
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("text"), str)
+        and isinstance(data.get("class"), list)
+        and all(isinstance(c, str) for c in data["class"])
+    )
+
+
+# --- SwayBackend -------------------------------------------------------------
+
+
+class SwayBackend:
+    """Обращения к sway через swaymsg (argv, без shell).
+
+    Hyprland: future hook — HyprlandBackend с тем же интерфейсом snapshot(),
+    open_events()/read_events()/close_events(), focus(). Намеренно не реализован.
+    """
+
+    def __init__(self) -> None:
+        self._buffer = b""
+
+    def call(self, *args: str) -> str | None:
+        """Вызвать swaymsg; ошибка или ненулевой код -> None."""
+        try:
+            result = subprocess.run(
+                ["swaymsg", *args], capture_output=True, text=True, timeout=5, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+    def _json(self, fallback: Any, *args: str) -> Any:
+        """JSON-ответ swaymsg или fallback."""
+        output = self.call(*args)
+        if output is None:
+            return fallback
+        try:
+            return json.loads(output)
+        except ValueError:
+            return fallback
+
+    def workspaces(self) -> Any:
+        """Список рабочих столов."""
+        return self._json([], "-t", "get_workspaces")
+
+    def tree(self) -> dict[str, Any]:
+        """Дерево окон."""
+        parsed = self._json({}, "-t", "get_tree")
+        return parsed if isinstance(parsed, dict) else {}
+
+    def snapshot(self) -> tuple[str, list[Window], int | None]:
+        """Активный стол, окна на нём, фокусное окно."""
+        tree = self.tree()
+        workspace = find_focused_workspace(self.workspaces(), tree)
+        return workspace, collect_windows(tree, workspace), find_focused_id(tree, workspace)
+
+    def focus(self, con_id: int) -> None:
+        """Фокус командой [con_id=ID] focus."""
+        self.call(f"[con_id={con_id}]", "focus")
+
+    def open_events(self) -> subprocess.Popen[bytes] | None:
+        """Подписка на window/workspace/output ДО первого снимка."""
+        try:
+            proc = subprocess.Popen(
+                ["swaymsg", "-t", "subscribe", "-m", json.dumps(SUBSCRIBE_EVENTS)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return None
+        return proc
+
+    def read_events(
+        self, proc: subprocess.Popen[bytes], should_stop: Callable[[], bool] = lambda: False
+    ) -> Iterator[str]:
+        """Читать события: select с таймаутом + флаг (сигнал не блокирует)."""
+        if proc.stdout is None:
+            return
+        fd = proc.stdout.fileno()
+        while not should_stop():
+            try:
+                ready, _, _ = select.select([fd], [], [], 0.2)  # не busy loop
+            except (OSError, ValueError):
+                return
+            if should_stop():
+                return
+            if not ready:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return  # EOF
+            self._buffer += chunk
+            while b"\n" in self._buffer:
+                raw, self._buffer = self._buffer.split(b"\n", 1)
+                yield raw.decode("utf-8", "replace")
+
+    def debounce(
+        self,
+        proc: subprocess.Popen[bytes],
+        seconds: float,
+        should_stop: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """Слить пачку событий за seconds, прерваться по сигналу."""
+        if proc.stdout is None:
+            return
+        fd = proc.stdout.fileno()
+        deadline = time.monotonic() + seconds
+        while not should_stop() and time.monotonic() < deadline:
+            try:
+                ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
+            except (OSError, ValueError):
+                return
+            if should_stop():
+                return
+            if ready and not os.read(fd, 65536):
+                return
+
+    def close_events(self, proc: subprocess.Popen[bytes] | None) -> None:
+        """Закрыть и дождаться дочерний swaymsg, закрыть pipe."""
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=1)
+        else:
+            proc.wait()
+        if proc.stdout is not None:
+            proc.stdout.close()
+
+
+# --- Store -------------------------------------------------------------------
+
+
+class Store:
+    """Атомарная запись: каталог 0700, файлы 0600, симлинки отвергаются."""
+
+    def __init__(self, base: Path) -> None:
+        self.base = base
+
+    @classmethod
+    def default(cls) -> "Store":
+        """XDG_RUNTIME_DIR, фолбэк — XDG_CACHE_HOME."""
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if runtime and os.path.isdir(runtime) and os.access(runtime, os.W_OK):
+            return cls(Path(runtime) / "waybar-taskbar")
+        cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+        return cls(Path(cache) / "waybar-taskbar")
+
+    def prepare(self) -> None:
+        """Создать каталог 0700, отвергнув симлинк."""
+        if self.base.is_symlink():
+            raise RuntimeError(f"симлинк вместо каталога: {self.base}")
+        self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.base, 0o700)
+
+    def path(self, name: str) -> Path:
+        """Путь к файлу состояния с проверкой на симлинк."""
+        target = self.base / name
+        if target.is_symlink():
+            raise RuntimeError(f"симлинк вместо файла: {target}")
+        return target
+
+    def write_raw(self, name: str, text: str) -> None:
+        """Атомарно записать текст с режимом 0600."""
+        tmp = self.base / f".{name}.tmp"
+        if tmp.is_symlink():
+            tmp.unlink()
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, self.path(name))
+
+    def write(self, name: str, obj: Any) -> None:
+        """Атомарно записать JSON."""
+        self.write_raw(name, json.dumps(obj, ensure_ascii=False))
+
+    def read_raw(self, name: str) -> str | None:
+        """Прочитать текст; отсутствие и ошибки -> None."""
+        target = self.path(name)
+        if not target.is_file():
+            return None
+        try:
+            return target.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return None
+
+    def read(self, name: str) -> Any:
+        """Прочитать JSON; отсутствие и ошибки -> None."""
+        raw = self.read_raw(name)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+
+    def write_pid(self, pid: int) -> None:
+        """Записать PID наблюдателя."""
+        self.write_raw("watch.pid", str(pid))
+
+    def read_pid(self) -> int | None:
+        """Прочитать PID наблюдателя."""
+        try:
+            return int(str(self.read_raw("watch.pid")).strip())
+        except ValueError:
+            return None
+
+    def remove_pid(self) -> None:
+        """Удалить PID-файл при завершении."""
+        try:
+            self.path("watch.pid").unlink(missing_ok=True)
+        except (RuntimeError, OSError):
+            pass
+
+    def clear_slots(self) -> None:
+        """Очистить слоты и state при EOF/завершении."""
+        for index in range(SLOT_COUNT):
+            self.write(f"slot-{index}.json", EMPTY_PAYLOAD)
+        self.write("state.json", {"workspace": "", "focused": None, "slots": {}, "mru": []})
+
+    def acquire_lock(self) -> int | None:
+        """Singleton-блокировка; None — watcher уже запущен."""
+        fd = os.open(self.path("watch.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return None
+        os.fchmod(fd, 0o600)
+        return fd
+
+
+def has_live_watcher(store: Store) -> bool:
+    """PID-файл указывает на живой процесс?"""
+    pid = store.read_pid()
+    if pid is None or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def signal_waybar() -> None:
+    """Signal SIGRTMIN+9 только waybar (сигнал 8 занят custom/updates)."""
+    if os.environ.get("TASKBAR_NO_SIGNAL"):  # тестовый хук: не трогать Waybar
+        return
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text(encoding="utf-8").strip() != "waybar":
+                continue
+        except (OSError, UnicodeError):
+            continue
+        pid = int(entry.name)
+        try:
+            os.kill(pid, WAYBAR_SIGNAL)
+        except (ProcessLookupError, PermissionError):
+            continue
+
+
+# --- Наблюдатель и CLI -------------------------------------------------------
+
+
+def refresh_once(
+    store: Store,
+    backend: SwayBackend,
+    mru: Mru,
+    initialized: set[str],
+    notify: Callable[[], None] = signal_waybar,
+) -> None:
+    """Снимок, MRU, запись слотов и уведомление Waybar."""
+    workspace, windows, focused = backend.snapshot()
+    ids = {w.con_id for w in windows}
+    if workspace not in initialized:
+        mru.init(workspace, focused, [w.con_id for w in windows])
+        initialized.add(workspace)
+    elif focused in ids:
+        mru.update(workspace, focused)
+    mru.prune(workspace, ids)
+    order = mru.get(workspace)
+    slots = build_slots(windows, focused, order)
+    store.write("state.json", state_payload(workspace, focused, windows, slots, order))
+    for slot in slots:
+        store.write(f"slot-{slot.index}.json", {"text": slot.text, "class": list(slot.classes)})
+    notify()
+
+
+def watch_session(
+    store: Store,
+    backend: SwayBackend,
+    events: Iterable[str],
+    should_stop: Callable[[], bool] = lambda: False,
+    debounce: Callable[[], None] = lambda: None,
+    notify: Callable[[], None] = signal_waybar,
+) -> int:
+    """Сеанс наблюдателя: снимок, события с debounce, очистка на выходе."""
+    store.prepare()
+    lock_fd = store.acquire_lock()
+    if lock_fd is None:
+        return 0  # другой watcher уже работает
+    mru, initialized, backoff = Mru(), set(), 0.1
+    store.write_pid(os.getpid())
+    try:
+        refresh_once(store, backend, mru, initialized, notify)
+        for line in events:
+            if should_stop():
+                break
+            if not isinstance(line, str) or not line.strip():
+                continue
+            debounce()
+            try:
+                refresh_once(store, backend, mru, initialized, notify)
+                backoff = 0.1
+            except Exception as exc:  # noqa: BLE001 — сбои swaymsg не роняют daemon
+                print(f"taskbar: ошибка обновления: {exc}", file=sys.stderr)
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 5.0)  # без busy loop
+    finally:
+        for action in (
+            lambda: store.clear_slots(),
+            notify,
+            store.remove_pid,
+            lambda: os.close(lock_fd),
+        ):
+            try:
+                action()
+            except Exception as exc:  # noqa: BLE001 — очистка не должна падать
+                print(f"taskbar: ошибка очистки: {exc}", file=sys.stderr)
+    return 0
+
+
+def run_watch() -> int:
+    """watch: подписка ДО снимка; SIGTERM/SIGINT выходят через flag + select-timeout."""
+    store = Store.default()
+    backend = SwayBackend()
+    proc = backend.open_events()
+    if proc is None:
+        print("taskbar: не удалось открыть подписку swaymsg", file=sys.stderr)
+        return 1
+    flag = [False]
+
+    def on_stop(*_: object) -> None:
+        """Отметить сигнал: select вернётся не позже чем через 0.2 с."""
+        flag[0] = True
+
+    old_term = signal.signal(signal.SIGTERM, on_stop)
+    old_int = signal.signal(signal.SIGINT, on_stop)
+    stop = lambda: flag[0]
+    try:
+        return watch_session(
+            store,
+            backend,
+            backend.read_events(proc, stop),
+            stop,
+            lambda: backend.debounce(proc, DEBOUNCE_SECONDS, stop),
+        )
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        signal.signal(signal.SIGINT, old_int)
+        backend.close_events(proc)
+
+
+def cmd_render(index: int, store: Store | None = None) -> dict[str, Any]:
+    """Слот для Waybar; без живого watcher или при плохом state — пусто."""
+    store = store or Store.default()
+    if not has_live_watcher(store):
+        return dict(EMPTY_PAYLOAD)
+    data = store.read(f"slot-{index}.json")
+    if not valid_payload(data):
+        return dict(EMPTY_PAYLOAD)
+    assert isinstance(data, dict)
+    return {"text": data["text"], "class": data["class"]}
+
+
+def cmd_click(index: int, store: Store | None = None, backend: SwayBackend | None = None) -> None:
+    """Левый клик: фокус цели, если она ещё есть в живом дереве."""
+    store = store or Store.default()
+    backend = backend or SwayBackend()
+    state = store.read("state.json")
+    if not isinstance(state, dict):
+        return
+    workspace, windows, _ = backend.snapshot()
+    if workspace != state.get("workspace"):
+        return  # состояние устарело
+    target = click_target(index, state, {w.con_id for w in windows})
+    if target is not None:
+        backend.focus(target)
+
+
+def main(argv: list[str]) -> int:
+    """CLI watch/render/click; неверные аргументы -> код 2, stderr."""
+    usage = "использование: taskbar.py watch | render N (0..9) | click N (0..9)"
+    if not argv:
+        print(usage, file=sys.stderr)
+        return 2
+    command = argv[0]
+    if command == "watch" and len(argv) == 1:
+        return run_watch()
+    if command not in ("render", "click") or len(argv) != 2:
+        print(usage, file=sys.stderr)
+        return 2
+    try:
+        index = int(argv[1])
+    except ValueError:
+        print(usage, file=sys.stderr)
+        return 2
+    if not 0 <= index < SLOT_COUNT:
+        print(usage, file=sys.stderr)
+        return 2
+    if command == "render":
+        print(json.dumps(cmd_render(index), ensure_ascii=False))
+    else:
+        cmd_click(index)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as exc:  # noqa: BLE001 — stdout только JSON, без traceback
+        print(f"taskbar: {exc}", file=sys.stderr)
+        sys.exit(1)

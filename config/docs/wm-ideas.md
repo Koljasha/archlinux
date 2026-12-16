@@ -33,8 +33,8 @@ Arch — пакет в официальных репозиториях (`extra`)
 установлены: `sway` 1.12, `waybar` 0.16, `swaybg`, `xdg-desktop-portal-wlr`,
 `xorg-xwayland`. Эффектов нет, моста буфера X11↔Wayland нет. Панель — waybar
 (`custom/menu`, `custom/layout`, `custom/workspaces`, `sway/mode`,
-`sway/workspaces`, `wlr/taskbar`, `custom/keyboard`, `tray`); подробности —
-`wm-parity.md` §2.5, §3.4.
+`sway/workspaces`, `custom/taskbar-0..9`, `custom/keyboard`, `tray`);
+подробности — `wm-parity.md` §2.5, §3.4.
 
 ### Hyprland
 
@@ -146,9 +146,9 @@ Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ве
   10 столов.
 - **Mango + Dux/Noctalia/Waybar** — очень активен, но модель тегов вместо
   10 именованных workspace; интересно, если готовы менять инвариант.
-- **Waybar остаётся основной панелью**; **Ironbar** — лучший запасной вариант
-  именно панели, если упрёмся в ограничения Waybar (например, taskbar в
-  tabbed/stacking).
+- **Waybar остаётся основной панелью**; **Ironbar** — запасной вариант, если
+  ограничений кастомного taskbar (10 слотов, глифы вместо иконок приложений)
+  станет недостаточно.
 - Малый интерес для нас: **labwc** (Openbox-стиль, у нас уже есть Openbox
   X11), **River** (модульный, сложнее), **DWL** (минимализм+патчи),
   **Miracle WM** (Mir, AUR), **Wayfire** (3D-эффекты, не наш стиль).
@@ -203,9 +203,14 @@ DMS); на шаге 3 заменить waybar на оболочку на том 
   `for_window ... urgent enable` вместо native urgency; rofi `y-offset: 0px`
   в sway (layer-shell), 25px в остальных сессиях.
 
-Ограничения: taskbar в tabbed/stacking показывает только активную вкладку
-текущего стола; клики «предыдущий» не сделаны (факультатив); скорость скролла
-Qtile W 0.37.1 недоступна. Приёмка — §7.1, уроки — §8 `wm-parity.md`.
+Кастомный taskbar (`~/.config/waybar/taskbar.py`): показывает все окна
+текущего стола, включая скрытые вкладки tabbed/stacking; клик по активному —
+previous MRU. Ограничения (полный список — §2.5 `wm-parity.md`): 10 слотов
+(+N overflow), монохромные FontAwesome-глифы вместо иконок приложений, нет
+middle-close/правого меню, MRU не сохраняется между рестартами watcher,
+Hyprland-бэкенд пока только комментарий, есть откат из `taskbar-backup/` (§2.5);
+скорость скролла Qtile W 0.37.1 недоступна (§2.9). Приёмка — §7.1, уроки — §8
+`wm-parity.md`.
 Слепок `~/tmp/archlinux` — только по отдельному подтверждению.
 
 ### Шаг 2: Hyprland + waybar (чек-лист перед стартом)

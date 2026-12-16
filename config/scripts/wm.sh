@@ -294,6 +294,13 @@ wm_bar_start() {
         plank &
         ;;
     sway)
+        # Custom-таскбар: watcher до waybar, отдельно от вызывающего процесса;
+        # flock внутри taskbar.py защищает от дублей. Если скрипта нет —
+        # waybar стартует как обычно.
+        if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
+            setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
+                </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
+        fi
         if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
             waybar >/tmp/waybar.log 2>&1 &
         fi

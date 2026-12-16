@@ -15,8 +15,19 @@
 
   // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
   "modules-left": ["custom/menu", "custom/layout", "custom/workspaces", "sway/mode", "sway/workspaces"],
-  // Центр: список открытых окон.
-  "modules-center": ["wlr/taskbar"],
+  // Центр: список открытых окон (10 слотов custom-таскбара).
+  "modules-center": [
+    "custom/taskbar-0",
+    "custom/taskbar-1",
+    "custom/taskbar-2",
+    "custom/taskbar-3",
+    "custom/taskbar-4",
+    "custom/taskbar-5",
+    "custom/taskbar-6",
+    "custom/taskbar-7",
+    "custom/taskbar-8",
+    "custom/taskbar-9"
+  ],
   // Справа: статус, VPN/обновления, часы; трей — последним.
   "modules-right": [
     "custom/keyboard",
@@ -69,12 +80,110 @@
     "format": "{value}"
   },
 
+  // Штатный модуль wlr/taskbar удалён, заменён на custom/taskbar-0..9:
+  // табличный вид скрывает вкладки/стопки; откат — в taskbar-backup/.
+  // Раньше modules-center был ["wlr/taskbar"].
   // Задачи: иконки 16 px, «иконка + заголовок»; левый — activate, средний — close.
-  "wlr/taskbar": {
-    "format": "{icon} {title}",
-    "icon-size": 16,
-    "on-click": "activate",
-    "on-click-middle": "close",
+  // "wlr/taskbar": {
+  //   "format": "{icon} {title}",
+  //   "icon-size": 16,
+  //   "on-click": "activate",
+  //   "on-click-middle": "close",
+  //   "tooltip": false
+  // },
+
+  // Custom-таскбар для sway: все окна активного стола, включая скрытые
+  // вкладки/стопки (wlr/taskbar их прячет). Цвета/глифы — в style.css.
+  // Сигнал 9 (SIGRTMIN+9) не конфликтует с обновлениями (signal: 8).
+  // Hyprland: пока только заготовка/комментарий, реализации нет.
+  "custom/taskbar-0": {
+    "exec": "~/.config/waybar/taskbar.py render 0",
+    "on-click": "~/.config/waybar/taskbar.py click 0",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-1": {
+    "exec": "~/.config/waybar/taskbar.py render 1",
+    "on-click": "~/.config/waybar/taskbar.py click 1",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-2": {
+    "exec": "~/.config/waybar/taskbar.py render 2",
+    "on-click": "~/.config/waybar/taskbar.py click 2",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-3": {
+    "exec": "~/.config/waybar/taskbar.py render 3",
+    "on-click": "~/.config/waybar/taskbar.py click 3",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-4": {
+    "exec": "~/.config/waybar/taskbar.py render 4",
+    "on-click": "~/.config/waybar/taskbar.py click 4",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-5": {
+    "exec": "~/.config/waybar/taskbar.py render 5",
+    "on-click": "~/.config/waybar/taskbar.py click 5",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-6": {
+    "exec": "~/.config/waybar/taskbar.py render 6",
+    "on-click": "~/.config/waybar/taskbar.py click 6",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-7": {
+    "exec": "~/.config/waybar/taskbar.py render 7",
+    "on-click": "~/.config/waybar/taskbar.py click 7",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-8": {
+    "exec": "~/.config/waybar/taskbar.py render 8",
+    "on-click": "~/.config/waybar/taskbar.py click 8",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/taskbar-9": {
+    "exec": "~/.config/waybar/taskbar.py render 9",
+    "on-click": "~/.config/waybar/taskbar.py click 9",
+    "signal": 9,
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
     "tooltip": false
   },
 

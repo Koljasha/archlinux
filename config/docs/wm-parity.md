@@ -209,6 +209,8 @@ fullscreen toggle, `W-S-f` — floating toggle. В sway X11-only-клавиши
 `yellow #ffb52a`, `red #bd2c40`, `green #55aa55`, `light_blue #99d3ff`,
 `blue #215578`, `gray #757575` (рамки/фокус), `panel_gray #444444` (панель),
 `light_gray #f3f4f5` (стек), `dark_gray #222222`, `white #dfdfdf`, `black #000000`.
+Исключение: `#666666` (неактивный слот taskbar, §2.5) в палитре нет —
+задаётся в CSS кастомного `taskbar.py`.
 
 polybar подключает файл через `include-file`, qtile читает `configparser`;
 i3 не умеет читать INI — там цвета продублированы вручную с комментарием sync.
@@ -222,7 +224,8 @@ Waybar (GTK CSS) тоже не поддерживает `include-file`: цвет
 ### 2.4.1 Единый стиль (обязателен)
 
 Все WM и их панели должны выглядеть как одна система: цвета — только из
-`palette.ini` (§2.4), одинаковые иконки, акценты и подчёркивания для одинаковых
+`palette.ini` (§2.4; единственное исключение — `#666666` неактивного слота
+taskbar, §2.4), одинаковые иконки, акценты и подчёркивания для одинаковых
 смыслов (меню/раскладка — красный `#bd2c40`, статус — жёлтый `#ffb52a`,
 разделители/подчёркивания — как в §2.5), без «своего стиля» в новой WM.
 Пример синхронизации: раскладка — красная иконка клавиатуры `U+F11C` в
@@ -259,21 +262,20 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
   - конфиг — JSONC (русские `//`-комментарии), стиль — GTK CSS (`/* */`);
     `"height": 25`, `"spacing": 0`, `"fixed-center": false` — центр taskbar
     в свободном промежутке между левой и правой группами, не по центру экрана;
-    если ширина не влезает — эвристика Gtk; CSS `#taskbar` с
-    `padding: 0 3px 0 10px; margin-right: 4px;` компенсирует смещение;
+    если ширина не влезает — эвристика Gtk; слоты taskbar — `custom/taskbar-0..9`;
   - порядок: слева `custom/menu` → `custom/layout` → `custom/workspaces` →
-    `sway/mode` → `sway/workspaces`; центр `wlr/taskbar`; справа
+    `sway/mode` → `sway/workspaces`; центр `custom/taskbar-0..9`; справа
     `custom/keyboard` → `pulseaudio` → `backlight` → `temperature` → `memory`
     → `disk` → `custom/singbox` → `custom/updates` → `clock` → `tray`;
     палитра §2.4, без анимаций/переходов;
-  - `tooltip: false` у всех 15 модулей, где опция есть; у `sway/workspaces`
-    в 0.16 опции `tooltip` нет; у taskbar `tooltip: false`,
+  - `tooltip: false` у всех модулей, где опция есть; у `sway/workspaces`
+    в 0.16 опции `tooltip` нет; у слотов taskbar `tooltip: false`,
     `tooltip-format` не используется;
   - клики: `custom/menu` → `menu.sh`; `custom/layout` (`printf ''`, формат
     `"{}  "`) → `swaymsg layout toggle`; `custom/workspaces` (`printf ''`)
     — левый `workspaces.sh change`, правый `move`; `sway/mode` и
-    `sway/workspaces` — нативные; `wlr/taskbar` — левый `activate`, средний
-    `close` (формат `{icon} {title}`, icon-size 16); `custom/keyboard` —
+    `sway/workspaces` — нативные; слоты taskbar — левый `taskbar.py click N`
+    (см. ниже), средний/правый — без действия; `custom/keyboard` —
     `format` с красной иконкой клавиатуры `U+F11C` и `{}`, клик —
     `keyboard.sh change`; `pulseaudio` — левый mute, правый `volume.sh change`,
     scroll-step 2 (2 %); `backlight` — `brightness.sh change`, interval 5;
@@ -288,33 +290,74 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
     `clock` — interval 1, locale `ru_RU.UTF-8`,
     формат с `%S`, клик `calendar.sh`; `tray` — SNI справа;
   - `all-outputs` не используется: `true` лечит пропажу вкладок, но показывает
-    окна других рабочих столов — отклонено;
+    окна других рабочих столов — отклонено; скрытые вкладки теперь показывает
+    кастомный taskbar (см. ниже);
   - CSS: корень `window#waybar`, фон `rgba(34,34,34,.95)`, шрифт
     `"FontAwesome","DejaVu Sans Mono"` 12 px, цвета §2.4; `height` не в CSS;
     разделитель — `background-image: linear-gradient(#99d3ff,#99d3ff)`, слой
     `1px 16px`, `background-position: right center; no-repeat`; подчёркивание —
     второй слой `2px`×85% (`center bottom`) цвета модуля, у каждого виджета
     своя линия с зазорами, не `border-bottom`; у `#workspaces button.focused`
-    фон `#444444` и зелёная линия 85%; у `#taskbar button.active` — зелёная
-    линия 85% и цвет `#99d3ff`, фон прозрачный;
+    фон `#444444` и зелёная линия 85%; у `#custom-taskbar-N.active` — зелёная
+    линия `#55aa55` 85%×2px (`center bottom`) и цвет `#99d3ff`, фон прозрачный;
     `#workspaces button.urgent` — `background-color:#bd2c40`,
-    `color:#f3f4f5`; у `#workspaces`/`#taskbar` разделителя нет;
+    `color:#f3f4f5`; у `#workspaces`/слотов taskbar разделителя нет;
     `#custom-singbox`/`#custom-updates` — классы `.active`/`.updates`;
-    `#taskbar button` — `#666666` (неактивное окно), этого цвета нет в §2.4;
+    `#custom-taskbar-N` — `#666666` (неактивное окно), этого цвета нет в §2.4,
+    `padding: 0 5px`, у слота 0 `padding-left: 10px`; пустые слоты скрываются;
     tooltip стилизован; левые модули `padding: 0 7px`, правые `0 5px`;
     рамки — глобальный `* { border: none }`, отдельные `border-*: none` не нужны;
-  - запуск — `wm_bar_start` из `wm.sh` (§2.6).
+  - запуск — `wm_bar_start` из `wm.sh` (§2.6): sway-ветка перед waybar
+    запускает `taskbar.py watch` (detached, `setsid nohup`, лог
+    `/tmp/waybar-taskbar.log`), `flock` не допускает дублей; reload/restart
+    waybar сохраняет работу.
 
-  Ограничения waybar 0.16:
+  Кастомный taskbar (sway) — детали:
 
-  - `wlr/taskbar` в `splith/splitv` показывает все окна текущего стола и не
-    показывает чужие; в `tabbed/stacking` — только активную вкладку: Sway
-    шлёт `output_leave` скрытым вкладкам, модуль убирает кнопку. «Все окна
-    текущего стола во всех режимах» штатно недостижимо без замены модуля
-    или патча;
-  - клик «на предыдущее» не реализован: у `wlr/taskbar` нет действия
-    «focus previous», `on-click` не получает id окна; у `sway/workspaces`
-    и polybar `internal/i3` нет настраиваемого клика. Факультатив.
+  - причина: `wlr/taskbar` в `tabbed/stacking` показывает только активную
+    вкладку (Sway шлёт `output_leave` скрытым), `all-outputs: true` лечит это,
+    но показывает окна чужих столов — поэтому модуль заменён своим;
+  - файлы: `~/.config/waybar/taskbar.py` (Python 3 stdlib, executable),
+    `~/.config/waybar/config` и `style.css`; бэкенд пока только sway
+    (`swaymsg subscribe` + `get_workspaces`/`get_tree`), Hyprland — только
+    комментарий-хук. Откат: восстановить 3 файла из
+    `~/.config/waybar/taskbar-backup/`: config и style.css → `~/.config/waybar/`,
+    wm.sh → `~/.config/scripts/` (sha256 сверены), остановить вотчер по
+    `watch.pid` (SIGTERM), удалить `taskbar.py`, reload/restart waybar —
+    вернётся stock `wlr/taskbar`; живой прогон отката прошёл (§7.1).
+  - модули: `modules-center` = `custom/taskbar-0..9`; каждый `exec =
+    ~/.config/waybar/taskbar.py render N`, `on-click = ... click N`, `signal: 9`
+    (SIGRTMIN+9; сигнал 8 занят `custom/updates`), `return-type: json`,
+    `escape: false`, `hide-empty-text: true`, `tooltip: false`, без `interval`,
+    без middle/right click; `render 99`/плохой аргумент → exit 2, без traceback;
+  - состояние: `$XDG_RUNTIME_DIR/waybar-taskbar/` (0700, файлы 0600, фолбэк
+    `$XDG_CACHE_HOME`), atomic write, симлинки отвергаются: `state.json`,
+    `slot-0..9.json`, `watch.lock`, `watch.pid`. Вотчер-синглтон через `flock`,
+    событийный (`window`/`workspace`/`output`), дебаунс ~50 мс; SIGTERM/SIGINT —
+    уборка, EOF — очистка слотов и выход, без busy-loop;
+  - данные: активный стол из `get_workspaces` (focused), фолбэк — сфокусированный
+    лист дерева; DFS `nodes` + `floating_nodes`; все окна стола, включая скрытые
+    tabbed/stacking и плавающие текущего стола; исключаются `__i3_scratch` и
+    `scratchpad_state != none`; стабильный порядок дерева. Имя: `node.name` →
+    `window_properties.title` → app_id/class/instance → «окно»; нормализация
+    пробелов, обрезка до 20 кодпоинтов + `…`, Pango-escape `& < >`,
+    Unicode/кавычки сохраняются. Глиф — монохромный FontAwesome по
+    app_id/class (браузеры, терминалы, файлменеджеры, Obsidian, VLC, Telegram,
+    VirtualBox/Boxes, Remmina, калькулятор, скриншот), фолбэк `\uf2d2`;
+  - слоты: ≤10 — по одному окну в стабильном порядке, активный с классом
+    `.active`, пустые скрыты; >10 — слоты 0..8 первые 9 окон, слот 9 `+N`
+    (класс `overflow` + `active`, если фокус на скрытом окне). Клик по
+    неактивному слоту — фокус его окна, по активному — предыдущее MRU окно
+    того же стола (если >1, иначе no-op); по неактивному overflow — новейшее
+    скрытое MRU, по активному — предыдущее. MRU — в памяти вотчера по столам.
+  - живая приёмка — §7.1.
+
+  Ограничения текущей панели (waybar 0.16 + taskbar.py):
+
+  - фиксированные 10 слотов: при >10 окнах слот 9 — `+N`, скролла нет;
+  - иконки — монохромные глифы FontAwesome, не реальные картинки приложений;
+  - средний клик (закрытие) и правый (меню) не задействованы;
+  - MRU сбрасывается при перезапуске вотчера; бэкенд Hyprland не реализован.
 - **Меню/календарь в Wayland** (`menu.sh`, `calendar.sh`): повторный клик по
   виджету закрывает rofi; sway → `y-offset: 0px` (layer-shell уже учитывает
   высоту бара), прочие сессии → 25px из темы. Подробности — §8.2.
@@ -506,7 +549,8 @@ Sway, не API libinput). Это известный пробел/кандида�
 ### 3.4 sway (Wayland)
 
 Sway принят пользователем после живой сессии; статус шага 1 — в `wm-ideas.md`.
-Ограничения — §2.5 (taskbar/клики) и §2.9 (скорость скролла в Qtile W).
+Ограничения — §2.5 (кастомный taskbar вместо `wlr/taskbar`) и §2.9 (скорость
+скролла в Qtile W).
 
 Разбивка `~/.config/sway/`:
 
@@ -531,7 +575,9 @@ Sway принят пользователем после живой сессии;
 - `keys.conf` — 122 `bindsym` с `--to-code`; канон, нативные `prev_on_output`,
   `workspaces.sh move-*`, явный `W-w`, `W-C-f`/`W-S-f` и X11-only-исключения —
   §2.1; панель/меню — §2.5; `W-Pause` → `utils.sh lock` → `swaylock`;
-- `input.conf` — трекбол §2.9; `autostart.sh` — обёртка `scripts/autostart.sh sway`.
+- `input.conf` — трекбол §2.9; `autostart.sh` — обёртка `scripts/autostart.sh sway`;
+  кастомный taskbar и вотчер живут в `~/.config/waybar/` (§2.5), запускаются
+  sway-веткой `wm_bar_start`.
 
 Проверка: `sway -C -c ~/.config/sway/config` — валидация синтаксиса (rc0);
 семантика команд частично проверяется только live — `swaymsg`; include — §2.6.
@@ -583,11 +629,10 @@ Lock — `swaylock` (обои из кэша, фолбэк
 1. Конфиг и wrapper `~/.config/<wm>/autostart.sh` →
    `exec ~/.config/scripts/autostart.sh <wm>`. Session-файл — наш в
    `files/sessions/`, копируется `packages` (`koljasha_wm`) в
-   `/usr/share/wayland-sessions/` или `/usr/share/xsessions/`; стандарт:
-   `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`,
-   `DesktopNames=<wm>`. Пакетный файл перезаписывается нашим (обновление
-   пакета вернёт родной — `packages` копирует снова). Новую WM добавлять так
-   же; sudo агент не запускает и системные файлы не пишет.
+   `/usr/share/wayland-sessions/` или `/usr/share/xsessions/`; стандарт полей
+   — §1. Пакетный файл перезаписывается нашим (обновление пакета вернёт
+   родной — `packages` копирует снова). Новую WM добавлять так же; sudo агент
+   не запускает и системные файлы не пишет.
 2. Реестр `wm.sh`: `WM_ORDER`, `WM_PROC`, `WM_BACKENDS` (массив нужен
    `wm_x11_running`; отдельной функции-дубля для бэкендов нет). Функции:
    `wm_list`, `wm_supported`, `wm_name` (override `WM_NAME`),
@@ -665,8 +710,7 @@ Lock — `swaylock` (обои из кэша, фолбэк
 - Канон не дублируется: `--to-code`/`layout toggle` — §2.1, `all-outputs` — §2.5,
   `W-S-Pause`/kblock — §2.1/§5, трекбол/скролл — §2.9.
 - rofi в Wayland: toggle и `y-offset` — §2.5, §8.2.
-- Шрифты: waybar 12 px, sway `font pango:Sans 7`, rofi 11, terminator 10;
-  масштаб X11/Wayland 1.0, `WINIT_X11_SCALE_FACTOR` не задавать.
+- Шрифты/масштаб — §8.2.
 - GUI через `pkexec`/root (`gufw` и др.) в Wayland не открывается: root
   теряет окружение и XWayland-auth; это не баг WM, firewall — через `ufw` CLI.
 - Полный список граблей и процесса — §8.
@@ -720,13 +764,22 @@ X11↔Wayland (не `clip-mirror`).
 `workspaces.sh move-*`; явный цикл `W-w`; `hide_edge_borders --i3 none`;
 `for_window ... urgent enable`; `scroll_factor 0.4`; rofi `y-offset: 0px`.
 
-Зафиксированные ограничения (не требуют «доделать ради паритета»):
+Зафиксированные ограничения (не требуют «доделать ради паритета»): ограничения
+панели — §2.5; скорость скролла Qtile W 0.37.1 — §2.9.
 
-- `wlr/taskbar` в `tabbed/stacking` показывает только активную вкладку;
-- клик «на предыдущее» для taskbar/столов не сделан — факультатив;
-- скорость скролла в Qtile Wayland 0.37.1 конфигом не настраивается.
+Прежние ограничения `wlr/taskbar` (только активная вкладка в tabbed/stacking,
+нет клика «на предыдущее») сняты заменой модуля: кастомный `taskbar.py`
+показывает все окна стола, включая скрытые вкладки, а клик по активному слоту
+даёт предыдущее MRU окно (§2.5). Живой прогон taskbar принят: одиночное окно,
+2+ окна, tabbed/stacking со скрытыми, но видимыми и кликабельными вкладками;
+клик по неактивному слоту → фокус, по активному → предыдущее, одиночный
+активный → no-op; скретчпад исключён, плавающие текущего стола включены;
+Unicode/`<&>`/длинные имена, 11+ окон с overflow `+2` и его кликом; reload
+waybar и синглтон вотчера; в `/tmp/waybar.log` и `/tmp/waybar-taskbar.log`
+нет ошибок. Проведён и прогон отката: stock `wlr/taskbar` восстановлен из
+`taskbar-backup/`, кастомные файлы затем успешно возвращены (§2.5).
 
-Ниже — контрольный список live-прогона, применимый к каждой новой WM:
+Ниже — контрольный список live-прогона sway (шаг 1); общий шаблон для новых WM — §7:
 
 - [ ] `sway -C -c ~/.config/sway/config` — rc0; `swaymsg` отвечает;
 - [ ] waybar стартует один раз, в `/tmp/waybar.log` нет CSS-ошибок;
@@ -736,6 +789,9 @@ X11↔Wayland (не `clip-mirror`).
       `tooltip:false`; шрифт 12px;
 - [ ] клики бара: меню, столы, taskbar, громкость, яркость, память, диск,
       singbox, обновления, часы; `%S` тикает; трей — SNI справа;
+- [ ] taskbar: скрытые вкладки tabbed/stacking видны и кликабельны, клик по
+      активному слоту → предыдущее MRU, скретчпад скрыт, overflow при >10,
+      синглтон вотчера, нет ошибок в `/tmp/waybar-taskbar.log`;
 - [ ] столы 1..10, `W-x`/`W-S-x`, меню `W-grave`, календарь по часам,
       rofi `W-a`/`W-S-a`/`W-Tab`;
 - [ ] обои: `setbg.sh default` и `W-C-b`, `/tmp/swaybg.log`, один `swaybg`;
@@ -785,7 +841,8 @@ Wayland), русскую и английскую раскладки, клави�
 - `sway/language` в этой сборке пуст — `keyboard.sh` + `custom/keyboard`.
 - Waybar не поддерживает `height` в GTK CSS и `border-right` полной высоты —
   высота в JSON, разделитель/подчёркивание — CSS-градиенты/background-size.
-- `all-outputs` у `wlr/taskbar` показывает чужие столы — не использовать.
+- `all-outputs` у `wlr/taskbar` показывает чужие столы — не использовать;
+  tabbed/stacking со скрытыми вкладками закрыт кастомным `taskbar.py` (§2.5).
 - rofi в Wayland не закрывается кликом по бару — toggle в `menu.sh` и
   `calendar.sh`.
 - layer-shell в sway уже учитывает высоту бара → `y-offset: 0px`; в Qtile W/X11
