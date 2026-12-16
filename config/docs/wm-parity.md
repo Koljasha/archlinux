@@ -272,7 +272,8 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
     в 0.16 опции `tooltip` нет; у слотов taskbar `tooltip: false`,
     `tooltip-format` не используется;
   - клики: `custom/menu` → `menu.sh`; `custom/layout` (`printf ''`, формат
-    `"{}  "`) → `swaymsg layout toggle`; `custom/workspaces` (`printf ''`)
+    `"{}  "`) → `swaymsg layout toggle splith tabbed stacking` (эмуляция W-w;
+    без аргументов — W-e/split); `custom/workspaces` (`printf ''`)
     — левый `workspaces.sh change`, правый `move`; `sway/mode` и
     `sway/workspaces` — нативные; слоты taskbar — левый `taskbar.py click N`
     (см. ниже), средний/правый — без действия; `custom/keyboard` —

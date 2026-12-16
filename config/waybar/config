@@ -49,12 +49,13 @@
     "tooltip": false
   },
 
-  // Раскладка окон: как polybar i3_layout, клик переключает layout.
+  // Раскладка окон: как polybar i3_layout; клик эмулирует W-w
+  // (splith↔tabbed↔stacking). `swaymsg layout toggle` без аргументов = W-e/split.
   "custom/layout": {
     "exec": "printf ''",
     "interval": 3600,
     "format": "{}  ",
-    "on-click": "swaymsg layout toggle",
+    "on-click": "swaymsg layout toggle splith tabbed stacking",
     "tooltip": false
   },
 
