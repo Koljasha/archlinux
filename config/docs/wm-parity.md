@@ -320,11 +320,11 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
   - файлы: `~/.config/waybar/taskbar.py` (Python 3 stdlib, executable),
     `~/.config/waybar/config` и `style.css`; бэкенд пока только sway
     (`swaymsg subscribe` + `get_workspaces`/`get_tree`), Hyprland — только
-    комментарий-хук. Откат: восстановить 3 файла из
-    `~/.config/waybar/taskbar-backup/`: config и style.css → `~/.config/waybar/`,
-    wm.sh → `~/.config/scripts/` (sha256 сверены), остановить вотчер по
-    `watch.pid` (SIGTERM), удалить `taskbar.py`, reload/restart waybar —
-    вернётся stock `wlr/taskbar`; живой прогон отката прошёл (§7.1).
+    комментарий-хук. Откат: старые config и style.css → `~/.config/waybar/`,
+    wm.sh → `~/.config/scripts/` из git-истории слепка `~/tmp/archlinux`
+    (коммит `3c129e1`, до коммита taskbar) или из своего бэкапа; остановить
+    вотчер по `watch.pid` (SIGTERM), удалить `taskbar.py`, reload/restart
+    waybar — вернётся stock `wlr/taskbar`; живой прогон отката прошёл (§7.1).
   - модули: `modules-center` = `custom/taskbar-0..9`; каждый `exec =
     ~/.config/waybar/taskbar.py render N`, `on-click = ... click N`, `signal: 9`
     (SIGRTMIN+9; сигнал 8 занят `custom/updates`), `return-type: json`,
@@ -777,7 +777,7 @@ X11↔Wayland (не `clip-mirror`).
 Unicode/`<&>`/длинные имена, 11+ окон с overflow `+2` и его кликом; reload
 waybar и синглтон вотчера; в `/tmp/waybar.log` и `/tmp/waybar-taskbar.log`
 нет ошибок. Проведён и прогон отката: stock `wlr/taskbar` восстановлен из
-`taskbar-backup/`, кастомные файлы затем успешно возвращены (§2.5).
+прошлых версий файлов, кастомные файлы затем успешно возвращены (§2.5).
 
 Ниже — контрольный список live-прогона sway (шаг 1); общий шаблон для новых WM — §7:
 

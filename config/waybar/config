@@ -81,7 +81,9 @@
   },
 
   // Штатный модуль wlr/taskbar удалён, заменён на custom/taskbar-0..9:
-  // табличный вид скрывает вкладки/стопки; откат — в taskbar-backup/.
+  // табличный вид скрывает вкладки/стопки. Откат: старые config/style.css
+  // и wm.sh из git-истории слепка ~/tmp/archlinux (до коммита taskbar)
+  // или свой бэкап (§2.5 wm-parity.md).
   // Раньше modules-center был ["wlr/taskbar"].
   // Задачи: иконки 16 px, «иконка + заголовок»; левый — activate, средний — close.
   // "wlr/taskbar": {
