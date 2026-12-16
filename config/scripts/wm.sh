@@ -302,7 +302,7 @@ wm_bar_start() {
                 </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
         fi
         if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
-            waybar >/tmp/waybar.log 2>&1 &
+            setsid nohup waybar >/tmp/waybar.log 2>&1 </dev/null &
         fi
         ;;
     *) return 1 ;;

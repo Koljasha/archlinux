@@ -115,7 +115,7 @@ i3, openbox, sway — и так же для любой **будущей** WM (Hy
 | Столы 1..10 / перенести | `W-1..W-0` / `W-S-1..W-S-0` |
 | Соседний стол | `A-C-Left/Right`, `A-C-h/l` |
 | Перенос окна на соседний стол (все 10) | `A-C-Down/Up`, `A-C-j/k` |
-| Раскладки | `W-w` — splith→tabbed→stacking; `W-e` — split (splith↔splitv) |
+| Раскладки | `W-w` — split↔tabbed (tiling↔tabs); `W-e` — split (splith↔splitv) |
 | Скретчпад | `W-BackSpace` (показать/скрыть) |
 | Мышь с клавиатуры | `W-Home` (режим) |
 
@@ -126,9 +126,11 @@ X11, swaylock в Wayland). Блокировка клавиатуры (`kblock.py
 раскладке, как эталон i3. `A-C-Left/Right` (и h/l) — нативные
 `workspace prev_on_output|next_on_output`: только существующие столы, это
 эталон, не баг. `A-C-Down/Up` (и j/k) — `workspaces.sh move-prev|move-next`:
-перенос активного окна по всем 10 именованным столам с заворотом. В sway 1.12
-`layout toggle` без аргументов и `layout toggle split` ведут себя одинаково
-(проверено живой сессией), поэтому `W-w` задан явным списком. `W-C-f` —
+перенос активного окна по всем 10 именованным столам с заворотом. `W-w` задан явным
+списком, но порядок токенов различается: sway 1.12 — `layout toggle split tabbed`,
+i3 4.25.1 — `layout toggle tabbed split` (в i3 `split` первым переключает
+ориентацию, как `W-e`). stacking убран из цикла в обеих WM, доступен командой
+`layout stacking`; клики polybar/waybar повторяют команду своей WM. `W-C-f` —
 fullscreen toggle, `W-S-f` — floating toggle. В sway X11-only-клавиши
 не биндятся (`W-C-r`, `W-p`, `xkill`, `W-C-m`/`W-S-m`, `W-d`, `W-Home`,
 `kblock`/`W-S-Pause`); замены и исключения — §3.4 и §5.
@@ -251,8 +253,10 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
   `~/.config/rofi/menu.rasi`), столы, раскладка; центр — `polywins`; справа —
   `xkeyboard`, громкость, яркость, температура, память, диск, VPN, обновления,
   часы; трей — справа. Имена — в `base.ini`, `modules-left` — в `<wm>.conf`.
-- **Клики:** столы — `workspaces.sh change|move`; громкость — mute/меню/шаг
-  (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
+- **Клики:** столы — `workspaces.sh change|move`; раскладка — `i3_layout`
+  (polybar: `i3-msg layout toggle tabbed split`) и `custom/layout` (waybar:
+  `swaymsg layout toggle split tabbed`) эмулируют W-w; громкость — mute/меню/
+  шаг (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
   диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
   `MouseDPrimary`), календарь — одиночный левый.
 - **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` + блок в `wm.sh`
@@ -272,7 +276,7 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
     в 0.16 опции `tooltip` нет; у слотов taskbar `tooltip: false`,
     `tooltip-format` не используется;
   - клики: `custom/menu` → `menu.sh`; `custom/layout` (`printf ''`, формат
-    `"{}  "`) → `swaymsg layout toggle splith tabbed stacking` (эмуляция W-w;
+    `"{}  "`) → `swaymsg layout toggle split tabbed` (эмуляция W-w;
     без аргументов — W-e/split); `custom/workspaces` (`printf ''`)
     — левый `workspaces.sh change`, правый `move`; `sway/mode` и
     `sway/workspaces` — нативные; слоты taskbar — левый `taskbar.py click N`
@@ -831,8 +835,9 @@ Wayland), русскую и английскую раскладки, клави�
 
 - Sway `bindsym` по keysym ломается в русской раскладке — только `--to-code`
   (122 в `keys.conf`); то же проверять у любой новой WM.
-- В Sway 1.12 `layout toggle` без аргументов и `layout toggle split` равны —
-  `W-w` задан явным списком splith tabbed stacking.
+- Порядок токенов `layout toggle` важен: sway 1.12 — `split tabbed`, но i3 4.25.1 —
+  `tabbed split` (иначе `split` первым меняет ориентацию, как `W-e`); stacking убран из
+  цикла в обеих WM; клики панелей повторяют команду своей WM.
 - `workspace prev_on_output|next_on_output` посещает только существующие столы
   (эталон i3); `workspaces.sh` поддерживает `move-prev|move-next` для переноса
   по всем 10; не создавать новый скрипт и не инлайн `exec swaymsg`.
