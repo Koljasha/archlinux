@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 from common import colors
 from libqtile import layout
@@ -6,23 +7,49 @@ from libqtile.config import DropDown, Group, Match, ScratchPad
 
 ######### Группы #########
 
+# Метки столов 1..10 — единый источник ~/.config/scripts/settings.sh
+# (include в i3/sway + парсеры wm.sh/setbg.sh/Hyprland). Пробел убираем:
+# имена групп в Qtile исторически без него.
+
+
+def _load_labels():
+    conf = Path.home() / ".config/scripts/settings.sh"
+    labels = {}
+    for line in conf.read_text().splitlines():
+        match = re.match(r'^set \$workspace(\d+)\s+"(.*)"$', line)
+        if match:
+            labels[int(match.group(1))] = match.group(2).rstrip()
+    return labels, conf
+
+
+LABELS, LABELS_CONF = _load_labels()
+
+
+def label(num):
+    if num not in LABELS:
+        raise RuntimeError(f"groups.py: нет метки стола {num} в {LABELS_CONF}")
+    return LABELS[num]
+
+
 groups = [
-    Group("1: "),
-    Group("2: "),
-    Group("3: "),
-    Group("4: ", matches=Match(wm_class=re.compile(r"^(md\.obsidian\.Obsidian)$")), layout="max"),
-    Group("5: ", matches=Match(wm_class=re.compile(r"^(firefox)$")), layout="max"),
-    Group("6: ", layout="max"),
-    Group("7: ", matches=Match(wm_class=re.compile(r"^(vlc)$")), layout="max"),
+    Group(label(1)),
+    Group(label(2)),
+    Group(label(3)),
     Group(
-        "8: ",
+        label(4), matches=Match(wm_class=re.compile(r"^(md\.obsidian\.Obsidian)$")), layout="max"
+    ),
+    Group(label(5), matches=Match(wm_class=re.compile(r"^(firefox)$")), layout="max"),
+    Group(label(6), layout="max"),
+    Group(label(7), matches=Match(wm_class=re.compile(r"^(vlc)$")), layout="max"),
+    Group(
+        label(8),
         matches=Match(
             wm_class=re.compile(r"^(transmission\-gtk|com\.transmissionbt\.transmission)$")
         ),
         layout="max",
     ),
     Group(
-        "9: ",
+        label(9),
         matches=Match(
             wm_class=re.compile(
                 r"^(VirtualBox\ Manager|VirtualBox\ Machine|Gnome\-boxes|TelegramDesktop|org\.telegram\.desktop)$"
@@ -31,7 +58,7 @@ groups = [
         layout="max",
     ),
     Group(
-        "10: ",
+        label(10),
         matches=Match(
             wm_class=re.compile(
                 r"^(org\.remmina\.Remmina|xfreerdp|gvncviewer|Google\-chrome|google-chrome)$"

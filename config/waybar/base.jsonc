@@ -33,12 +33,13 @@
     "custom/taskbar-9"
   ],
   // Справа: статус, VPN/обновления, часы; трей — последним.
+  // Раскладка — нативный модуль точки входа (hyprland/language или sway/language):
+  // обе точки входа переопределяют modules-right целиком.
   "modules-right": [
-    "custom/keyboard",
     "pulseaudio",
     "backlight",
     "temperature",
-    "memory",
+    "custom/memory",
     "disk",
     "custom/singbox",
     "custom/updates",
@@ -184,16 +185,9 @@
     "tooltip": false
   },
 
-  // Раскладка xkb: встроенный sway/language пуст, берём en/ru из скрипта.
-  // Иконка красная (format-prefix polybar xkeyboard), текст — light_blue.
-  "custom/keyboard": {
-    "exec": "~/.config/scripts/keyboard.sh",
-    "interval": 1,
-    "format": "<span foreground='#bd2c40'></span>  {}",
-    "on-click": "~/.config/scripts/keyboard.sh change",
-    "escape": true,
-    "tooltip": false
-  },
+  // Раскладка xkb: нативный event-driven модуль задаётся точкой входа
+  // (hyprland/language в config-hyprland, sway/language в config-sway):
+  // красный глиф , короткий код en/ru и клик keyboard.sh change — как раньше.
 
   // Звук: левый клик — mute, правый — меню громкости, колесо — шаг 2 %.
   "pulseaudio": {
@@ -214,7 +208,7 @@
     "tooltip": false
   },
 
-  // Температура coretemp: hwmon1/temp1_input, опрос каждые 10 с.
+  // Температура coretemp: hwmon1/temp1_input, опрос каждые 2 с.
   "temperature": {
     "hwmon-path": "/sys/devices/platform/coretemp.0/hwmon/hwmon1/temp1_input",
     "format": "<span foreground='#ffb52a'></span>  {temperatureC}°C",
@@ -224,10 +218,11 @@
     "tooltip": false
   },
 
-  // Память: клик открывает htop в терминале.
-  "memory": {
-    "format": "<span foreground='#ffb52a'></span>  {used:0.2f}G | {total:0.2f}G",
+  // Память: значения как в htop (memory.sh), клик открывает htop в терминале.
+  "custom/memory": {
+    "exec": "~/.config/scripts/memory.sh compact",
     "interval": 2,
+    "format": "<span foreground='#ffb52a'></span>  {}",
     "on-click": "terminator -x htop",
     "tooltip": false
   },
@@ -236,7 +231,7 @@
   "disk": {
     "paths": ["/"],
     "interval": 5,
-    "format": "<span foreground='#ffb52a'></span>  {used:G}G | {total:G}G",
+    "format": "<span foreground='#ffb52a'></span>  {used:G}G•{total:G}G",
     "on-click": "terminator -x ncdu",
     "tooltip": false
   },

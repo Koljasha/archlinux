@@ -3,6 +3,29 @@
 {
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
+  // Правая группа из base.jsonc с нативным модулем раскладки Hyprland
+  // вместо custom/keyboard (опрос раз в секунду больше не нужен).
+  "modules-right": [
+    "hyprland/language",
+    "pulseaudio",
+    "backlight",
+    "temperature",
+    "custom/memory",
+    "disk",
+    "custom/singbox",
+    "custom/updates",
+    "clock",
+    "tray"
+  ],
+
+  // Раскладка: событие activelayout от Hyprland, без polling. Формат и клик
+  // те же, что у прежнего custom/keyboard (красный глиф + короткий код).
+  "hyprland/language": {
+    "format": "<span foreground='#bd2c40'></span>  {shortDescription}",
+    "on-click": "~/.config/scripts/keyboard.sh change",
+    "tooltip": false
+  },
+
   // Слева тот же смысл, что у sway: меню, раскладка, столы, режим, столы WM.
   // Столы — 10 custom-слотов wsbar.py: штатный hyprland/workspaces не видит
   // «тихие» окна на неактивных столах, поэтому он заменён этими слотами.
@@ -48,7 +71,7 @@
   },
 
   // Столы: метки "1:  " … "10:  " заданы default_name в
-  // ~/.config/hypr/workspaces.lua (как set $workspace1..10 в sway/config).
+  // ~/.config/hypr/workspaces.lua (как в ~/.config/scripts/settings.sh).
   // Имя стола печатается дословно (глифы уже в имени). Слоты рендерит
   // wsbar.py по сигналу 11 (SIGRTMIN+11); «тихие» окна на неактивном столе
   // получают класс urgent. Клик по активному столу — на предыдущий.

@@ -25,12 +25,12 @@ polybar)
     fi
 
     if [[ $1 == 'change' ]]; then
-        terminator -m -x yay -Su --removemake --cleanafter
+        terminator -x yay -Su --removemake --cleanafter
         wm_bar_refresh_updates
     fi
     ;;
 waybar)
-    # для Waybar (sway): JSON с Pango-текстом и классом; underline рисует CSS
+    # для Waybar (sway/hyprland): JSON с Pango-текстом и классом; underline рисует CSS
     if (($# == 0)); then
         yay=$(yay -Qu | wc -l)
 
@@ -50,8 +50,10 @@ waybar)
     ;;
 qtile)
     # для Qtile
-    terminator -x yay -Su --removemake --cleanafter
-    wm_bar_refresh_updates
+    if [[ $1 == 'change' ]]; then
+        terminator -x yay -Su --removemake --cleanafter
+        wm_bar_refresh_updates
+    fi
     ;;
 *)
     echo 'Error: unknown window manager' >&2

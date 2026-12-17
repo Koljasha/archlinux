@@ -34,13 +34,15 @@ Arch — пакет в официальных репозиториях (`extra`)
 установлены: `sway` 1.12, `waybar` 0.16, `swaybg`, `xdg-desktop-portal-wlr`,
 `xorg-xwayland`. Эффектов нет, моста буфера X11↔Wayland нет. Панель — waybar
 (`custom/menu`, `custom/layout`, `custom/workspaces`, `sway/mode`,
-`custom/ws-0..9`, `custom/taskbar-0..9`, `custom/keyboard`, `tray`);
+`custom/ws-0..9`, `custom/taskbar-0..9`, `sway/language`, `tray`); раскладка —
+нативный модуль;
 подробности — `wm-parity.md` §2.5, §3.4.
 
 ### Hyprland
 
-Композитор: blur, скругления, тени, анимации, богатый IPC, мост буфера
-X11↔Wayland, NumLock. Ближе всего к «полноценному Wayland» из требований.
+Композитор: blur, скругления, тени, анимации, богатый IPC, NumLock. Моста
+буфера X11↔Wayland нет (как у sway; §6.1 `wm-parity.md`) — не цель шага 2.
+Ближе всего к «полноценному Wayland» из требований.
 Реализован и принят (шаг 2): Lua-only конфиг `~/.config/hypr/`, портал
 `-hyprland`, waybar; blur и анимации на iGPU выключены, детали —
 `wm-parity.md` §3.5, §7.2.
@@ -182,11 +184,13 @@ waybar требует отдельных lock/idle/уведомлений/лау
 2. **Hyprland + waybar** — Lua-only конфиг, портал `-hyprland`, общий waybar
    с точкой входа `config-hyprland`; blur и анимации на iGPU выключены.
    Выполнено и принято (§3.5, §7.2 `wm-parity.md`).
-3. **Аудит производительности env-скриптов/хелперов** — отдельный следующий
-   шаг, ещё НЕ начат: перенести уроки taskbar/wsbar на остальные скрипты и
-   сервисы. Не запускать subprocess в горячем пути, читать IPC напрямую
-   сокетами, легкие читатели готовых данных, debounce и пропуск
-   неизменившегося состояния; мерить до/после. Без изменений поведения.
+3. **Аудит производительности env-скриптов/хелперов** — выполнено (основная
+   часть): `wm_name` 50→12 мс; `memory.sh` 192→6 мс (формат как у htop);
+   громкость 39→20 мс; vpn 23→15 мс; `layout-cycle.sh icon` 19→5 мс;
+   Waybar-раскладка — нативные модули, 0 опросов. Идеи: не запускать subprocess
+   в горячем пути, читать IPC напрямую сокетами, лёгкие читатели готовых
+   данных, debounce и пропуск неизменившегося состояния; мерить до/после.
+   Без изменения поведения; дополнительные кандидаты — по желанию.
 4. **Hyprland + оболочка (Dux/DMS, Noctalia, …)** — заменить waybar на
    полноценную оболочку: попробовать Dux/DMS и Noctalia (и другие
    альтернативы, если найдутся), сравнить и выбрать; оболочка сама владеет
@@ -216,8 +220,8 @@ waybar требует отдельных lock/idle/уведомлений/лау
 - `sway/appearance.conf`: заголовок/индикатор с `#RRGGBBAA`
   (`#757575bf`/`#222222bf`, 25 % прозрачности) — в i3 alpha не работает;
 - waybar: общий `base.jsonc`, `fixed-center: false`, CSS-градиенты вместо
-  border, скругление 5 и margin 1 (как у hyprland), `custom/keyboard`
-  вместо пустого `sway/language`, `custom/ws-0..9` вместо нативного
+  border, скругление 5 и margin 1 (как у hyprland), нативный `sway/language`
+  (канон §2.5 `wm-parity.md`), `custom/ws-0..9` вместо нативного
   `sway/workspaces` (urgent из `swaymsg`, клик по активному — предыдущий);
 - `workspaces.sh` поддерживает `move-prev|move-next` вместо отдельного скрипта;
   `for_window ... urgent enable` вместо native urgency; rofi `y-offset: 0px`
@@ -282,7 +286,9 @@ Hyprland-бэкенд реализован (`hyprctl -j` + socket2, скрыты
 
 - эффекты: blur, скругления, тени, анимации;
 - мост буфера X11↔Wayland;
-- настройка NumLock и чтение раскладки через IPC;
+- настройка NumLock и чтение раскладки через IPC: в qtile Wayland клик по
+  индикатору меняет порядок через `set_keymap` (§6.1 `wm-parity.md`), в waybar —
+  нативные `sway/language`/`hyprland/language` (§2.5);
 - блокировка экрана по клавише (idle и автоблок не нужны);
 - шаринг экрана через портал;
 - сохранение привычных клавиш и структуры `~/.config` (см. `wm-parity.md` §2).

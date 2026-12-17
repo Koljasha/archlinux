@@ -42,6 +42,7 @@ scripts = {
     "password": os.path.expanduser("~/.config/scripts/password.sh"),
     "password_generate": os.path.expanduser("~/.config/scripts/password.sh generate"),
     "volume": os.path.expanduser("~/.config/scripts/volume.sh"),
+    "memory": os.path.expanduser("~/.config/scripts/memory.sh"),
     "workspaces": os.path.expanduser("~/.config/scripts/workspaces.sh"),
     "keyboard": os.path.expanduser("~/.config/scripts/keyboard.sh"),
     "clipboard": os.path.expanduser("~/.config/scripts/clipboard.sh"),

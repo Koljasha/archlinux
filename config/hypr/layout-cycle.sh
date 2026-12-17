@@ -21,6 +21,12 @@ set -u
 umask 077
 
 state_dir="${XDG_RUNTIME_DIR:-/tmp}/hyprland-layout-cycle"
+# Быстрый путь для icon: состояние Waybar (backend/active), чтение без форков.
+# Фолбэк совпадает с wsbar.py Store.default(): XDG_CACHE_HOME либо ~/.cache.
+wsbar_state="${XDG_RUNTIME_DIR:-/tmp}/waybar-wsbar/state.json"
+if [[ -z ${XDG_RUNTIME_DIR:-} ]]; then
+    wsbar_state="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar/state.json"
+fi
 mode=${1:-cycle}
 
 case $mode in
@@ -31,9 +37,12 @@ cycle | toggle-pair | icon) ;;
     ;;
 esac
 
-if ! install -d -m 700 "$state_dir"; then
-    printf '%s: не удалось создать каталог %s\n' "$0" "$state_dir" >&2
-    exit 1
+# icon только читает и не должен создавать каталог; остальные режимы пишут пару.
+if [[ $mode != icon ]]; then
+    if ! install -d -m 700 "$state_dir"; then
+        printf '%s: не удалось создать каталог %s\n' "$0" "$state_dir" >&2
+        exit 1
+    fi
 fi
 
 # Поля activeworkspace: id и tiledLayout (проверено в исходниках 0.57.2).
@@ -80,8 +89,25 @@ signal_waybar() {
 
 # icon: только чтение; без сессии молча возвращаем глиф пары niri.
 if [[ $mode == icon ]]; then
-    icon_id=$(read_field id 2>/dev/null) || icon_id=0
-    [[ $icon_id =~ ^[0-9]+$ ]] || icon_id=0
+    re_backend='"backend"[[:space:]]*:[[:space:]]*"hyprland"'
+    re_active='"active"[[:space:]]*:[[:space:]]*([0-9]+)'
+    icon_id=0
+    if [[ -r $wsbar_state ]]; then
+        state_json=$(<"$wsbar_state")
+        if [[ $state_json =~ $re_backend ]]; then
+            if [[ $state_json =~ $re_active ]]; then
+                candidate=${BASH_REMATCH[1]}
+                if [[ $candidate =~ ^[0-9]+$ ]] && ((10#$candidate > 0)); then
+                    icon_id=$((10#$candidate))
+                fi
+            fi
+        fi
+    fi
+    # Нет валидного active из state.json — прежний путь через hyprctl + jq.
+    if ((icon_id == 0)); then
+        icon_id=$(read_field id 2>/dev/null) || icon_id=0
+        [[ $icon_id =~ ^[0-9]+$ ]] || icon_id=0
+    fi
     pair=$(read_pair "$icon_id" 2>/dev/null) || pair=niri
     if [[ $pair == tiling ]]; then
         printf '\uf0db'

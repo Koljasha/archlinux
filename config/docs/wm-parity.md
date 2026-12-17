@@ -131,8 +131,10 @@ X11, swaylock в Wayland). Блокировка клавиатуры (`kblock.py
 (122 в `~/.config/sway/keys.conf`): бинд по keycode работает в русской
 раскладке, как эталон i3. `A-C-Left/Right` (и h/l) — нативные
 `workspace prev_on_output|next_on_output`: только существующие столы, это
-эталон, не баг. `A-C-Down/Up` (и j/k) — `workspaces.sh move-prev|move-next`:
-перенос активного окна по всем 10 именованным столам с заворотом. `W-w` задан явным
+эталон, не баг. `A-C-Down/Up` (и j/k) переносят активное окно по всем 10
+именованным столам с заворотом: в i3 — `~/.config/i3/move_window.sh left|right`
+(метки из settings.sh), в sway/hyprland — `workspaces.sh move-prev|move-next`.
+`W-w` задан явным
 списком, но порядок токенов различается: sway 1.12 — `layout toggle split tabbed`,
 i3 4.25.1 — `layout toggle tabbed split` (в i3 `split` первым переключает
 ориентацию, как `W-e`). stacking убран из цикла в обеих WM, доступен командой
@@ -151,7 +153,8 @@ fullscreen toggle, `W-S-f` — floating toggle. В sway X11-only-клавиши
 ### 2.1.1 Отступы от краёв до окон
 
 Бар занимает верхние 25 px; у sway/hyprland waybar имеет `margin-top/left/right
-= 1` (одинаково, как margin 1 у bar в qtile), скругление `border-radius: 5px`.
+= 1` (одинаково, как margin 1 у bar в qtile), скругление `border-radius: 5px`;
+у i3 polybar — `radius = 5` в `polybar/base.ini` (такое же скругление бара).
 Окно начинается ниже бара и отступает от боковых краёв. Floating-окна можно
 двигать вплотную к краю — это норма. Скругление рамок окон — только у
 Hyprland (`decoration.rounding=5`); sway и i3 окна прямоугольные.
@@ -160,20 +163,25 @@ Hyprland (`decoration.rounding=5`); sway и i3 окна прямоугольны
 |---|---|---|---|
 | sway (Wayland) | waybar 25 px сверху, margin 1, radius 5 | `gaps inner 3`; outer не задан → 0; `default_border pixel 0` и `default_floating_border pixel 0` | x=3..край−3, y=28 (25+3), низ — 3 px от края |
 | hyprland (Wayland) | waybar 25 px сверху, margin 1, radius 5 | `border_size=1` (#757575 / #222222); gaps на стол: monocle `gaps_out=1`, dwindle 3/3, scrolling `gaps_in=3`, `gaps_out={top=3,right=0,bottom=3,left=0}` (внешние 3, между колонками 6) | dwindle/scrolling — внешние 3 px, monocle — 1 px (как Max 1px в qtile) |
-| i3 (X11) | polybar 25 px | `gaps inner 3`; в `polybar/base.ini` `[global/wm] margin-top/bottom=3` — на фактическую геометрию не влияет | x=3.., y=28.. |
+| i3 (X11) | polybar 25 px, radius 5 (`polybar/base.ini`) | `gaps inner 3`; в `polybar/base.ini` `[global/wm] margin-top/bottom=3` — на фактическую геометрию не влияет | x=3.., y=28.. |
 | qtile X11/Wayland | бар `size=25`, `margin=(1,1,1,1)` | группы 1–3: `layout.Columns(margin=3, border_width=1)`; группы 4–10: `layout.Max(margin=1)` (border_width не задан) | группы 4–10 объявлены с `layout="max"`; Columns даёт 3 px вокруг окна |
 | Openbox | `<margins><top>5</top>` | inner gaps нет; рамка 1 px (тема Arc-Dark-OSX: `border.width: 1`, `keepBorder=yes`) | верхний margin 5 px, рамка 1 px |
 
 ### 2.2 Рабочие столы
 
 10 столов с номерами и иконками: `1: … 10: ` (иконка — приватный глиф Nerd Font).
-Меню столов — общий скрипт `scripts/workspaces.sh change|move`. У hyprland
-столы не persistent: создаются при использовании; бар показывает только
-существующие плюс активный. Метки дословно из sway/config задаются
-`hl.workspace_rule.default_name`; W-1..W-0 остаются числовыми. Раскладка и
-gaps — тоже в правиле каждого стола: 1–3 scrolling (niri), 4–10 monocle
-(max, включая стол 6). Пара по умолчанию — niri-max; `W-w`/`W-S-w` меняют
-правило текущего стола через `layout-cycle.sh cycle|toggle-pair`.
+Единый источник меток — `~/.config/scripts/settings.sh`: include в i3/sway
+и парсеры в `wm.sh`, `workspaces.lua` (hyprland) и `groups.py` (qtile).
+Меню столов — общий скрипт `scripts/workspaces.sh change|move`; контракт
+`wm_workspaces` — `display<TAB>target<TAB>is_current`: display — метка с
+иконкой для меню/`-select` во всех WM, target — нативный селектор WM
+(qtile/i3/sway — метка, hyprland — числовой id, openbox — индекс wmctrl).
+У hyprland столы не persistent: создаются при использовании; бар показывает
+только существующие плюс активный. Метки задаёт `hl.workspace_rule.default_name`
+из общего файла; W-1..W-0 остаются числовыми. Раскладка и gaps — тоже в правиле
+каждого стола: 1–3 scrolling (niri), 4–10 monocle (max, включая стол 6).
+Пара по умолчанию — niri-max; `W-w`/`W-S-w` меняют правило текущего стола через
+`layout-cycle.sh cycle|toggle-pair`.
 
 ### 2.3 Скрипты: контракт
 
@@ -182,27 +190,27 @@ gaps — тоже в правиле каждого стола: 1–3 scrolling (
 
 | Скрипт | Аргументы / поведение |
 |---|---|
-| `wm.sh` | source-only: реестр WM, детекция, команды WM и панели (см. §4.3) |
-| `settings.sh` | source-only: `WALLPAPER_DIR`, `WALLPAPER_DEFAULT` |
+| `wm.sh` | source-only: реестр WM, детекция, команды WM и панели (§4.3), `wm_workspaces` (контракт §2.2) |
+| `settings.sh` | общий файл настроек: метки `$workspace1..10`, `WALLPAPER_DIR`, `WALLPAPER_DEFAULT`; include в i3/sway, парсится скриптами/wm.sh/Wayland/Qtile (не source) |
 | `workspaces.sh` | `change\|move\|move-prev\|move-next`; меню (rofi) или перенос активного окна на соседний из 10 столов с заворотом; данные/действия — через `wm.sh` |
 | `menu.sh` | rofi-dmenu, тема `menu.rasi`, 12 строк (10 пунктов + 2 разделителя) |
 | `calendar.sh` | rofi-dmenu (`cal`, ◀/▶), тема `cal.rasi`, правый край; X11 и Wayland |
 | `screenshot.sh` | `full\|region\|edit`; X11 — `maim`, Wayland — `grim`/`slurp`; правка — `swappy` |
-| `volume.sh` | без аргумента — вывод для бара; `change` — меню |
+| `volume.sh` | без аргумента — громкость: один `wpctl get-volume @DEFAULT_AUDIO_SINK@` и парсинг в bash, фолбэк `pactl`; `change` — меню (без изменений) |
 | `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift / gammastep |
 | `power.sh` | меню; `exit\|suspend\|reboot\|poweroff` — действие без меню |
 | `password.sh` | меню; `generate` — `openssl` + буфер (`wl-copy` / `xsel`) |
-| `vpn_singbox.sh` | без аргумента — статус (формат по `wm_bar_kind`); `change` — toggle |
-| `updates.sh` | формат по `wm_bar_kind`: polybar/waybar — статус / `change` — окно; qtile — окно |
-| `memory.sh` | без аргумента — вывод для модуля `memory_htop` (polybar) |
+| `vpn_singbox.sh` | без аргумента — статус: один `systemctl is-active sing-box.service` и один `wm_bar_kind` для формата; `change` — toggle |
+| `updates.sh` | формат по `wm_bar_kind`: polybar/waybar — статус / `change` — `terminator -x yay -Su --removemake --cleanafter`; qtile — только `change`, без аргумента — пусто |
+| `memory.sh` | `memory.sh [compact]`: один awk по `/proc/meminfo`, как htop 3.5.3 (`Meter_humanUnit`: total=MemTotal, used=total−(MemFree+Buffers+Cached+SReclaimable)+Shmem, точность 2/1/0 с округлением-клампом); без аргумента — например `2.09 Gb•7.65 Gb` (polybar `memory_htop`), с `compact` — например `2.09G•7.65G` (waybar `custom/memory` `exec … compact`, interval 2; qtile `MyGenPollText` вызывает `scripts["memory"]` с `compact`, interval 2); `MyMemory`/psutil не используются |
 | `shell.sh` | `alacritty\|terminator`, каталог из `/tmp/whereami` |
 | `mouse_utils.sh` | `left_right\|scroll_button` |
 | `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` / `swaylock`; desktop — openbox |
 | `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
-| `keyboard.sh` | раскладка: sway — `swaymsg -t get_inputs` + jq, `change` — `xkb_switch_layout next`; hyprland — `hyprctl devices -j` + `switchxkblayout <main> next`; X11 — `xkb-switch`; qtile Wayland — LED `input4`, `change` — no-op |
+| `keyboard.sh` | `change` — смена раскладки по клику; индикатор в sway/hyprland — нативные модули (канон — §2.5), в qtile — свой виджет; sway: `swaymsg input type:keyboard xkb_switch_layout next`, hyprland: `hyprctl switchxkblayout <main> next`, X11: `xkb-switch --next`; qtile Wayland: `qtile cmd-obj -o core -f set_keymap` (оба ключа `layout` и `options` — в одном `-k`: два `-k` перезаписывают kwargs в qtile 0.37.1) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, только `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; `Alt+Shift` — через XKB |
 | `clipboard.sh` | Wayland (`W-c`): `cliphist` → rofi → `wl-copy`; в X11 — `clipmenu` |
-| `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip`, Wayland — `wl-paste --watch` → `wl-copy --primary` |
-| `setbg.sh` | обои: случайные (`W-C-b`) или `default` из `settings.sh`; X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
+| `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip` (без изменений); Wayland — `wl-paste --watch` → mirror: MIME — первая строка `timeout 1 wl-paste --list-types` (фолбэк `text/plain;charset=utf-8`) в `wl-copy --primary --type`, не `xdg-mime` (тот висит на xprop из-за stale `/tmp/.X11-unix/X0`); stale `WAYLAND_DISPLAY` → самый свежий живой сокет `wayland-*` (проба `timeout 0.3 wl-paste --watch true`, rc=124); env импортирует autostart.sh в обеих ветвях |
+| `setbg.sh` | обои: случайные (`W-C-b`) или `default` из `settings.sh` (парсер, не source); X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
 | `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
 | `session-type.sh` | `x11\|wayland`; logind → сокет → `wm_x11_running`; для systemd/вне сессии |
 | `autostart.sh` | `<wm>`; панель — `wm_bar_start`, `export WM_NAME`; X11/Wayland — см. §2.6 |
@@ -212,7 +220,8 @@ gaps — тоже в правиле каждого стола: 1–3 scrolling (
 `cal`, `dmenu`, `magick`, `swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`,
 `clipnotify`/`xclip`/`clipmenud`, `cliphist`/`wl-copy`/`wl-paste`,
 `grim`/`slurp`/`swappy`/`maim`, `pactl`/`brightnessctl`, `xdotool`/`wmctrl`/`jq`,
-`openssl`/`pass`/`gpg`/`xsel`, `python` + `psutil`.
+`openssl`/`pass`/`gpg`/`xsel`, `python`, `wpctl` (pipewire, громкость),
+`pactl` (фолбэк).
 
 Тип сессии: в сессионных скриптах — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh`
 — для systemd (`ExecCondition`) и того, что переживает смену сессии. WM —
@@ -256,9 +265,10 @@ taskbar, §2.4), одинаковые иконки, акценты и подчё
 смыслов (меню и индикатор раскладки клавиатуры — красный `#bd2c40`, глиф
 раскладки окон — жёлтый `#ffb52a`, статус — жёлтый `#ffb52a`,
 разделители/подчёркивания — как в §2.5), без «своего стиля» в новой WM.
-Пример синхронизации: красная иконка клавиатуры `U+F11C` в waybar
-(`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`); глиф
-`custom/layout` (waybar) и polybar `i3_layout` — жёлтый `#ffb52a`.
+Пример синхронизации: красная иконка клавиатуры `U+F11C` в waybar — нативные
+`sway/language`/`hyprland/language` (CSS-селектор `#language`), в polybar —
+`[module/xkeyboard]`, в qtile — `bar.py`; глиф `custom/layout` (waybar) и
+polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора — §2.5.
 
 ### 2.5 Панель
 
@@ -301,9 +311,18 @@ taskbar, §2.4), одинаковые иконки, акценты и подчё
     слоты taskbar — `custom/taskbar-0..9`;
   - порядок: слева `custom/menu` → `custom/layout` → `custom/workspaces` →
     `sway/mode` (у hyprland — `hyprland/submap`) → `custom/ws-0..9`; центр
-    `custom/taskbar-0..9`; справа `custom/keyboard` → `pulseaudio` →
-    `backlight` → `temperature` → `memory` → `disk` → `custom/singbox` →
-    `custom/updates` → `clock` → `tray`; палитра §2.4, без анимаций/переходов;
+    `custom/taskbar-0..9`; справа нативная раскладка → `pulseaudio` →
+    `backlight` → `temperature` → `custom/memory` → `disk` → `custom/singbox`
+    → `custom/updates` → `clock` → `tray`; палитра §2.4, без анимаций/переходов;
+  - раскладка — канон: обе точки входа переопределяют `modules-right` и
+    используют нативный модуль (`sway/language` в `config-sway`,
+    `hyprland/language` в `config-hyprland`), оба с
+    `format: "<span foreground='#bd2c40'></span>  {shortDescription}"`
+    (красный `U+F11C` + короткий код), `on-click` —
+    `~/.config/scripts/keyboard.sh change`, `tooltip: false`. Модуль
+    event-driven, без polling; waybar 0.16.0 поддерживает
+    `{shortDescription}` в обоих модулях. Общего `custom/*` для раскладки в
+    `base.jsonc` нет, CSS — `#language` (урок — §8.2);
   - нативные `sway/workspaces` и `hyprland/workspaces` заменены в ОБЕИХ точках
     входа на `custom/ws-0..9` (`wsbar.py` + `slot-cat.sh`, сигнал 11): единый
     вид, только существующие столы, urgent и клик по активному — на предыдущий;
@@ -316,15 +335,16 @@ taskbar, §2.4), одинаковые иконки, акценты и подчё
     (=W-w); `custom/workspaces` (`printf ''`) — левый `workspaces.sh change`,
     правый `move`; `sway/mode`/`hyprland/submap` — нативные режимы; слоты
     taskbar — левый `taskbar.py click N` (см. ниже), средний/правый — без
-    действия; `custom/keyboard` —
-    `format` с красной иконкой клавиатуры `U+F11C` и `{}`, клик —
-    `keyboard.sh change`; `pulseaudio` — левый mute, правый `volume.sh change`,
-    scroll-step 2 (2 %); `backlight` — `brightness.sh change`, interval 5;
+    действия; раскладка — канон выше (`keyboard.sh change` по клику);
+    `pulseaudio` — левый mute, правый `volume.sh change`, scroll-step 2 (2 %);
+    `backlight` — `brightness.sh change`, interval 5;
     `temperature` — hwmon1 (`/sys/devices/platform/coretemp.0/hwmon/hwmon1/temp1_input`),
-    critical 80, `format-critical`, interval 2; `memory` —
-    `{used:0.2f}G | {total:0.2f}G`, interval 2, клик `terminator -x htop`;
-    `disk` — `paths: ["/"]`, `{used:G}G | {total:G}G` (например
-    `31.3G | 48.9G`), interval 5, клик `terminator -x ncdu`;
+    critical 80, `format-critical`, interval 2; `custom/memory` —
+    `exec = ~/.config/scripts/memory.sh compact`, interval 2, формат с зелёным
+    глифом `` и `{}`, вывод например `2.09G•7.65G`, клик `terminator -x htop`;
+    `disk` — `paths: ["/"]`, `{used:G}G•{total:G}G` (например `31.3G•48.9G`),
+    interval 5, клик `terminator -x ncdu`; разделитель `•` (U+2022) без
+    пробелов — во всех панелях и скриптах;
     `custom/singbox`/`custom/updates` — `return-type: json`, `escape: false`,
     классы JSON: singbox `active|inactive`, updates `updates|no-updates`;
     singbox interval 5, updates interval 600 + `signal: 8`, клик `change`;
@@ -350,15 +370,17 @@ taskbar, §2.4), одинаковые иконки, акценты и подчё
     у слотов wsbar/taskbar разделителя нет; `#custom-singbox`/`#custom-updates` —
     классы `.active`/`.updates`; `#custom-taskbar-N` — `#666666` (неактивное
     окно, исключение §2.4), `padding: 0 5px`, у слота 0 `padding-left: 10px`;
-    пустые слоты скрываются; tooltip стилизован; левые модули `padding: 0 7px`,
-    правые `0 5px`; рамки — глобальный `* { border: none }`, отдельные
-    `border-*: none` не нужны;
+    селектор раскладки — `#language` (не `#custom-keyboard`): красный глиф и
+    подчёркивание `#bd2c40` (канон выше); пустые слоты скрываются; tooltip
+    стилизован; левые модули `padding: 0 7px`, правые `0 5px`; рамки —
+    глобальный `* { border: none }`, отдельные `border-*: none` не нужны;
   - запуск — `wm_bar_start` из `wm.sh` (§2.6): обе Wayland-ветки перед waybar
     запускают `taskbar.py watch` (detached, `setsid nohup`, лог
     `/tmp/waybar-taskbar.log`) и `wsbar.py watch` (лог `/tmp/waybar-wsbar.log`);
     `flock` не допускает дублей; reload/restart waybar сохраняет работу.
     Вотчики пишут `watch.pid` только после начального снимка; `wm_bar_start`
-    ждёт оба маркера (до ~1 с), и лишь затем стартует waybar с
+    ждёт маркер taskbar до ~1 с, затем wsbar до ~1 с (худший случай ~2 с),
+    и лишь затем стартует waybar с
     `-c config-sway|config-hyprland` (общий `style.css`, `-s` не передаётся) —
     начальные SIGRTMIN+9/+11 не убьют его до установки обработчиков сигналов;
     `wm_bar_refresh_updates` шлёт SIGRTMIN+8, а при фолбэке перезапускает
@@ -458,7 +480,12 @@ X11-ветка: numlockx, `xset`, `xbindkeys.sh`, picom, `nm-applet`, `wm_bar_st
 Wayland-ветка: `gammastep`, `wl-paste --watch cliphist store`, restart
 `clip-mirror`, stop `clipmenud`, `nm-applet --indicator`, `wm_bar_start`.
 `gammastep` — только в Wayland; `pkill -x gammastep` — один раз до ветвления.
-Общие пути (`WALLPAPER_DIR`, `WALLPAPER_DEFAULT`) — `scripts/settings.sh`;
+Импорт окружения в systemd --user (до рестартов буфера): X11 — `DISPLAY`,
+`XAUTHORITY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`; Wayland —
+`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` (иначе юниты
+наследуют stale `DISPLAY`/`WAYLAND_DISPLAY` прошлой сессии). sway дополнительно
+импортирует env из `/etc/sway/config.d/50-systemd-user.conf` (§2.8).
+Общие пути (`WALLPAPER_DIR`, `WALLPAPER_DEFAULT`) и метки столов — `scripts/settings.sh`;
 WM-локальные `autostart.sh` — тонкие обёртки: sway →
 `scripts/autostart.sh sway`, hyprland → `scripts/autostart.sh hyprland`
 (вызывается из `hl.on("hyprland.start")` в `hyprland.lua`). Общий скрипт
@@ -494,9 +521,13 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 (§4.3). `yay_update`, `firefox-bookmarks-backup`, `gigaam-dictate` — от WM не
 зависят. Сессионные скрипты — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh` —
 для юнитов (`loginctl show-session -p Type`), `clip-mirror` и вне сессии.
-Окружение в systemd/D-Bus для sway импортируется через
-`/etc/sway/config.d/50-systemd-user.conf` (§2.6); проверить
-`systemctl --user show-environment`.
+Окружение в systemd/D-Bus импортирует общий `autostart.sh` в обеих ветвях
+(§2.6): X11 — `DISPLAY`/`XAUTHORITY`/`XDG_CURRENT_DESKTOP`/`XDG_SESSION_TYPE`,
+Wayland — `WAYLAND_DISPLAY`/`XDG_CURRENT_DESKTOP`/`XDG_SESSION_TYPE`; это
+защищает от stale `DISPLAY`/`WAYLAND_DISPLAY`. sway дополнительно импортирует
+`DISPLAY`/`SWAYSOCK`/`WAYLAND_DISPLAY` через
+`/etc/sway/config.d/50-systemd-user.conf` (у hyprland и qtile W — только
+autostart). Проверить `systemctl --user show-environment`.
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
 
@@ -593,9 +624,10 @@ Sway, не API libinput). Это известный пробел/кандида�
 Наши session-файлы задают `DesktopNames=<wm>` (`sway`, `hyprland` → `Hyprland`,
 `qtile`, ...), откуда берётся `XDG_CURRENT_DESKTOP` (у hyprland живое значение
 `XDG_SESSION_DESKTOP=hyprland`, `XDG_CURRENT_DESKTOP=Hyprland`);
-`50-systemd-user.conf` (§2.6) задаёт его же в systemd/D-Bus. `GDK_BACKEND`
-не задаётся. X11-поведение qtile/i3/openbox не изменилось. Незакреплённый
-regex может матчить похожие имена DE — не регрессия, помнить (§6).
+autostart.sh (§2.6) импортирует его в systemd/D-Bus в обеих сессиях; у sway
+дополнительно `50-systemd-user.conf`. `GDK_BACKEND` не задаётся.
+X11-поведение qtile/i3/openbox не изменилось. Незакреплённый regex может
+матчить похожие имена DE — не регрессия, помнить (§6).
 
 - **Firefox:** с версии 121 сам выбирает Wayland — `MOZ_ENABLE_WAYLAND` не
   задаётся (`=0` — только чтобы принудительно уйти в XWayland).
@@ -618,20 +650,29 @@ regex может матчить похожие имена DE — не регре
   через IPC WM.
 - Wayland: правила ввода (раскладка, ускорение, кнопка скролла), обои в
   `Screen`.
+- Громкость — `MyVolume` (`bar.py`) event-driven: один постоянный daemon-поток
+  `pactl subscribe` выставляет флаг изменения, `update_interval=0.25` — только
+  чтение кэша; `volume.sh` вызывается по событию или раз в 2 с (страховка),
+  без 10 форков/с. Клики: Button1 — `pactl set-sink-mute 0 toggle`, Button3 —
+  `volume.sh change`, Button4/5 — ±2 %. Состояние — на ядре qtile, переживает
+  reload.
 - Проверка: `qtile check -c <config>`; reload перезагружает подмодули.
   IPC `qtile cmd-obj` — вызовы дорогие, минимизировать их число в скриптах.
 
 ### 3.2 i3
 
-- Разбит: `config` (entry: `$mod`, `$alt`, `$workspace1..10`, font,
-  `floating_modifier`, include, exec), `appearance.conf`, `keys.conf`,
-  `apps.conf` (assign/for_window); режимы resize/gaps/мышь — в `keys.conf`.
-- Переменные из include **не видны в родителе** — `$mod`/`$workspace*` живут
-  в entry, include'ы только используют.
+- Разбит: `config` (entry: `$mod`, `$alt`, font, `floating_modifier`, include
+  `~/.config/scripts/settings.sh` с `$workspace1..10`, остальные include,
+  exec), `appearance.conf`, `keys.conf`, `apps.conf` (assign/for_window);
+  режимы resize/gaps/мышь — в `keys.conf`.
+- `$mod`/`$alt` заданы в entry; `$workspace1..10` — в общем
+  `~/.config/scripts/settings.sh` (include в `config`), не дублируются.
 - Проверка: `i3 -C -c config`; IPC `i3-msg`.
-- `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`; i3-ветка `wm.sh`
-  (`wm_workspaces`) читает метки `$workspace` из `config`, `show_binding.sh`
-  грепает `config` и `keys.conf`; при переименовании файлов обновить.
+- `move_window.sh` и `show_binding.sh` — в `~/.config/i3/`. `A-C-Down/Up` (и j/k)
+  биндятся на `move_window.sh left|right`: он читает метки столов из
+  `~/.config/scripts/settings.sh` (НЕ из `config`), как и i3-ветка `wm.sh`
+  (`wm_workspaces`). `show_binding.sh` грепает `config` и `keys.conf`;
+  при переименовании файлов обновить.
 
 ### 3.3 openbox (только плавающий)
 
@@ -660,8 +701,9 @@ Sway принят пользователем после живой сессии;
 
 Разбивка `~/.config/sway/`:
 
-- `config` — точка входа: `$mod`/`$alt`, `$workspace1..10`, `font pango:Sans 7`,
-  include'ы appearance/apps/keys/input, `xwayland enable`,
+- `config` — точка входа: `$mod`/`$alt`, `font pango:Sans 7`, include
+  `~/.config/scripts/settings.sh` с `$workspace1..10`, include'ы
+  appearance/apps/keys/input, `xwayland enable`,
   `include /etc/sway/config.d/*`, `exec autostart.sh`, `exec setbg.sh default`;
   блока `bar {}` нет (§2.6);
 - `appearance.conf` — цвета §2.4, `default_border pixel 0`,
@@ -709,7 +751,10 @@ Lock — `swaylock` (обои из кэша, фолбэк
 `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")` вызывает
 `~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и `setbg.sh
 default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет раскладку
-текущего стола и глиф waybar; `orientation.sh` удалён.
+текущего стола и глиф waybar: `icon` читает active из
+`$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (backend `hyprland`, active > 0),
+фолбэк — `hyprctl -j activeworkspace` + jq, и не создаёт каталог состояния
+(пишут пару только `cycle`/`toggle-pair`); `orientation.sh` удалён.
 
 - `appearance.lua`: iGPU Intel HD 610 (Kaby Lake-U GT1, 4 потока, 7.7 ГБ) —
   blur выключен, анимации выключены, `rounding=5`, `shadow range=8`,
@@ -727,16 +772,19 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
   `numlock_by_default=true`, `resolve_binds_by_sym=false`, `follow_mouse=1`,
   `cursor.no_warps=true`; трекбол — §2.9;
 - `workspaces.lua`: 10 не-persistent столов, только существующие видны в
-  waybar; метки — как в sway; 1–3 `scrolling`, 4–10 `monocle` (включая 6),
+  waybar; метки читаются из общего `~/.config/scripts/settings.sh`
+  (как в sway); 1–3 `scrolling`, 4–10 `monocle` (включая 6),
   пара niri-max по умолчанию. `hl.workspace_rule` задаёт layout+gaps и
   `default_name`; `W-w` — цикл текущей пары (max ↔ nonmax), `W-S-w` — смена
   пары (в monocle остаётся monocle, в nonmax сразу меняется scrolling ↔
   dwindle),
   `W-e` — `group.toggle`. Глиф пары: tiling-max `\uf0db`, niri-max `\uf0c9`;
 - `apps.lua`: правила `initial_class` (RE2) назначают столы 4/5/7/8/9/10 через
-  `workspace = ws .. " silent"` (без перевода фокуса), плавающие правила
-  те же; авто-группировки нет; отдельного urgent-правила нет — urgent
-  определяет `wsbar.py` по новым окнам на неактивном столе и событию urgent;
+  `workspace = ws .. " silent"` (без перевода фокуса); плавающие правила
+  используют `class` (RE2): `initial_class` применяется слишком поздно на
+  фокусном monocle-столе, float получал размер Max; авто-группировки нет;
+  отдельного urgent-правила нет — urgent определяет `wsbar.py` по новым
+  окнам на неактивном столе и событию urgent;
 - `keys.lua`: канон §2.1 (X11-only-клавиши не биндятся); `A-Tab` —
   `cycle_next({tiled=true})` (через layoutmsg работает и в monocle),
   `W-Tab` — rofi window chooser; `W-Up/Down` (k/j) — в группе prev/next, в monocle
@@ -744,7 +792,7 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
   `hl.get_active_workspace().tiled_layout == "monocle"` (не по `general.layout`,
   который является только фолбэком); `W-Left/Right` (h/l) — обычный
   направленный фокус; `A-C-Left/Right` — `m±1` в пределах монитора,
-  `A-C-Down/Up` — `workspaces.sh move-prev|next`; перенос окна
+  `A-C-Down/Up` — `workspaces.sh move-prev|move-next`; перенос окна
   `hl.dsp.window.move` по умолчанию уводит фокус (`follow=true`), как в sway.
   Сабмап resize использует статичные шаги; только сабмап gaps читает
   `hl.get_config("general.gaps_in")` как CssGap-таблицу;
@@ -858,9 +906,9 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
 - dunst на Wayland — через D-Bus (`dunstctl`); mako/swaync — опция.
 - X11-only: `xdotool`, `xkill`, `clipmenu`, `feh`, `xbindkeys`, `xinput`,
   `numlockx`, `xset`, `kblock`/`W-S-Pause`.
-- WM определяется в `scripts/wm.sh` (`pgrep -u $UID -x` по `WM_ORDER`);
-  при нескольких WM пользователя порядок задаёт `WM_ORDER`, override —
-  `WM_NAME`. Панель — по `wm_bar_kind`, не по факту процесса панели.
+- WM определяется в `scripts/wm.sh`: один `pgrep -l -u "$UID" -x "$pattern"` с
+  alternation по `WM_PROC`, выбирается первый по приоритету `WM_ORDER`;
+  override — `WM_NAME`. Панель — по `wm_bar_kind`, не по факту процесса панели.
 - `session-type.sh` — logind → сокет `wayland-*` → `wm_x11_running`.
 - `.profile`: в Wayland `XDG_CURRENT_DESKTOP` не перезаписывать, если задан
   (LightDM/DesktopNames); незакреплённый regex может матчить похожие имена DE —
@@ -882,7 +930,8 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
 - sway `input`: идентификатор с `_` вместо пробелов — `swaymsg -t get_inputs`
   (§2.9).
 - waybar 0.16: в конфиге `disk` — `paths: ["/"]`, формат
-  `{used:G}G | {total:G}G` (`path` deprecated по `man waybar-disk`).
+  `{used:G}G•{total:G}G` (`path` deprecated по `man waybar-disk`); разделитель
+  `•` (U+2022) без пробелов — канон §2.5.
 - hwmon-путь температуры (`hwmon1` в конфиге) может смениться — сверить live.
 - Канон не дублируется: `--to-code`/`layout toggle` — §2.1, `all-outputs` — §2.5,
   `W-S-Pause`/kblock — §2.1/§5, трекбол/скролл — §2.9.
@@ -894,9 +943,18 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
 
 ### 6.1 Qtile: Wayland
 
-- Раскладка — `Alt+Shift` через xkb; индикатор читает LED клавиатуры,
-  клик по индикатору — no-op. Путь LED (`input4`) захардкожен в
-  `keyboard.sh` — на другой машине сверить `/sys/class/leds/`.
+- Раскладка — `Alt+Shift` через XKB; клик по индикатору работает:
+  `keyboard.sh change` читает wanted/other из файла порядка
+  `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600). Допускаются
+  только `us,ru` и `ru,us`; любое другое значение → `us,ru` (как в конфиге).
+  Оба ключа `layout="$new_order"` и `options=grp:alt_shift_toggle,grp_led:scroll`
+  передаются в ОДНОМ `-k` `qtile cmd-obj -o core -f set_keymap`: повторный `-k`
+  перезаписал бы kwargs в Qtile 0.37.1 (при rc != 0 порядок не меняется), затем
+  atomic-запись 0600 и LED=0 (группа 0 после set_keymap). Индикатор: LED `input4`
+  (1 — вторая раскладка, иначе первая); путь захардкожен — на другой машине
+  сверить `/sys/class/leds/`. autostart.sh в Wayland-ветке при `wm=qtile`
+  удаляет файл порядка на старте сессии (сброс к `us,ru` из конфига).
+  В qtile X11 — `xkb-switch`. Канон waybar-раскладки — §2.5.
 - Календарь — `calendar.sh`: rofi-dmenu (`cal`), одинаково в X11 и Wayland.
   Позицию в Wayland задаёт WM: клиент её не выбирает. В Qtile Wayland 0.37.1
   нельзя скрывать окно через `window.hide()` перед позиционированием — падает;
@@ -1062,13 +1120,16 @@ Wayland), русскую и английскую раскладки, клави�
   `tabbed split` (иначе `split` первым меняет ориентацию, как `W-e`); stacking убран из
   цикла в обеих WM; клики панелей повторяют команду своей WM.
 - `workspace prev_on_output|next_on_output` посещает только существующие столы
-  (эталон i3); `workspaces.sh` поддерживает `move-prev|move-next` для переноса
-  по всем 10; не создавать новый скрипт и не инлайн `exec swaymsg`.
+  (эталон i3); перенос по всем 10: в i3 — `move_window.sh left|right` (метки из
+  settings.sh), в sway/hyprland — `workspaces.sh move-prev|move-next`; не создавать
+  новый скрипт и не инлайн `exec swaymsg`.
 - Правила `layout tabbed` из i3/apps.conf дают заголовок в tabbed/stacked даже
   с одним окном — `hide_edge_borders --i3 none` (как в i3).
 - Sway не поддерживает native Wayland urgency; аналог Qtile `make_urgent` —
   `for_window [app_id=".*"] urgent enable` и то же для `class`.
-- `sway/language` в этой сборке пуст — `keyboard.sh` + `custom/keyboard`.
+- Раскладка в sway/hyprland — нативные `sway/language`/`hyprland/language`, а не
+  опрос кастомного модуля: урок — событийное обновление от WM вместо polling
+  раз в секунду (канон — §2.5).
 - Waybar не поддерживает `height` в GTK CSS и `border-right` полной высоты —
   высота в JSON, разделитель/подчёркивание — CSS-градиенты/background-size.
 - `all-outputs` у `wlr/taskbar` показывает чужие столы — не использовать;

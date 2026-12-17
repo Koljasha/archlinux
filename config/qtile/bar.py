@@ -1,8 +1,10 @@
+import atexit
 import os
 import subprocess
+import threading
+import time
 from typing import ClassVar
 
-import psutil
 from common import IS_WAYLAND, colors, scripts
 from libqtile import bar, qtile, widget
 
@@ -51,43 +53,146 @@ class MyGenPollText(widget.GenPollText):
             self.timer_setup()
 
 
+class _VolumeState:
+    """Разделяемое состояние: один watcher и один кэш на все MyVolume."""
+
+    def __init__(self):
+        self.lock = threading.Lock()  # защита флага dirty
+        self.refresh_lock = threading.Lock()  # защита от двойного fork'а
+        self.dirty = True  # первая отрисовка — сразу прочитать громкость
+        self.cache = ""
+        self.last_refresh = 0.0
+        self.watcher = None
+        self.fallback_interval = 2.0  # страховка, если событие потеряно/умер watcher
+
+
+class _VolumeWatcher(threading.Thread):
+    """Один daemon-поток: слушает `pactl subscribe`, выставляет state.dirty.
+
+    Не блокирует event loop Qtile: чтение строк идёт в отдельном потоке,
+    единственное действие — выставление флага под локом. Исключения
+    (pactl отсутствует, соединение оборвалось) обрабатываются в run().
+    """
+
+    def __init__(self, state):
+        super().__init__(daemon=True, name="qtile-volume-watcher")
+        self.state = state
+        self.stop_event = threading.Event()
+        self.proc = None
+        self.proc_lock = threading.Lock()
+        # При check/обычном выходе daemon-поток умрёт вместе с процессом, но его
+        # дочерний pactl мог бы остаться сиротой — закрываем его явно.
+        atexit.register(self.stop)
+
+    def stop(self):
+        self.stop_event.set()
+        self._kill_proc()
+
+    def run(self):
+        while not self.stop_event.is_set():
+            try:
+                with self.proc_lock:
+                    if self.stop_event.is_set():
+                        break
+                    self.proc = subprocess.Popen(
+                        ["pactl", "subscribe"],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                    )
+                stdout = self.proc.stdout
+                if stdout is None:
+                    raise ValueError("pactl subscribe: нет stdout")
+                for line in stdout:
+                    if self.stop_event.is_set():
+                        break
+                    # "Event 'change' on sink #0", new/remove, on server — всё сюда.
+                    if line.startswith("Event ") and (" on sink" in line or " on server" in line):
+                        with self.state.lock:
+                            self.state.dirty = True
+            except (OSError, ValueError):
+                # pactl отсутствует или поток вывода закрылся.
+                pass
+            finally:
+                self._kill_proc()
+            if not self.stop_event.is_set():
+                # Не крутиться в горячем цикле, если pactl постоянно падает.
+                self.stop_event.wait(1.0)
+
+    def _kill_proc(self):
+        with self.proc_lock:
+            proc = self.proc
+            self.proc = None
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def _volume_state() -> _VolumeState:
+    """Состояние живёт на ядре qtile: оно переживает reload конфига.
+
+    Классы и глобалы bar.py при reload пересоздаются importlib.reload(),
+    поэтому держать watcher там нельзя — копили бы process'ы pactl subscribe.
+    """
+    state = getattr(qtile, "_myvolume_state", None)
+    if state is None:
+        state = _VolumeState()
+        qtile._myvolume_state = state  # ty: ignore[invalid-assignment]
+    return state
+
+
 class MyVolume(widget.GenPollText):
-    # """
-    # widget.GenPollText для громкости; слово Muted выводится серым
-    # """
+    """
+    widget.GenPollText для громкости; слово Muted выводится серым.
+
+    Вместо 10 форков volume.sh в секунду: один `pactl subscribe` помечает
+    состояние «грязным», а poll() читает кэш и запускает volume.sh только
+    при реальном изменении (или раз в 2 с как страховка). Тики дешёвые.
+    """
+
+    def __init__(self, **config):
+        super().__init__(**config)
+        self._state = _volume_state()
+        with self._state.lock:
+            watcher = self._state.watcher
+            if watcher is None or not watcher.is_alive():
+                self._state.watcher = _VolumeWatcher(self._state)
+                self._state.watcher.start()
+
+    def poll(self):
+        state = self._state
+        with state.refresh_lock:  # два экземпляра не форкат одновременно
+            with state.lock:
+                need_refresh = (
+                    state.dirty or time.monotonic() - state.last_refresh > state.fallback_interval
+                )
+                if need_refresh:
+                    # Сбрасываем до вызова volume.sh: событие, пришедшее во время
+                    # команды, выставит dirty заново и не потеряется до фолбэка.
+                    state.dirty = False
+            cache = None
+            if need_refresh:
+                try:
+                    cache = subprocess.check_output([scripts["volume"]]).decode("utf-8").strip()
+                except (OSError, subprocess.SubprocessError):
+                    pass  # оставляем последнее удачно прочитанное значение
+            with state.lock:
+                if cache is not None:
+                    state.cache = cache
+                if need_refresh:
+                    state.last_refresh = time.monotonic()
+                return state.cache
+
     def update(self, text):
         super().update(text)
         if self.text == "Muted":
             self.text = f"<span color='{colors['gray']}'>Mute</span>"
-
-
-class MyMemory(widget.Memory):
-    """
-    widget.Memory с {UsedShared} — это MemUsed + Shmem
-    """
-
-    def poll(self):
-        mem = psutil.virtual_memory()
-        swap = psutil.swap_memory()
-        val = {}
-        val["MemUsed"] = mem.used / self.calc_mem
-        val["MemTotal"] = mem.total / self.calc_mem
-        val["MemFree"] = mem.free / self.calc_mem
-        val["MemPercent"] = mem.percent
-        val["Buffers"] = mem.buffers / self.calc_mem
-        val["Active"] = mem.active / self.calc_mem
-        val["Inactive"] = mem.inactive / self.calc_mem
-        val["Shmem"] = mem.shared / self.calc_mem
-        val["Slab"] = mem.slab / self.calc_mem
-        val["SwapTotal"] = swap.total / self.calc_swap
-        val["SwapFree"] = swap.free / self.calc_swap
-        val["SwapUsed"] = swap.used / self.calc_swap
-        val["SwapPercent"] = swap.percent
-        val["mm"] = self.measure_mem
-        val["ms"] = self.measure_swap
-
-        val["UsedShared"] = val["MemUsed"] + val["Shmem"]
-        return self.format.format(**val)
 
 
 class MyDF(widget.DF):
@@ -173,8 +278,9 @@ my_bar = bar.Bar(
         # padding=1),
         widget.Sep(padding=5),
         MyVolume(
-            func=lambda: subprocess.check_output(scripts["volume"]).decode("utf-8").strip(),
-            update_interval=0.1,
+            # 0.25 с: тик — только чтение кэша, изменение видно по событию pactl
+            # быстрее 0.5 с (раньше был форк volume.sh каждые 0.1 с).
+            update_interval=0.25,
             mouse_callbacks={
                 "Button1": lambda: qtile.spawn("pactl set-sink-mute 0 toggle"),
                 "Button3": lambda: qtile.spawn(f"{scripts['volume']} change"),
@@ -205,16 +311,18 @@ my_bar = bar.Bar(
         # fmt="<span color='#ffb52a'></span> {}",
         # padding=1),
         widget.Sep(padding=5),
-        MyMemory(
-            format="{MemUsed: .2f}{mm} |{MemTotal: .2f}{mm}",
-            measure_mem="G",
+        MyGenPollText(
+            func=lambda: (
+                subprocess.check_output([scripts["memory"], "compact"]).decode("utf-8").strip()
+            ),
+            update_interval=2,
             mouse_callbacks={"Button1": lambda: qtile.spawn("terminator -x htop")},
-            fmt=f"<span color='{colors['yellow']}'></span>{{}}",
+            fmt=f"<span color='{colors['yellow']}'></span> {{}}",
             padding=1,
         ),
         widget.Sep(padding=5),
         MyDF(
-            format="{us}{m} | {s}{m}",
+            format="{us}{m}•{s}{m}",
             visible_on_warn=False,
             warn_space=10,
             update_interval=10,

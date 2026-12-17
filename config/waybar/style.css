@@ -30,11 +30,11 @@ window#waybar {
 #custom-workspaces,
 #mode,
 #submap,
-#custom-keyboard,
+#language,
 #pulseaudio,
 #backlight,
 #temperature,
-#memory,
+#custom-memory,
 #disk,
 #custom-singbox,
 #custom-updates,
@@ -53,11 +53,11 @@ window#waybar {
   padding: 0 7px;
 }
 
-#custom-keyboard,
+#language,
 #pulseaudio,
 #backlight,
 #temperature,
-#memory,
+#custom-memory,
 #disk,
 #custom-singbox,
 #custom-updates,
@@ -87,7 +87,7 @@ window#waybar {
 }
 
 #custom-menu,
-#custom-keyboard {
+#language {
   background-image:
     linear-gradient(#99d3ff, #99d3ff),
     linear-gradient(#bd2c40, #bd2c40);
@@ -186,11 +186,11 @@ window#waybar {
 }
 
 /* Правая часть: текст light_blue, иконки и подчёркивания — по polybar. */
-#custom-keyboard,
+#language,
 #pulseaudio,
 #backlight,
 #temperature,
-#memory,
+#custom-memory,
 #disk {
   color: #99d3ff;
 }
@@ -198,7 +198,7 @@ window#waybar {
 #pulseaudio,
 #backlight,
 #temperature,
-#memory,
+#custom-memory,
 #disk {
   background-image:
     linear-gradient(#99d3ff, #99d3ff),

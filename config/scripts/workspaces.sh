@@ -9,11 +9,12 @@
 # move-prev/next   — перенести активное окно на соседний из 10 именованных
 #                    столов по кругу и перевести фокус, без меню.
 #
-# Список столов берётся у самого WM, переключение — его же средствами:
-#   qtile   — группы вида "1: <иконка>" (scratchpad не рабочий стол)
-#   i3      — имена из set $workspace* в конфиге
-#   openbox — десктопы из wmctrl
-#   sway    — метки из set $workspace* в конфиге
+# Список столов и метки — из wm.sh: display с иконкой для меню/-select,
+# target — нативный селектор WM; переключение — средствами WM:
+#   qtile    — группы "1: <иконка>" (get_groups; scratchpad не стол)
+#   i3/sway  — метки из scripts/settings.sh (общий источник)
+#   hyprland — метки из settings.sh, target — числовой id 1..10
+#   openbox  — десктопы wmctrl, метки из settings.sh
 #
 
 set -u

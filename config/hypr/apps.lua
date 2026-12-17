@@ -1,9 +1,12 @@
 -- Правила приложений — перенос sway/apps.conf (столы 4,5,7,8,9,10; плавающие).
--- Для XWayland-окон используем initial_class; для нативных Wayland-окон
--- class совпадает с app_id. Имена match-полей и эффектов (float, workspace)
--- сверены с hl.meta.lua и wiki. Эффекты задаются на верхнем уровне правила.
+-- Имена match-полей и эффектов (float, workspace) сверены с hl.meta.lua и wiki.
+-- Эффекты задаются на верхнем уровне правила.
 -- ВАЖНО: Hyprland использует RE2, а не Lua-паттерны — `%` здесь не escape.
 -- Точка и дефис записаны через классы символов `[.]` / `[-]`.
+-- `class` совпадает и с XWayland WM_CLASS, и с Wayland app_id.
+-- Поэтому float матчит `class`, а не `initial_class` (тот применяется позже):
+-- на сфокусированном столе с monocle окно сначала получает размер full,
+-- и float растягивается на весь экран. place матчит initial_class как есть.
 
 -- Приложения открываются на назначенном столе БЕЗ переключения фокуса:
 -- workspace = "N silent" (0.57.2: silent включает workspaceSilent и restores
@@ -43,7 +46,7 @@ place("chrome",     "^google[-]chrome$|^Google[-]chrome$", "10")
 local function float(name, class)
     hl.window_rule({
         name  = "float-" .. name,
-        match = { initial_class = class },
+        match = { class = class },
         float = true,
     })
 end

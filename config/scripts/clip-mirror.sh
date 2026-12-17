@@ -19,19 +19,54 @@ log() { printf '%s\n' "$*" | systemd-cat -t clip-mirror -p warning; }
 
 # --- Wayland ---
 if "$HERE/session-type.sh" wayland; then
+    # Живой ли сокет: wl-paste --watch висит до timeout (rc=124) только при
+    # удачном подключении; мёртвый сокет даёт rc=1 сразу.
+    wl_live() {
+        local rc=0
+        timeout 0.3 env WAYLAND_DISPLAY="$1" wl-paste --watch true >/dev/null 2>&1 || rc=$?
+        ((rc == 124))
+    }
+
     mirror() {
-        local tmp
+        local tmp types type
         tmp=$(mktemp) || {
             log "mktemp не удался"
             exit 1
         }
         cat >"$tmp"
         if [[ -s $tmp ]]; then
-            wl-copy --primary <"$tmp" || log "wl-copy --primary не удался"
+            # MIME без xdg-mime: тот дёргает xprop -root _DT_SAVE_MODE,
+            # который висит здесь из-за stale /tmp/.X11-unix/X0 без Xwayland.
+            # Без конвейера: pipefail + SIGPIPE от head могли отбросить валидный тип.
+            types=$(timeout 1 wl-paste --list-types 2>/dev/null || true)
+            type=${types%%$'\n'*}
+            [[ -n $type ]] || type="text/plain;charset=utf-8"
+            wl-copy --primary --type "$type" <"$tmp" || log "wl-copy --primary не удался"
         fi
         rm -f "$tmp"
     }
     export -f log mirror
+
+    # WAYLAND_DISPLAY в окружении systemd может быть stale (прошлая сессия):
+    # сначала проверяем текущий, затем берём самый свежий живой сокет.
+    if ! wl_live "${WAYLAND_DISPLAY:-}"; then
+        live=""
+        while IFS= read -r sock; do
+            cand=$(basename "$sock")
+            if wl_live "$cand"; then
+                live="$cand"
+                break
+            fi
+        done < <(find "${XDG_RUNTIME_DIR:-}" -maxdepth 1 -type s \
+            -name 'wayland-*' ! -name '*.lock' -printf '%T@ %p\n' 2>/dev/null |
+            sort -rn | cut -d' ' -f2-)
+        if [[ -z $live ]]; then
+            log "нет живого Wayland-сокета — ждём композитор"
+            exit 1
+        fi
+        export WAYLAND_DISPLAY="$live"
+    fi
+
     exec wl-paste --watch bash -c 'mirror'
 fi
 

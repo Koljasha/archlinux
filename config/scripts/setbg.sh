@@ -6,15 +6,22 @@
 #   ./setbg.sh          - случайные обои из WALLPAPER_DIR
 #   ./setbg.sh default  - обои по умолчанию (WALLPAPER_DEFAULT)
 #
-# Каталог и файл по умолчанию — в settings.sh. Текущие обои пишутся в
-# ~/.cache/last-wallpaper: их использует блокировка экрана (utils.sh lock).
+# Каталог и файл по умолчанию — в settings.sh (читаются парсером, не source).
+# Текущие обои пишутся в ~/.cache/last-wallpaper: их использует блокировка
+# экрана (utils.sh lock).
 #
 
 set -euo pipefail
 
 HERE=$(dirname "$(readlink -f "$0")")
-# shellcheck source=settings.sh
-source "$HERE/settings.sh"
+# settings.sh — общий файл в формате i3/sway; НЕ source-им (в bash `set $name`
+# меняет позиционные параметры). Читаем значения парсером.
+WALLPAPER_DIR=$(sed -n 's/^set [$]WALLPAPER_DIR "\(.*\)"$/\1/p' "$HERE/settings.sh")
+WALLPAPER_DEFAULT=$(sed -n 's/^set [$]WALLPAPER_DEFAULT "\(.*\)"$/\1/p' "$HERE/settings.sh")
+[[ -n $WALLPAPER_DIR && -n $WALLPAPER_DEFAULT ]] || {
+    echo "setbg.sh: не прочитать WALLPAPER_* из $HERE/settings.sh" >&2
+    exit 1
+}
 # shellcheck source=wm.sh
 source "$HERE/wm.sh"
 

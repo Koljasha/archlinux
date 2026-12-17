@@ -33,6 +33,21 @@ wm_supported() {
     [[ -n ${WM_PROC[$wm]-} ]]
 }
 
+# Печатает имена работающих процессов WM одним вызовом pgrep: alternation
+# вместе с -x означает точное совпадение comm с любым из перечисленных имён.
+_wm_running_procs() {
+    local pattern=''
+    local wm
+    for wm in "${WM_ORDER[@]}"; do
+        [[ -n $pattern ]] && pattern+='|'
+        pattern+="${WM_PROC[$wm]}"
+    done
+    local _ proc
+    while read -r _ proc; do
+        printf '%s\n' "$proc"
+    done < <(pgrep -l -u "$UID" -x "$pattern" 2>/dev/null)
+}
+
 # Определяет активную WM: WM_NAME (override) или первый процесс из WM_ORDER.
 # Печатает id WM; rc1 — WM не найден или override не поддерживается.
 wm_name() {
@@ -42,24 +57,32 @@ wm_name() {
         printf '%s\n' "$WM_NAME"
         return 0
     fi
+    local -a running=()
+    local proc
+    local found=''
+    mapfile -t running < <(_wm_running_procs)
     for wm in "${WM_ORDER[@]}"; do
-        if pgrep -u "$UID" -x "${WM_PROC[$wm]}" >/dev/null 2>&1; then
-            printf '%s\n' "$wm"
-            return 0
-        fi
+        for proc in "${running[@]}"; do
+            if [[ $proc == "${WM_PROC[$wm]}" ]]; then
+                found=$wm
+                break 2
+            fi
+        done
     done
-    return 1
+    [[ -n $found ]] || return 1
+    printf '%s\n' "$found"
 }
 
 # Запущен ли X11-WM этого пользователя (для fallback session-type.sh).
 wm_x11_running() {
-    local wm
+    local wm proc
+    local -a running=()
+    mapfile -t running < <(_wm_running_procs)
     for wm in "${WM_ORDER[@]}"; do
-        if pgrep -u "$UID" -x "${WM_PROC[$wm]}" >/dev/null 2>&1; then
-            if [[ " ${WM_BACKENDS[$wm]} " == *" x11 "* ]]; then
-                return 0
-            fi
-        fi
+        [[ " ${WM_BACKENDS[$wm]} " == *" x11 "* ]] || continue
+        for proc in "${running[@]}"; do
+            [[ $proc == "${WM_PROC[$wm]}" ]] && return 0
+        done
     done
     return 1
 }
@@ -79,8 +102,20 @@ wm_exit() {
     esac
 }
 
-# Печатает список столов строками display<TAB>target<TAB>is_current (0/1).
-# qtile — группы «N:…», i3/sway — метки из конфига, openbox — wmctrl -d.
+# Печатает метки столов 1..10 по строке на стол из общего источника.
+_wm_workspace_labels() {
+    grep -E '^set [$]workspace' "$HOME/.config/scripts/settings.sh" |
+        cut -d'"' -f2
+}
+
+# Печатает столы строками display<TAB>target<TAB>is_current (0/1).
+# display — метка с иконкой для меню (rofi, -select) во всех WM; target —
+# нативный селектор для wm_workspace_action:
+#   qtile    — имя группы «N: <иконка>» (get_groups) без завершающего пробела;
+#   i3/sway  — метка из scripts/settings.sh (как и target);
+#   hyprland — метка из settings.sh, target — числовой id 1..10;
+#   openbox  — метка из settings.sh (фолбэк — номер), target — индекс
+#              wmctrl -d; is_current сравнивает номер стола (idx + 1).
 wm_workspaces() {
     local wm
     wm=$(wm_name) || return 1
@@ -98,13 +133,12 @@ wm_workspaces() {
             if [[ -n $current && ${label%%:*} == "$current" ]]; then
                 flag=1
             fi
-            printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
+            printf '%s\t%s\t%s\n' "$label" "$label" "$flag"
         done
         ;;
     i3)
         local labels label current flag
-        mapfile -t labels < <(grep -E '^set [$]workspace' "$HOME/.config/i3/config" |
-            cut -d'"' -f2)
+        mapfile -t labels < <(_wm_workspace_labels)
         current=$(i3-msg -t get_workspaces |
             jq -r '.[] | select(.focused) | .name' || true)
         current=${current%%:*}
@@ -113,13 +147,12 @@ wm_workspaces() {
             if [[ -n $current && ${label%%:*} == "$current" ]]; then
                 flag=1
             fi
-            printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
+            printf '%s\t%s\t%s\n' "$label" "$label" "$flag"
         done
         ;;
     sway)
         local labels label current flag
-        mapfile -t labels < <(grep -E '^set [$]workspace' "$HOME/.config/sway/config" |
-            cut -d'"' -f2)
+        mapfile -t labels < <(_wm_workspace_labels)
         current=$(swaymsg -t get_workspaces |
             jq -r '.[] | select(.focused) | .name' || true)
         current=${current%%:*}
@@ -128,26 +161,27 @@ wm_workspaces() {
             if [[ -n $current && ${label%%:*} == "$current" ]]; then
                 flag=1
             fi
-            printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
+            printf '%s\t%s\t%s\n' "$label" "$label" "$flag"
         done
         ;;
     hyprland)
         local info num label current flag
-        # Метки дословно как set $workspace1..10 в sway/config.
-        local -a icons=("" "" "" "" "" "" "" "" "" "")
+        local -a labels=()
+        mapfile -t labels < <(_wm_workspace_labels)
         info=$(hyprctl activeworkspace -j 2>/dev/null) || return 1
         current=$(jq -r '.name // empty' <<<"$info" | grep -oE '^[0-9]+' || true)
         [[ -n $current ]] || current=$(jq -r '.id // empty' <<<"$info" | grep -oE '^[0-9]+' || true)
         for num in 1 2 3 4 5 6 7 8 9 10; do
-            label="${num}: ${icons[$((num - 1))]} "
+            label=${labels[$((num - 1))]-}
             flag=0
             [[ -n $current && $num == "$current" ]] && flag=1
             printf '%s\t%s\t%s\n' "$label" "$num" "$flag"
         done
         ;;
     openbox)
-        local desktops index current idx flag
-        local -a indices=()
+        local desktops index current idx flag label
+        local -a indices=() labels=()
+        mapfile -t labels < <(_wm_workspace_labels)
         desktops=$(wmctrl -d) || return 1
         while read -r index _; do
             [[ $index =~ ^[0-9]+$ ]] || continue
@@ -159,7 +193,9 @@ wm_workspaces() {
             if [[ $current == "$((idx + 1))" ]]; then
                 flag=1
             fi
-            printf '%s\t%s\t%s\n' "$((idx + 1))" "$idx" "$flag"
+            label=${labels[$idx]-}
+            [[ -n $label ]] || label=$((idx + 1))
+            printf '%s\t%s\t%s\n' "$label" "$idx" "$flag"
         done
         ;;
     esac

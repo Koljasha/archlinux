@@ -4,6 +4,29 @@
 {
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
+  // Правая группа из base.jsonc с нативным модулем раскладки Sway
+  // вместо custom/keyboard (опрос раз в секунду больше не нужен).
+  "modules-right": [
+    "sway/language",
+    "pulseaudio",
+    "backlight",
+    "temperature",
+    "custom/memory",
+    "disk",
+    "custom/singbox",
+    "custom/updates",
+    "clock",
+    "tray"
+  ],
+
+  // Раскладка: событие от sway/ipc, без polling. Формат и клик те же,
+  // что у прежнего custom/keyboard (красный глиф + короткий код).
+  "sway/language": {
+    "format": "<span foreground='#bd2c40'></span>  {shortDescription}",
+    "on-click": "~/.config/scripts/keyboard.sh change",
+    "tooltip": false
+  },
+
   // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
   // Столы — 10 custom-слотов wsbar.py, как в Hyprland: единый вид, urgent
   // из swaymsg и клик по активному столу — на предыдущий. sway/workspaces удалён.
@@ -40,7 +63,7 @@
     "tooltip": false
   },
 
-  // Столы: имена из ~/.config/sway/config (ведущий номер + глиф). Слоты читает
+  // Столы: имена из ~/.config/scripts/settings.sh (ведущий номер + глиф). Слоты читает
   // slot-cat.sh, рендерит wsbar.py по сигналу 11 (SIGRTMIN+11); флаг urgent
   // берётся из swaymsg. CSS #custom-ws-* общий с Hyprland (style.css).
   "custom/ws-0": {

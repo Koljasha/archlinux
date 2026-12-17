@@ -6,6 +6,23 @@
 
 # показываем громкость
 if (($# == 0)); then
+    # PipeWire: wpctl одним процессом отдаёт громкость и состояние mute.
+    line=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || line=''
+    if [[ $line == Volume:\ * ]]; then
+        if [[ $line == *'[MUTED]'* ]]; then
+            echo "Muted"
+            exit 0
+        fi
+        frac=${line#* }
+        frac=${frac%%[[:space:]]*}
+        if [[ $frac =~ ^[0-9]+\.[0-9]{2}$ ]]; then
+            int=${frac%%.*}
+            dec=${frac#*.}
+            echo "$((int * 100 + 10#$dec))%"
+            exit 0
+        fi
+    fi
+    # Фолбэк: чистый PulseAudio (нет wpctl или нет PipeWire).
     mute=$(pactl get-sink-mute 0 | cut -d' ' -f2)
     if [[ "$mute" == "yes" ]]; then
         echo "Muted"
