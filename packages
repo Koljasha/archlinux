@@ -504,6 +504,8 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
     sudo cp files/sessions/sway.desktop /usr/share/wayland-sessions/sway.desktop
     sudo cp files/sessions/hyprland.desktop /usr/share/wayland-sessions/hyprland.desktop
+    # uwsm не установлен, LightDM-альтернатива не нужна
+    sudo rm -f /usr/share/wayland-sessions/hyprland-uwsm.desktop
     if [[ -f /usr/share/xsessions/i3-with-shmlog.desktop ]]; then
         sudo mv -f /usr/share/xsessions/i3-with-shmlog.desktop /usr/share/xsessions/i3-with-shmlog.desktop.hide
     fi

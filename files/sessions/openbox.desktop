@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Openbox X11
+Name=X11 • Openbox Polybar
 Comment=Плавающий оконный менеджер Openbox (X11)
 Exec=openbox-session
 TryExec=openbox-session

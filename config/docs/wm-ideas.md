@@ -260,7 +260,7 @@ Hyprland-бэкенд реализован (`hyprctl -j` + socket2, скрыты
 - ввод: `resolve_binds_by_sym=false` (аналог `--to-code`), NumLock,
   `cursor.no_warps=true`, трекбол `kensington-expert-mouse`
   (`sensitivity=0.10`, `scroll_factor=0.4`, кнопка 273), как в sway;
-- портал `xdg-desktop-portal-hyprland`, session-файл `Hyprland Wayland Waybar`
+- портал `xdg-desktop-portal-hyprland`, session-файл `Wayland • Hyprland Waybar`
   с `start-hyprland`, `DesktopNames=Hyprland`, бэдж в `files/badge/`;
 - waybar: общий `base.jsonc`, `config-hyprland`, общий `style.css`;
   `hyprland/workspaces` заменён на `custom/ws-0..9` (вотчер/состояние

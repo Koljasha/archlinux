@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Qtile X11
+Name=X11 • Qtile
 Comment=Тайловый оконный менеджер Qtile (X11)
 Exec=qtile start
 TryExec=qtile
