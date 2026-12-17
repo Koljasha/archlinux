@@ -315,7 +315,9 @@ waybar (`custom/keyboard`), polybar (`[module/xkeyboard]`) и qtile (`bar.py`).
   - запуск — `wm_bar_start` из `wm.sh` (§2.6): sway-ветка перед waybar
     запускает `taskbar.py watch` (detached, `setsid nohup`, лог
     `/tmp/waybar-taskbar.log`), `flock` не допускает дублей; reload/restart
-    waybar сохраняет работу.
+    waybar сохраняет работу. Вотчер пишет `watch.pid` только после начального
+    снимка; `wm_bar_start` ждёт маркер (до ~1 с), и лишь затем стартует waybar —
+    начальный SIGRTMIN+9 не убьёт его до установки обработчика сигналов.
 
   Кастомный taskbar (sway) — детали:
 

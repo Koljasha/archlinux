@@ -300,6 +300,20 @@ wm_bar_start() {
         if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
             setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
                 </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
+            # Маркер готовности: watch.pid пишется после начального снимка.
+            # Иначе watcher шлёт SIGRTMIN+9 до установки обработчика waybar —
+            # сигнал по умолчанию убивает свежий waybar (лог 0 байт).
+            local watch_dir marker i
+            if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
+                watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
+            else
+                watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
+            fi
+            marker="${watch_dir}/watch.pid"
+            for ((i = 0; i < 20; i++)); do
+                [[ -e $marker ]] && break
+                sleep 0.05
+            done
         fi
         if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
             setsid nohup waybar >/tmp/waybar.log 2>&1 </dev/null &

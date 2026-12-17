@@ -593,9 +593,11 @@ def watch_session(
     if lock_fd is None:
         return 0  # другой watcher уже работает
     mru, initialized, backoff = Mru(), set(), 0.1
-    store.write_pid(os.getpid())
     try:
         refresh_once(store, backend, mru, initialized, notify)
+        # PID — маркер готовности: начальный снимок готов до старта Waybar,
+        # иначе ранний SIGRTMIN+9 убьёт его до установки обработчика сигналов.
+        store.write_pid(os.getpid())
         for line in events:
             if should_stop():
                 break
