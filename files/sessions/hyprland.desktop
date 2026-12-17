@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Wayland • Hyprland Waybar
+Name=Wayland • Hyprland • Waybar
 Comment=Динамический тайловый композитор Hyprland (Wayland) + Waybar
 Exec=start-hyprland
 TryExec=start-hyprland

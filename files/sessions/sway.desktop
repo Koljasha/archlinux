@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Wayland • Sway Waybar
+Name=Wayland • Sway • Waybar
 Comment=Тайловый композитор Sway (Wayland) + Waybar
 Exec=sway
 TryExec=sway

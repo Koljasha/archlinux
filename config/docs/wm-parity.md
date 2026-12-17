@@ -38,7 +38,7 @@
   `DesktopNames=<wm>`; `i3-with-shmlog.desktop` скрыт (`.hide`). Имена сессий:
   `X11 • <wm> [Polybar]` / `Wayland • <wm> [Waybar]` — Polybar у i3/openbox,
   Waybar у sway/hyprland. Живой `/usr/share/wayland-sessions/hyprland.desktop`:
-  `Name=Wayland • Hyprland Waybar`, `Exec`/`TryExec=start-hyprland`,
+  `Name=Wayland • Hyprland • Waybar`, `Exec`/`TryExec=start-hyprland`,
   `DesktopNames=Hyprland`; `hyprland-uwsm.desktop` удаляется в `packages`
   (uwsm не стоит, LightDM-альтернатива не нужна). Бэдж
   `hyprland_badge-symbolic.svg` — в `files/badge/`, ставится `packages`.
@@ -1062,7 +1062,7 @@ waybar и синглтон вотчера; в `/tmp/waybar.log` и `/tmp/waybar-
 Живая сессия проверена, результат принят пользователем; шаг 2 в `wm-ideas.md`
 закрыт. Подтверждено фактами: hyprland 0.57.2-5 (Lua-only), сервис портала
 `xdg-desktop-portal-hyprland` 1.5.0-3, файл сессии
-`Name=Wayland • Hyprland Waybar` / `start-hyprland` / `DesktopNames=Hyprland`,
+`Name=Wayland • Hyprland • Waybar` / `start-hyprland` / `DesktopNames=Hyprland`,
 бэдж `hyprland_badge-symbolic.svg` (repo `files/badge/`, `packages`). Живой
 `.profile`: `XDG_SESSION_DESKTOP=hyprland`, `XDG_CURRENT_DESKTOP=Hyprland`.
 
