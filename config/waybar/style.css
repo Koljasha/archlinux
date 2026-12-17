@@ -10,8 +10,11 @@
   min-height: 0;
 }
 
-/* Высота задана в config ("height": 25); GTK CSS не поддерживает height. */
+/* Высота задана в base.jsonc ("height": 25); GTK CSS не поддерживает height.
+   Скругление 5px одинаково в sway и hyprland (как decoration.rounding Hyprland);
+   layer-surface Waybar композитором не скругляется — задаём это в CSS. */
 window#waybar {
+  border-radius: 5px;
   background-color: rgba(34, 34, 34, 0.95);
   color: #99d3ff;
   font-family: "FontAwesome", "DejaVu Sans Mono";
@@ -26,6 +29,7 @@ window#waybar {
 #custom-layout,
 #custom-workspaces,
 #mode,
+#submap,
 #custom-keyboard,
 #pulseaudio,
 #backlight,
@@ -45,7 +49,7 @@ window#waybar {
 #custom-layout,
 #custom-workspaces,
 #mode,
-#workspaces {
+#submap {
   padding: 0 7px;
 }
 
@@ -101,7 +105,9 @@ window#waybar {
     linear-gradient(#ffb52a, #ffb52a);
 }
 
-#mode {
+/* hyprland/submap — тот же вид, что sway/mode. */
+#mode,
+#submap {
   background-color: #bd2c40;
   background-image: linear-gradient(#99d3ff, #99d3ff);
   background-size: 1px 16px;
@@ -109,13 +115,35 @@ window#waybar {
   color: #99d3ff;
 }
 
-#workspaces button {
+/* Столы: 10 слотов wsbar.py вместо нативного модуля workspaces в Sway и
+   Hyprland. Активный слот #custom-ws-*.active — тот же вид, что у прежней
+   активной кнопки стола (без переходов и анимаций). Активный стол не бывает
+   urgent: в state.json класс active выставляется вместо urgent. */
+#custom-ws-0,
+#custom-ws-1,
+#custom-ws-2,
+#custom-ws-3,
+#custom-ws-4,
+#custom-ws-5,
+#custom-ws-6,
+#custom-ws-7,
+#custom-ws-8,
+#custom-ws-9 {
   color: #99d3ff;
   padding: 0 2px;
   background: transparent;
 }
 
-#workspaces button.focused {
+#custom-ws-0.active,
+#custom-ws-1.active,
+#custom-ws-2.active,
+#custom-ws-3.active,
+#custom-ws-4.active,
+#custom-ws-5.active,
+#custom-ws-6.active,
+#custom-ws-7.active,
+#custom-ws-8.active,
+#custom-ws-9.active {
   background-color: #444444;
   color: #99d3ff;
   background-image: linear-gradient(#55aa55, #55aa55);
@@ -124,7 +152,16 @@ window#waybar {
   background-repeat: no-repeat;
 }
 
-#workspaces button.urgent {
+#custom-ws-0.urgent,
+#custom-ws-1.urgent,
+#custom-ws-2.urgent,
+#custom-ws-3.urgent,
+#custom-ws-4.urgent,
+#custom-ws-5.urgent,
+#custom-ws-6.urgent,
+#custom-ws-7.urgent,
+#custom-ws-8.urgent,
+#custom-ws-9.urgent {
   background-color: #bd2c40;
   color: #f3f4f5;
 }

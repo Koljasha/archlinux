@@ -4,7 +4,7 @@
 # WM-адаптер: единая точка, где перечислены WM и их команды.
 # Только для source; не запускать как отдельный скрипт.
 #
-# Поддерживаемые WM: qtile, i3, openbox, sway.
+# Поддерживаемые WM: qtile, i3, openbox, sway, hyprland.
 # Добавление новой WM:
 #   1) строки в WM_ORDER, WM_PROC, WM_BACKENDS;
 #   2) ветки в функциях-возможностях (case $wm) ниже;
@@ -17,9 +17,9 @@
 #
 
 # Порядок детекции WM и соответствие «id → процесс, бэкенды».
-WM_ORDER=(qtile i3 openbox sway)
-declare -A WM_PROC=([qtile]=qtile [i3]=i3 [openbox]=openbox [sway]=sway)
-declare -A WM_BACKENDS=([qtile]="x11 wayland" [i3]=x11 [openbox]=x11 [sway]=wayland)
+WM_ORDER=(qtile i3 openbox sway hyprland)
+declare -A WM_PROC=([qtile]=qtile [i3]=i3 [openbox]=openbox [sway]=sway [hyprland]=Hyprland)
+declare -A WM_BACKENDS=([qtile]="x11 wayland" [i3]=x11 [openbox]=x11 [sway]=wayland [hyprland]=wayland)
 
 # Печатает список поддерживаемых WM через пробел (для сообщений об ошибках).
 wm_list() {
@@ -64,7 +64,8 @@ wm_x11_running() {
     return 1
 }
 
-# Выход из WM: qtile shutdown, i3 exit, openbox --exit, sway exit.
+# Выход из WM: qtile shutdown, i3 exit, openbox --exit, sway exit,
+# hyprland — hyprctl dispatch 'hl.dsp.exit()' (Lua-диспетчер 0.57.2).
 wm_exit() {
     local wm
     wm=$(wm_name) || return 1
@@ -73,6 +74,7 @@ wm_exit() {
     i3) i3-msg "exit" ;;
     openbox) openbox --exit ;;
     sway) swaymsg exit ;;
+    hyprland) hyprctl dispatch 'hl.dsp.exit()' ;;
     *) return 1 ;;
     esac
 }
@@ -129,6 +131,20 @@ wm_workspaces() {
             printf '%s\t%s\t%s\n' "${label%%:*}" "$label" "$flag"
         done
         ;;
+    hyprland)
+        local info num label current flag
+        # Метки дословно как set $workspace1..10 в sway/config.
+        local -a icons=("" "" "" "" "" "" "" "" "" "")
+        info=$(hyprctl activeworkspace -j 2>/dev/null) || return 1
+        current=$(jq -r '.name // empty' <<<"$info" | grep -oE '^[0-9]+' || true)
+        [[ -n $current ]] || current=$(jq -r '.id // empty' <<<"$info" | grep -oE '^[0-9]+' || true)
+        for num in 1 2 3 4 5 6 7 8 9 10; do
+            label="${num}: ${icons[$((num - 1))]} "
+            flag=0
+            [[ -n $current && $num == "$current" ]] && flag=1
+            printf '%s\t%s\t%s\n' "$label" "$num" "$flag"
+        done
+        ;;
     openbox)
         local desktops index current idx flag
         local -a indices=()
@@ -183,6 +199,19 @@ wm_workspace_action() {
             swaymsg "move container to workspace \"$target\"; workspace \"$target\""
         fi
         ;;
+    hyprland)
+        # 0.57.2 с Lua-конфигом: только hl.dsp.* (старые workspace/
+        # movetoworkspace не сработают). target — номер 1..10 из wm_workspaces.
+        # Экранируем кавычки/бэкслеши, если target — имя стола.
+        local ws=${target//\\/\\\\}
+        ws=${ws//\'/\\\'}
+        if [[ $mode == change ]]; then
+            hyprctl dispatch "hl.dsp.focus({ workspace = '$ws' })"
+        else
+            hyprctl dispatch "hl.dsp.window.move({ workspace = '$ws' })" || return 2
+            hyprctl dispatch "hl.dsp.focus({ workspace = '$ws' })"
+        fi
+        ;;
     openbox)
         if [[ $mode == change ]]; then
             wmctrl -s "$target"
@@ -196,7 +225,7 @@ wm_workspace_action() {
 }
 
 # Ставит обои <file> с режимом <mode> (по умолчанию fill).
-# qtile — IPC; sway — меняем swaybg этого пользователя; остальные — rc1.
+# qtile — IPC; sway/hyprland — меняем swaybg этого пользователя; остальные — rc1.
 # Для картинки swaybg поддерживает stretch|fit|fill|center|tile (solid_color —
 # только заливка цветом). Любая ошибка — rc1, чтобы setbg.sh прервался.
 wm_set_wallpaper() {
@@ -210,7 +239,7 @@ wm_set_wallpaper() {
     wm=$(wm_name) || return 1
     case $wm in
     qtile) qtile cmd-obj -o screen -f set_wallpaper -a "$file" "$mode" ;;
-    sway)
+    sway | hyprland)
         [[ -f $file && -r $file ]] || {
             printf 'wm.sh: файл обоев недоступен: %s\n' "$file" >&2
             return 1
@@ -255,6 +284,7 @@ wm_set_wallpaper() {
 }
 
 # Переключает «показать рабочий стол» (свернуть все окна); только openbox.
+# sway/hyprland не имеют прямого аналога — rc1 (см. проверку ниже).
 wm_show_desktop() {
     local wm
     local status
@@ -269,19 +299,80 @@ wm_show_desktop() {
     fi
 }
 
-# Вид панели: qtile (встроенный бар), polybar (i3, openbox), waybar (sway).
+# Вид панели: qtile (встроенный бар), polybar (i3, openbox),
+# waybar (sway, hyprland).
 wm_bar_kind() {
     local wm
     wm=$(wm_name) || return 1
     case $wm in
     qtile) printf '%s\n' qtile ;;
     i3 | openbox) printf '%s\n' polybar ;;
-    sway) printf '%s\n' waybar ;;
+    sway | hyprland) printf '%s\n' waybar ;;
     *) return 1 ;;
     esac
 }
 
-# Запускает панель/док в фоне: polybar для i3/openbox, waybar для sway,
+# Конфиг waybar для текущей WM: у sway и hyprland свои точки входа.
+_wm_waybar_config() {
+    local wm
+    wm=$(wm_name) || return 1
+    case $wm in
+    sway) printf '%s\n' "$HOME/.config/waybar/config-sway" ;;
+    hyprland) printf '%s\n' "$HOME/.config/waybar/config-hyprland" ;;
+    *) return 1 ;;
+    esac
+}
+
+# Общий запуск waybar (sway/hyprland): watcher taskbar, маркер готовности
+# и защита от дубля — без изменений относительно sway.
+_wm_waybar_launch() {
+    local config
+    config=$(_wm_waybar_config) || return 1
+    # Custom-таскбар: watcher до waybar, отдельно от вызывающего процесса;
+    # flock внутри taskbar.py защищает от дублей. Если скрипта нет —
+    # waybar стартует как обычно.
+    if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
+        setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
+            </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
+        # Маркер готовности: watch.pid пишется после начального снимка.
+        # Иначе watcher шлёт SIGRTMIN+9 до установки обработчика waybar —
+        # сигнал по умолчанию убивает свежий waybar (лог 0 байт).
+        local watch_dir marker i
+        if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
+            watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
+        else
+            watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
+        fi
+        marker="${watch_dir}/watch.pid"
+        for ((i = 0; i < 20; i++)); do
+            [[ -e $marker ]] && break
+            sleep 0.05
+        done
+    fi
+    # Столы sway и hyprland: watcher wsbar до waybar. flock внутри wsbar.py
+    # защищает от дублей; маркер готовности пишется после начального снимка.
+    if [[ -x "$HOME/.config/waybar/wsbar.py" ]]; then
+        setsid nohup "$HOME/.config/waybar/wsbar.py" watch \
+            </dev/null >>/tmp/waybar-wsbar.log 2>&1 &
+        # Маркер готовности: watch.pid пишется после начального снимка слотов.
+        local ws_dir ws_marker j
+        if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
+            ws_dir="${XDG_RUNTIME_DIR}/waybar-wsbar"
+        else
+            ws_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar"
+        fi
+        ws_marker="${ws_dir}/watch.pid"
+        for ((j = 0; j < 20; j++)); do
+            [[ -e $ws_marker ]] && break
+            sleep 0.05
+        done
+    fi
+    if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+        setsid nohup waybar -c "$config" >/tmp/waybar.log 2>&1 </dev/null &
+    fi
+}
+
+# Запускает панель/док в фоне: polybar для i3/openbox, waybar для sway/hyprland,
 # для qtile — no-op. Защита от дубля — только у waybar.
 wm_bar_start() {
     local wm
@@ -293,32 +384,7 @@ wm_bar_start() {
         ~/.config/polybar/polybar.sh openbox &
         plank &
         ;;
-    sway)
-        # Custom-таскбар: watcher до waybar, отдельно от вызывающего процесса;
-        # flock внутри taskbar.py защищает от дублей. Если скрипта нет —
-        # waybar стартует как обычно.
-        if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
-            setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
-                </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
-            # Маркер готовности: watch.pid пишется после начального снимка.
-            # Иначе watcher шлёт SIGRTMIN+9 до установки обработчика waybar —
-            # сигнал по умолчанию убивает свежий waybar (лог 0 байт).
-            local watch_dir marker i
-            if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
-                watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
-            else
-                watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
-            fi
-            marker="${watch_dir}/watch.pid"
-            for ((i = 0; i < 20; i++)); do
-                [[ -e $marker ]] && break
-                sleep 0.05
-            done
-        fi
-        if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
-            setsid nohup waybar >/tmp/waybar.log 2>&1 </dev/null &
-        fi
-        ;;
+    sway | hyprland) _wm_waybar_launch ;;
     *) return 1 ;;
     esac
     return 0
@@ -332,11 +398,13 @@ wm_bar_refresh_updates() {
     local sig
     local i
     local gone
+    local config
     wm=$(wm_name) || return 1
     case $wm in
     qtile) qtile cmd-obj -o widget checkupdates -f force_update ;;
     i3 | openbox) polybar-msg cmd restart ;;
-    sway)
+    sway | hyprland)
+        config=$(_wm_waybar_config) || return 1
         sig=$(kill -l RTMIN+8 2>/dev/null) || sig=42
         if pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
             if pkill -u "$UID" -x -"$sig" waybar 2>/dev/null; then
@@ -357,7 +425,7 @@ wm_bar_refresh_updates() {
             fi
             # Прямой запуск вместо wm_bar_start: тот ещё раз вызвал бы pgrep
             # и мог увидеть умирающий процесс.
-            waybar >/tmp/waybar.log 2>&1 &
+            waybar -c "$config" >/tmp/waybar.log 2>&1 &
         fi
         ;;
     *) return 1 ;;

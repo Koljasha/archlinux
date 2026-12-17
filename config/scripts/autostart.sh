@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
 #
-# Общий autostart для qtile, i3, openbox и sway
+# Общий autostart для qtile, i3, openbox, sway и hyprland
 #
-# Использование: autostart.sh qtile|i3|openbox|sway
+# Использование: autostart.sh qtile|i3|openbox|sway|hyprland
 #
 # WM-специфичное (панель, док) выбирается по аргументу, остальное одинаково:
-# X11 — polybar i3/openbox, встроенный бар qtile, Wayland — waybar для sway.
+# X11 — polybar i3/openbox, встроенный бар qtile, Wayland — waybar для sway/hyprland.
 #
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -90,6 +90,6 @@ else
     # Апплет NetworkManager
     nm-applet --indicator &
 
-    # Панель WM (waybar для sway, у qtile встроенная — no-op)
+    # Панель WM (waybar для sway/hyprland, у qtile встроенная — no-op)
     wm_bar_start
 fi

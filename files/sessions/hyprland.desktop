@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Hyprland Wayland Waybar
+Comment=Динамический тайловый композитор Hyprland (Wayland) + Waybar
+Exec=start-hyprland
+TryExec=start-hyprland
+Type=Application
+DesktopNames=Hyprland

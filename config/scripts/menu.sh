@@ -37,11 +37,12 @@ declare -a options=(
     "PowerOff\0icon\x1fsystem-shutdown"
 )
 
-# В sway layer-shell учитывает высоту бара (exclusive zone): y-offset=0
-# ставит меню вплотную под бар. В Qtile Wayland/X11, i3, openbox берём 25px
-# из menu.rasi (иначе меню залезает на бар).
+# В sway/hyprland Waybar через layer-shell учитывает высоту бара
+# (exclusive zone): y-offset=0 ставит меню вплотную под бар. В Qtile
+# Wayland/X11, i3, openbox берём 25px из menu.rasi (иначе меню залезает на бар).
 rofi_extra=()
-if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]] && [[ $(wm_name 2>/dev/null || true) == sway ]]; then
+wm=$(wm_name 2>/dev/null || true)
+if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]] && [[ $wm == sway || $wm == hyprland ]]; then
     rofi_extra=(-theme-str 'window { y-offset: 0px; }')
 fi
 

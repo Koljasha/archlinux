@@ -216,6 +216,7 @@ if [[ $de == "koljasha_wm" ]]; then
 
     qtile i3 openbox polybar plank
     sway waybar swaybg xdg-desktop-portal-wlr xorg-xwayland
+    hyprland xdg-desktop-portal-hyprland
     obconf-qt menumaker
     wl-clipboard gammastep cliphist
     python-pyxdg python-dbus-next python-xlib
@@ -502,6 +503,7 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo cp files/sessions/qtile.desktop /usr/share/xsessions/qtile.desktop
     sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
     sudo cp files/sessions/sway.desktop /usr/share/wayland-sessions/sway.desktop
+    sudo cp files/sessions/hyprland.desktop /usr/share/wayland-sessions/hyprland.desktop
     if [[ -f /usr/share/xsessions/i3-with-shmlog.desktop ]]; then
         sudo mv -f /usr/share/xsessions/i3-with-shmlog.desktop /usr/share/xsessions/i3-with-shmlog.desktop.hide
     fi

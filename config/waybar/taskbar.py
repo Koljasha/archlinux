@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Панель задач Waybar для sway: 10 слотов в одном потребительском модуле.
+"""Панель задач Waybar: 10 слотов в одном потребительском модуле.
 
-Слои: константы/модели, чистая логика, SwayBackend, Store, CLI watch/render/click.
-Только стандартная библиотека. Будущий Hyprland — comment-без реализации.
+Слои: константы/модели, чистая логика, SwayBackend/HyprlandBackend, Store,
+CLI watch/render/click. Только стандартная библиотека. Выбор бэкенда —
+TASKBAR_BACKEND или env WM (см. select_backend).
 """
 
 import fcntl
@@ -11,6 +12,7 @@ import os
 import re
 import select
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -22,10 +24,22 @@ from typing import Any
 
 SLOT_COUNT, OVERFLOW_SLOT, PLAIN_SLOTS, TITLE_LIMIT = 10, 9, 9, 20
 SCRATCH_WS, GLYPH_FALLBACK = "__i3_scratch", "\uf2d2"
-DEBOUNCE_SECONDS, WAYBAR_SIGNAL = 0.05, int(signal.SIGRTMIN) + 9
+DEBOUNCE_SECONDS, WAYBAR_SIGNAL = 0.01, int(signal.SIGRTMIN) + 9
 SUBSCRIBE_EVENTS = ["window", "workspace", "output"]
+# socket2: только значимые для панели события; layer/keyboard/screencast и шум игнорируем.
+HYPR_EVENTS = frozenset(
+    """
+    workspace workspacev2 focusedmon focusedmonv2 activewindow activewindowv2 fullscreen
+    openwindow closewindow kill movewindow movewindowv2 createworkspace createworkspacev2
+    destroyworkspace destroyworkspacev2 moveworkspace moveworkspacev2 renameworkspace
+    activespecial activespecialv2 changefloatingmode windowtitle windowtitlev2
+    togglegroup moveintogroup moveoutofgroup urgent minimized pin
+    monitoradded monitoraddedv2 monitorremoved monitorremovedv2
+    """.split()  # noqa: SIM905 — компактный список имен событий
+)
 EMPTY_PAYLOAD: dict[str, Any] = {"text": "", "class": ["empty"]}
 PANGO_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
+Events = subprocess.Popen[bytes] | socket.socket  # общий тип потока событий бэкендов
 
 # Глифы сверены с сеткой /usr/share/fonts/awesome-terminal-fonts/fontawesome-regular.ttf.
 _GLYPH_SPEC = (
@@ -294,8 +308,8 @@ def valid_payload(data: Any) -> bool:
 class SwayBackend:
     """Обращения к sway через swaymsg (argv, без shell).
 
-    Hyprland: future hook — HyprlandBackend с тем же интерфейсом snapshot(),
-    open_events()/read_events()/close_events(), focus(). Намеренно не реализован.
+    Интерфейс snapshot(), open_events()/read_events()/close_events(), focus()
+    общий с HyprlandBackend; выбор — в select_backend(). Поведение sway не меняем.
     """
 
     def __init__(self) -> None:
@@ -340,7 +354,7 @@ class SwayBackend:
         """Фокус командой [con_id=ID] focus."""
         self.call(f"[con_id={con_id}]", "focus")
 
-    def open_events(self) -> subprocess.Popen[bytes] | None:
+    def open_events(self) -> Events | None:
         """Подписка на window/workspace/output ДО первого снимка."""
         try:
             proc = subprocess.Popen(
@@ -353,10 +367,10 @@ class SwayBackend:
         return proc
 
     def read_events(
-        self, proc: subprocess.Popen[bytes], should_stop: Callable[[], bool] = lambda: False
+        self, proc: Events, should_stop: Callable[[], bool] = lambda: False
     ) -> Iterator[str]:
         """Читать события: select с таймаутом + флаг (сигнал не блокирует)."""
-        if proc.stdout is None:
+        if not isinstance(proc, subprocess.Popen) or proc.stdout is None:
             return
         fd = proc.stdout.fileno()
         while not should_stop():
@@ -378,12 +392,12 @@ class SwayBackend:
 
     def debounce(
         self,
-        proc: subprocess.Popen[bytes],
+        proc: Events,
         seconds: float,
         should_stop: Callable[[], bool] = lambda: False,
     ) -> None:
         """Слить пачку событий за seconds, прерваться по сигналу."""
-        if proc.stdout is None:
+        if not isinstance(proc, subprocess.Popen) or proc.stdout is None:
             return
         fd = proc.stdout.fileno()
         deadline = time.monotonic() + seconds
@@ -397,9 +411,9 @@ class SwayBackend:
             if ready and not os.read(fd, 65536):
                 return
 
-    def close_events(self, proc: subprocess.Popen[bytes] | None) -> None:
+    def close_events(self, proc: Events | None) -> None:
         """Закрыть и дождаться дочерний swaymsg, закрыть pipe."""
-        if proc is None:
+        if not isinstance(proc, subprocess.Popen):
             return
         if proc.poll() is None:
             proc.terminate()
@@ -412,6 +426,252 @@ class SwayBackend:
             proc.wait()
         if proc.stdout is not None:
             proc.stdout.close()
+
+
+# --- HyprlandBackend ----------------------------------------------------------
+
+
+class HyprlandBackend:
+    """Hyprland через hyprctl (-j) и socket2; интерфейс тот же, что у SwayBackend.
+
+    Поля сверены с исходниками Hyprland 0.57.2 (src/ipc/s1/Commands.cpp):
+    clients[] — address ("0x..."), workspace.{id,name,type}, title/class/
+    initialClass/initialTitle, hidden, grouped. `hidden` означает скрытое
+    состояние окна (в т.ч. неактивную вкладку группы), поэтому по нему НЕ
+    фильтруем: как в sway, видны все вкладки. special:* — аналог scratchpad,
+    исключаем по workspace.type/name. Порядок слотов — по возрастанию адреса:
+    стабилен и не зависит от фокуса (focusHistoryID намеренно не используем).
+    Адрес нормализуется в "0x..." для dispatch и в int для Window/Mru/state —
+    формат состояния и чистая логика остаются прежними. Синтаксис IPC и события
+    проверены по документации/исходникам; live-проверка в сессии Hyprland —
+    отдельный шаг (здесь Hyprland не запущен).
+    """
+
+    def __init__(self) -> None:
+        self._buffer = b""
+        self._addresses: dict[int, str] = {}
+
+    def call(self, *args: str) -> str | None:
+        """Вызвать hyprctl; ошибка/ненулевой код -> None."""
+        try:
+            result = subprocess.run(
+                ["hyprctl", *args], capture_output=True, text=True, timeout=5, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+    def _json(self, fallback: Any, *args: str) -> Any:
+        """JSON-ответ hyprctl или fallback."""
+        output = self.call(*args)
+        if output is None:
+            return fallback
+        try:
+            return json.loads(output)
+        except ValueError:
+            return fallback
+
+    @staticmethod
+    def _parse_address(raw: Any) -> tuple[str, int] | None:
+        """Нормализованный адрес '0x...' и числовой ключ слотов/MRU."""
+        text = str(raw or "").strip()
+        if not text:
+            return None
+        if not text.lower().startswith("0x"):
+            text = "0x" + text
+        try:
+            value = int(text, 16)
+        except ValueError:
+            return None
+        return f"0x{value:x}", value
+
+    @staticmethod
+    def _workspace_match(active: dict[str, Any], other: Any) -> bool:
+        """Сравнить стол по id, если он есть у обоих, иначе по имени."""
+        if not isinstance(other, dict):
+            return False
+        aid, oid = active.get("id"), other.get("id")
+        if isinstance(aid, int) and isinstance(oid, int):
+            return aid == oid
+        return str(active.get("name") or "") == str(other.get("name") or "")
+
+    @staticmethod
+    def _special(workspace: Any) -> bool:
+        """special:* — скрытый стол (скретчпад), в обычных слотах не показываем."""
+        if not isinstance(workspace, dict):
+            return False
+        return str(workspace.get("type") or "") == "special" or str(
+            workspace.get("name") or ""
+        ).startswith("special")
+
+    def active_workspace(self) -> dict[str, Any]:
+        """Активный стол из activeworkspace, фолбэк — monitors (focused)."""
+        data = self._json({}, "-j", "activeworkspace")
+        if isinstance(data, dict) and data.get("name"):
+            return data
+        monitors = self._json([], "-j", "monitors")
+        for monitor in monitors if isinstance(monitors, list) else []:
+            if isinstance(monitor, dict) and monitor.get("focused"):
+                ws = monitor.get("activeWorkspace")
+                if isinstance(ws, dict) and ws.get("name"):
+                    return ws
+        return {}
+
+    def snapshot(self) -> tuple[str, list[Window], int | None]:
+        """Активный стол, все его окна (включая группы), фокусное окно."""
+        active = self.active_workspace()
+        workspace = str(active.get("name") or "")
+        if self._special(active):
+            self._addresses.clear()
+            return workspace, [], None
+        clients = self._json([], "-j", "clients")
+        found: list[tuple[int, Window, str]] = []
+        for client in clients if isinstance(clients, list) else []:
+            if not isinstance(client, dict) or self._special(client.get("workspace")):
+                continue
+            if not self._workspace_match(active, client.get("workspace")):
+                continue
+            parsed = self._parse_address(client.get("address"))
+            if parsed is None:
+                continue
+            address, cid = parsed
+            cls = str(client.get("class") or client.get("initialClass") or "")
+            initial = str(client.get("initialClass") or "")
+            node = {
+                "name": client.get("title") or client.get("initialTitle"),
+                "window_properties": {
+                    "title": client.get("initialTitle"),
+                    "class": cls,
+                    "instance": initial,
+                },
+            }
+            window = Window(cid, extract_title(node), cls, initial, initial)
+            found.append((cid, window, address))
+        found.sort(key=lambda item: item[0])  # стабильный порядок, не зависит от фокуса
+        self._addresses = {cid: address for cid, _, address in found}
+        focused_window = self._json({}, "-j", "activewindow")
+        focused: int | None = None
+        if isinstance(focused_window, dict) and self._workspace_match(
+            active, focused_window.get("workspace")
+        ):
+            parsed = self._parse_address(focused_window.get("address"))
+            if parsed is not None and parsed[1] in self._addresses:
+                focused = parsed[1]
+        return workspace, [w for _, w, _ in found], focused
+
+    def focus(self, con_id: int) -> None:
+        """Фокус по адресу: 0.57.x — Lua dispatcher, старый синтаксис — фолбэк."""
+        address = self._addresses.get(con_id)
+        if address is None:
+            return
+        for args in (
+            ("dispatch", f'hl.dsp.focus({{ window = "address:{address}" }})'),
+            ("dispatch", "focuswindow", f"address:{address}"),
+        ):
+            output = self.call(*args)
+            if output is not None and ("ok" in output.lower() or not output.strip()):
+                return
+
+    def open_events(self) -> Events | None:
+        """Подписка на .socket2.sock ДО первого снимка."""
+        signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip()
+        if not signature:
+            return None
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or str(Path.home() / ".cache")
+        target = Path(runtime) / "hypr" / signature / ".socket2.sock"
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        except OSError:
+            return None
+        try:
+            sock.settimeout(0.2)  # SIGTERM/SIGINT проверяются не реже 0.2 с
+            sock.connect(str(target))
+        except (OSError, ValueError):
+            sock.close()
+            return None
+        return sock
+
+    def read_events(
+        self, sock: Events, should_stop: Callable[[], bool] = lambda: False
+    ) -> Iterator[str]:
+        """Читать EVENT>>DATA; EOF/обрыв -> конец итератора (очистка в watcher)."""
+        if not isinstance(sock, socket.socket) or sock.fileno() < 0:
+            return
+        while not should_stop():
+            try:
+                ready, _, _ = select.select([sock], [], [], 0.2)
+            except (OSError, ValueError):
+                return
+            if should_stop():
+                return
+            if not ready:
+                continue
+            try:
+                chunk = sock.recv(65536)
+            except (OSError, TimeoutError):
+                return
+            if not chunk:
+                return  # Hyprland вышел — аналог EOF swaymsg
+            self._buffer += chunk
+            while b"\n" in self._buffer:
+                raw, self._buffer = self._buffer.split(b"\n", 1)
+                line = raw.decode("utf-8", "replace").strip()
+                if line.split(">>", 1)[0] in HYPR_EVENTS:
+                    yield line
+
+    def debounce(
+        self, sock: Events, seconds: float, should_stop: Callable[[], bool] = lambda: False
+    ) -> None:
+        """Слить пачку событий за seconds, прерваться по сигналу/EOF."""
+        if not isinstance(sock, socket.socket):
+            return
+        deadline = time.monotonic() + seconds
+        while not should_stop() and time.monotonic() < deadline:
+            try:
+                ready, _, _ = select.select([sock], [], [], max(0.0, deadline - time.monotonic()))
+            except (OSError, ValueError):
+                return
+            if should_stop():
+                return
+            if not ready:
+                continue
+            try:
+                if not sock.recv(65536):
+                    return
+            except (OSError, TimeoutError):
+                return
+
+    def close_events(self, sock: Events | None) -> None:
+        """Закрыть сокет подписки."""
+        if not isinstance(sock, socket.socket):
+            return
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def select_backend() -> SwayBackend | HyprlandBackend:
+    """Выбор бэкенда: явный TASKBAR_BACKEND (для тестов), затем env WM.
+
+    По умолчанию — как раньше: sway. Наличие HYPRLAND_INSTANCE_SIGNATURE
+    указывает на Hyprland; SWAYSOCK — на sway. Неизвестное значение override
+    отпадает к обычному определению.
+    """
+    override = os.environ.get("TASKBAR_BACKEND", "").strip().lower()
+    if override == "sway":
+        return SwayBackend()
+    if override == "hyprland":
+        return HyprlandBackend()
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return HyprlandBackend()
+    if os.environ.get("SWAYSOCK"):
+        return SwayBackend()
+    return SwayBackend()
 
 
 # --- Store -------------------------------------------------------------------
@@ -557,7 +817,7 @@ def signal_waybar() -> None:
 
 def refresh_once(
     store: Store,
-    backend: SwayBackend,
+    backend: SwayBackend | HyprlandBackend,
     mru: Mru,
     initialized: set[str],
     notify: Callable[[], None] = signal_waybar,
@@ -581,7 +841,7 @@ def refresh_once(
 
 def watch_session(
     store: Store,
-    backend: SwayBackend,
+    backend: SwayBackend | HyprlandBackend,
     events: Iterable[str],
     should_stop: Callable[[], bool] = lambda: False,
     debounce: Callable[[], None] = lambda: None,
@@ -628,10 +888,10 @@ def watch_session(
 def run_watch() -> int:
     """watch: подписка ДО снимка; SIGTERM/SIGINT выходят через flag + select-timeout."""
     store = Store.default()
-    backend = SwayBackend()
+    backend = select_backend()
     proc = backend.open_events()
     if proc is None:
-        print("taskbar: не удалось открыть подписку swaymsg", file=sys.stderr)
+        print("taskbar: не удалось открыть подписку событий", file=sys.stderr)
         return 1
     flag = [False]
 
@@ -668,10 +928,12 @@ def cmd_render(index: int, store: Store | None = None) -> dict[str, Any]:
     return {"text": data["text"], "class": data["class"]}
 
 
-def cmd_click(index: int, store: Store | None = None, backend: SwayBackend | None = None) -> None:
+def cmd_click(
+    index: int, store: Store | None = None, backend: SwayBackend | HyprlandBackend | None = None
+) -> None:
     """Левый клик: фокус цели, если она ещё есть в живом дереве."""
     store = store or Store.default()
-    backend = backend or SwayBackend()
+    backend = backend or select_backend()
     state = store.read("state.json")
     if not isinstance(state, dict):
         return

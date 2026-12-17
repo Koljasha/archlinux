@@ -1,0 +1,146 @@
+// Waybar для sway: верхняя панель в стиле qtile/polybar (точка входа).
+// Общие опции и модули — в base.jsonc; здесь только левая группа и модули sway.
+// include: абсолютный путь; значения этого файла имеют приоритет над base.
+{
+  "include": "/home/koljasha/.config/waybar/base.jsonc",
+
+  // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
+  // Столы — 10 custom-слотов wsbar.py, как в Hyprland: единый вид, urgent
+  // из swaymsg и клик по активному столу — на предыдущий. sway/workspaces удалён.
+  "modules-left": [
+    "custom/menu",
+    "custom/layout",
+    "custom/workspaces",
+    "sway/mode",
+    "custom/ws-0",
+    "custom/ws-1",
+    "custom/ws-2",
+    "custom/ws-3",
+    "custom/ws-4",
+    "custom/ws-5",
+    "custom/ws-6",
+    "custom/ws-7",
+    "custom/ws-8",
+    "custom/ws-9"
+  ],
+
+  // Раскладка окон: клик эмулирует W-w (split↔tabbed, tiling↔tabs).
+  // `swaymsg layout toggle` без аргументов = W-e/split.
+  "custom/layout": {
+    "exec": "printf ''",
+    "interval": 3600,
+    "format": "{}  ",
+    "on-click": "swaymsg layout toggle split tabbed",
+    "tooltip": false
+  },
+
+  // Режимы sway ("  ", "  "); глиф в формате модуля.
+  "sway/mode": {
+    "format": "{}",
+    "tooltip": false
+  },
+
+  // Столы: имена из ~/.config/sway/config (ведущий номер + глиф). Слоты читает
+  // slot-cat.sh, рендерит wsbar.py по сигналу 11 (SIGRTMIN+11); флаг urgent
+  // берётся из swaymsg. CSS #custom-ws-* общий с Hyprland (style.css).
+  "custom/ws-0": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 0",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 0",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-1": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 1",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 1",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-2": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 2",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 2",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-3": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 3",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 3",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-4": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 4",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 4",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-5": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 5",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 5",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-6": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 6",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 6",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-7": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 7",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 7",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-8": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 8",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 8",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  },
+  "custom/ws-9": {
+    "exec": "~/.config/waybar/slot-cat.sh wsbar 9",
+    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 9",
+    "signal": 11,
+    "format": "{}",
+    "return-type": "json",
+    "escape": false,
+    "hide-empty-text": true,
+    "tooltip": false
+  }
+}

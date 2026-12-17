@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=i3 X11
+Name=I3 X11
 Comment=Тайловый оконный менеджер i3 (X11)
 Exec=i3
 TryExec=i3

@@ -1,8 +1,9 @@
-// Waybar для sway: верхняя панель в стиле qtile/polybar.
-// Формат — JSONC (waybar 0.16): //-комментарии допустимы.
-// Палитра и шрифты — в style.css; источник цветов — palette.ini (§2.4).
-// Порядок модулей повторяет qtile/bar.py и polybar/base.ini:
-// слева — меню/режим/столы, центр — задачи, справа — статус и трей.
+// Waybar: общая часть конфигурации для Sway и Hyprland (JSONC, waybar 0.16).
+// Точки входа: config-sway (sway) и config-hyprland (hyprland); обе включают
+// этот файл через "include" (значения точки входа имеют приоритет).
+// Формат — JSONC: //-комментарии допустимы. Палитра и шрифты — в style.css;
+// источник цветов — palette.ini (§2.4). Порядок модулей повторяет qtile/bar.py
+// и polybar/base.ini: слева — меню/режим/столы, центр — задачи, справа — статус.
 {
   // Слой и положение; высота задаётся здесь (в GTK CSS property недоступна).
   "layer": "top",
@@ -12,9 +13,12 @@
   "spacing": 0,
   // Центр — в свободном промежутке между левой и правой группами (как polybar).
   "fixed-center": false,
+  // Отступ 1px сверху и по краям — одинаково для sway/hyprland.
+  "margin-top": 1,
+  "margin-left": 1,
+  "margin-right": 1,
 
-  // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
-  "modules-left": ["custom/menu", "custom/layout", "custom/workspaces", "sway/mode", "sway/workspaces"],
+  // modules-left задаётся точкой входа (свои модули WM).
   // Центр: список открытых окон (10 слотов custom-таскбара).
   "modules-center": [
     "custom/taskbar-0",
@@ -49,13 +53,14 @@
     "tooltip": false
   },
 
-  // Раскладка окон: как polybar i3_layout; клик эмулирует W-w
-  // (split↔tabbed, tiling↔tabs). `swaymsg layout toggle` без аргументов = W-e/split.
+  // Раскладка окон: как polybar i3_layout; клик эмулирует W-w.
+  // exec/format/иконка общие; on-click задаётся точкой входа:
+  // sway — swaymsg layout toggle split tabbed;
+  // hyprland — ~/.config/hypr/layout-cycle.sh cycle.
   "custom/layout": {
     "exec": "printf ''",
     "interval": 3600,
     "format": "{}  ",
-    "on-click": "swaymsg layout toggle split tabbed",
     "tooltip": false
   },
 
@@ -67,18 +72,6 @@
     "on-click": "~/.config/scripts/workspaces.sh change",
     "on-click-right": "~/.config/scripts/workspaces.sh move",
     "tooltip": false
-  },
-
-  // Режимы sway ("  ", "  "); глиф в формате модуля.
-  "sway/mode": {
-    "format": "{}",
-    "tooltip": false
-  },
-
-  // Столы: имена/иконки из ~/.config/sway/config, клики нативные.
-  // Правый клик workspaces.sh move у sway/workspaces в 0.16 не поддержан.
-  "sway/workspaces": {
-    "format": "{value}"
   },
 
   // Штатный модуль wlr/taskbar удалён, заменён на custom/taskbar-0..9:
@@ -95,12 +88,13 @@
   //   "tooltip": false
   // },
 
-  // Custom-таскбар для sway: все окна активного стола, включая скрытые
+  // Custom-таскбар: все окна активного стола, включая скрытые
   // вкладки/стопки (wlr/taskbar их прячет). Цвета/глифы — в style.css.
   // Сигнал 9 (SIGRTMIN+9) не конфликтует с обновлениями (signal: 8).
-  // Hyprland: пока только заготовка/комментарий, реализации нет.
+  // Вотчер taskbar.py работает и в sway, и в Hyprland (HyprlandBackend);
+  // wm.sh запускает его перед waybar для обеих Wayland-WM.
   "custom/taskbar-0": {
-    "exec": "~/.config/waybar/taskbar.py render 0",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 0",
     "on-click": "~/.config/waybar/taskbar.py click 0",
     "signal": 9,
     "return-type": "json",
@@ -109,7 +103,7 @@
     "tooltip": false
   },
   "custom/taskbar-1": {
-    "exec": "~/.config/waybar/taskbar.py render 1",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 1",
     "on-click": "~/.config/waybar/taskbar.py click 1",
     "signal": 9,
     "return-type": "json",
@@ -118,7 +112,7 @@
     "tooltip": false
   },
   "custom/taskbar-2": {
-    "exec": "~/.config/waybar/taskbar.py render 2",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 2",
     "on-click": "~/.config/waybar/taskbar.py click 2",
     "signal": 9,
     "return-type": "json",
@@ -127,7 +121,7 @@
     "tooltip": false
   },
   "custom/taskbar-3": {
-    "exec": "~/.config/waybar/taskbar.py render 3",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 3",
     "on-click": "~/.config/waybar/taskbar.py click 3",
     "signal": 9,
     "return-type": "json",
@@ -136,7 +130,7 @@
     "tooltip": false
   },
   "custom/taskbar-4": {
-    "exec": "~/.config/waybar/taskbar.py render 4",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 4",
     "on-click": "~/.config/waybar/taskbar.py click 4",
     "signal": 9,
     "return-type": "json",
@@ -145,7 +139,7 @@
     "tooltip": false
   },
   "custom/taskbar-5": {
-    "exec": "~/.config/waybar/taskbar.py render 5",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 5",
     "on-click": "~/.config/waybar/taskbar.py click 5",
     "signal": 9,
     "return-type": "json",
@@ -154,7 +148,7 @@
     "tooltip": false
   },
   "custom/taskbar-6": {
-    "exec": "~/.config/waybar/taskbar.py render 6",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 6",
     "on-click": "~/.config/waybar/taskbar.py click 6",
     "signal": 9,
     "return-type": "json",
@@ -163,7 +157,7 @@
     "tooltip": false
   },
   "custom/taskbar-7": {
-    "exec": "~/.config/waybar/taskbar.py render 7",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 7",
     "on-click": "~/.config/waybar/taskbar.py click 7",
     "signal": 9,
     "return-type": "json",
@@ -172,7 +166,7 @@
     "tooltip": false
   },
   "custom/taskbar-8": {
-    "exec": "~/.config/waybar/taskbar.py render 8",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 8",
     "on-click": "~/.config/waybar/taskbar.py click 8",
     "signal": 9,
     "return-type": "json",
@@ -181,7 +175,7 @@
     "tooltip": false
   },
   "custom/taskbar-9": {
-    "exec": "~/.config/waybar/taskbar.py render 9",
+    "exec": "~/.config/waybar/slot-cat.sh taskbar 9",
     "on-click": "~/.config/waybar/taskbar.py click 9",
     "signal": 9,
     "return-type": "json",
