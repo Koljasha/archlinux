@@ -435,6 +435,9 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     Unicode/кавычки сохраняются. Глиф — монохромный FontAwesome по
     app_id/class (браузеры, терминалы, файлменеджеры, Obsidian, VLC, Telegram,
     VirtualBox/Boxes, Remmina, калькулятор, скриншот), фолбэк `\uf2d2`;
+  - фильтр: `taskbar.py` игнорирует вспомогательные окна `ueberzugpp_*` (превью
+    ranger) и в дереве sway, и в `clients[]` hyprland — это не пользовательские
+    окна; правила и причина — §3.5;
   - слоты: ≤10 — по одному окну в стабильном порядке, активный с классом
     `.active`, пустые скрыты; >10 — слоты 0..8 первые 9 окон, слот 9 `+N`
     (класс `overflow` + `active`, если фокус на скрытом окне). Клик по
@@ -797,6 +800,15 @@ Lock — `swaylock` (обои из кэша, фолбэк
   float растягивался на весь экран; авто-группировок нет; отдельного
   urgent-правила нет — urgent определяет `wsbar.py` по новым окнам на
   неактивном столе и событию urgent (§2.5);
+  Превью ranger — правило `ueberzugpp-preview`: class `^ueberzugpp_.*$`,
+  float, `no_initial_focus/no_focus/no_follow_mouse/no_anim`, `border_size=0`,
+  `rounding=0`, `no_blur/no_shadow`. Позиция — динамический колбэк
+  `hl.on("window.open")` → `hl.dispatch(hl.dsp.window.move({...}))` относительно
+  активного терминала: x = win.at.x + floor(win.size.x / 2), y = win.at.y + 40
+  (правая панель ranger; работает при полном и разбитом окне). Причина: свои
+  `/keyword windowrule ...` и `/dispatch movewindowpixel ...` ueberzugpp через
+  старый IPC в Hyprland 0.57 Lua не исполняются — иначе tiled/fullscreen и
+  кража фокуса. Sway не затронут правилом; фильтр слотов — §2.5;
 - `keys.lua`: канон §2.1 (X11-only-клавиши не биндятся); `A-Tab` —
   `cycle_next({tiled=true})` (через layoutmsg работает и в monocle),
   `W-Tab` — rofi window chooser; `W-Up/Down` (k/j) — в группе prev/next, в monocle

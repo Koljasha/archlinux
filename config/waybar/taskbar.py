@@ -135,12 +135,19 @@ def extract_title(node: dict[str, Any]) -> str:
     return "окно"
 
 
+def is_helper_window(*parts: Any) -> bool:
+    """Вспомогательное окно ueberzugpp_* (превью ranger): не слот панели."""
+    return any(str(part or "").lower().startswith("ueberzugpp_") for part in parts)
+
+
 def window_from_node(node: dict[str, Any]) -> Window | None:
     """Окно из узла дерева; узел без опознавателей не окно."""
     props = node.get("window_properties") or {}
     app_id, cls = node.get("app_id") or "", props.get("class") or ""
     instance, prop_title = props.get("instance") or "", props.get("title") or ""
     if not (app_id or cls or instance or prop_title):
+        return None
+    if is_helper_window(app_id, cls, instance, prop_title, node.get("name")):
         return None
     return Window(
         int(node.get("id") or 0), extract_title(node), str(app_id), str(cls), str(instance)
@@ -537,6 +544,8 @@ class HyprlandBackend:
             address, cid = parsed
             cls = str(client.get("class") or client.get("initialClass") or "")
             initial = str(client.get("initialClass") or "")
+            if is_helper_window(cls, initial, client.get("title"), client.get("initialTitle")):
+                continue
             node = {
                 "name": client.get("title") or client.get("initialTitle"),
                 "window_properties": {

@@ -55,6 +55,47 @@ float("terminator",       "^[Tt]erminator$")
 float("gnome-screenshot", "^Gnome[-]screenshot$")
 float("calculator",       "^org[.]gnome[.]Calculator$|^gnome[-]calculator$")
 
+-- Превью ranger: ueberzugpp создаёт xdg_toplevel class/title ueberzugpp_<id>.
+-- Его собственные windowrule по старому синтаксису в 0.57 не применяются,
+-- поэтому окно иначе открывается tiled/fullscreen и забирает фокус.
+-- Позиция задаётся динамически ниже (окно на весь монитор и разбитое):
+-- IPC movewindowpixel от ueberzugpp в 0.57 Lua не исполняется.
+hl.window_rule({
+    name  = "ueberzugpp-preview",
+    match = { class = "^ueberzugpp_.*$" },
+    float = true,
+    no_initial_focus = true,
+    no_focus = true,
+    no_follow_mouse = true,
+    no_anim = true,
+    border_size = 0,
+    rounding = 0,
+    no_blur = true,
+    no_shadow = true,
+})
+
+-- Позиция превью относительно активного окна ranger: при полноэкранном и
+-- разбитом окне правая панель ranger начинается с половины его ширины
+-- (column_ratios 1,3,4); y — полоса/отступ/2 строки при шрифте 10.
+local function place_ueberzugpp(preview)
+    local win = hl.get_active_window()
+    if not win or win.address == preview.address then
+        win = hl.get_last_window()
+    end
+    if not win then
+        return
+    end
+    local x = win.at.x + math.floor(win.size.x / 2)
+    local y = win.at.y + 40
+    hl.dispatch(hl.dsp.window.move({ x = x, y = y, window = preview }))
+end
+
+hl.on("window.open", function(win)
+    if win.class and win.class:match("^ueberzugpp_") then
+        place_ueberzugpp(win)
+    end
+end)
+
 -- Плавающие окна (terminator, gnome-screenshot, calculator) не группируются:
 -- в sway у них был только floating enable, без layout tabbed.
 --
