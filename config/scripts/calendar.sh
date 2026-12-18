@@ -32,10 +32,13 @@ year=$(date +%Y)
 
 while true; do
     lines=()
+    # rofi не понимает ANSI: инверсию cal (сегодня) переводим в разметку Pango,
+    # которую включает флаг -markup-rows ниже.
     while IFS= read -r line; do
         [[ -z ${line// /} ]] && continue
         lines+=("${line}\0nonselectable\x1ftrue")
-    done < <(cal -m "$month" "$year")
+    done < <(cal --color=always -m "$month" "$year" |
+        sed -E $'s/\x1b\[7m/<span background="#e5e9f0" foreground="#2b303b">/g; s/\x1b\[0m/<\/span>/g')
     lines+=("\u25c0 предыдущий\0icon\x1fgo-previous")
     lines+=("\u25b6 следующий\0icon\x1fgo-next")
 
@@ -50,7 +53,7 @@ while true; do
     fi
 
     choice=$(printf '%b\n' "${lines[@]}" |
-        rofi -dmenu -i -no-custom -me-select-entry "" -me-accept-entry MousePrimary -l "${#lines[@]}" -p "Calendar: " \
+        rofi -dmenu -i -no-custom -markup-rows -me-select-entry "" -me-accept-entry MousePrimary -l "${#lines[@]}" -p "Calendar: " \
             -icon-theme Adwaita -theme "$HOME/.config/rofi/cal.rasi" \
             "${rofi_extra[@]}") || exit 0
 

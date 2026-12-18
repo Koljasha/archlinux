@@ -937,7 +937,8 @@ Lock — `swaylock` (обои из кэша, фолбэк
   (канон — §2.3, waybar — §2.5). Уникальное: LED `input4` захардкожен — на другой
   машине сверить `/sys/class/leds/`; сброс файла порядка на старте Wayland-сессии
   — §2.3.
-- Календарь — `calendar.sh`: rofi-dmenu (`cal`), одинаково в X11 и Wayland.
+- Календарь — `calendar.sh`: rofi-dmenu (`cal`), одинаково в X11 и Wayland;
+  сегодня подсвечен: `cal --color=always` → Pango-span, rofi `-markup-rows`.
   Позицию в Wayland задаёт WM: клиент её не выбирает. В Qtile Wayland 0.37.1
   нельзя скрывать окно через `window.hide()` перед позиционированием — падает;
   позиция — через rofi/layer-shell (§2.5).
