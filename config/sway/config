@@ -27,7 +27,7 @@ xwayland enable
 include /etc/sway/config.d/*
 
 exec ~/.config/sway/autostart.sh
-exec ~/.config/scripts/setbg.sh default
+exec ~/.config/scripts/setbg.sh
 
 # Панель — только waybar (запускается из autostart.sh); блока bar {} нет.
 # swayidle не ставим (lock — W-Pause); эффектов/анимаций у sway нет — они в Hyprland.

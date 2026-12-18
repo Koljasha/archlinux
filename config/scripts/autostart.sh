@@ -60,8 +60,8 @@ if is_x11; then
     # Панель и док — по WM
     wm_bar_start
 
-    # Фоновое изображение (стандартные обои + кэш пути для локера)
-    ~/.config/scripts/setbg.sh default &
+    # Фоновое изображение (случайные обои из WALLPAPER_DIR + кэш пути для локера)
+    ~/.config/scripts/setbg.sh &
 
     # Меняем цветовую температуру
     /usr/bin/redshift -P -O 4000

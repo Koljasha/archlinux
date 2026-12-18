@@ -52,9 +52,17 @@
 
 Wayland-ветка автозапуска минимальна: gammastep, `nm-applet --indicator`,
 `wl-paste --watch cliphist store`, панель — по `wm_bar_kind` (waybar у sway и
-hyprland), обои — `config.py` у qtile / `setbg.sh` + общий `swaybg` у sway и
-hyprland (§2.6). X11-путь не ломать: новое добавлять backend-ветками рядом
+hyprland), случайные обои — `config.py` у qtile / `setbg.sh` + общий `swaybg`
+у sway и hyprland (§2.6). X11-путь не ломать: новое добавлять backend-ветками рядом
 с существующими.
+Буферы/выборки и истории X11- и Wayland-сессий раздельны и намеренно не
+объединяются: текущие CLIPBOARD/PRIMARY между сессиями не общие; `clip-mirror`
+зеркалит только CLIPBOARD→PRIMARY внутри текущей сессии и мостом X11↔Wayland
+не является (§5). X11: `clipmenud`, `CM_SELECTIONS=clipboard`, лимит 1000 по
+умолчанию, кэш в `$XDG_RUNTIME_DIR`/`$TMPDIR`/`/tmp` (tmpfs, не живёт между
+сессиями), `W-c` → `clipmenu`. Wayland: `cliphist`, `max-items 1000` в
+`~/.config/cliphist/config`, база `~/.cache/cliphist/db` переживает сессии,
+`W-c` → `clipboard.sh` (`cliphist list` → rofi → `wl-copy`).
 Контракт скриптов — §2.3, замены X11→Wayland — §5, env — §2.10, тип сессии —
 §6, что не переносится — §6.1.
 
@@ -215,9 +223,9 @@ Hyprland (`decoration.rounding=5`); sway и i3 окна прямоугольны
 | `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` / `swaylock`; desktop — openbox |
 | `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
 | `keyboard.sh` | `change` — смена раскладки по клику; индикатор в sway/hyprland — нативные модули (канон — §2.5), в qtile — свой виджет; sway: `swaymsg input type:keyboard xkb_switch_layout next`, hyprland: `hyprctl switchxkblayout <main> next`, X11: `xkb-switch --next`; qtile Wayland: `qtile cmd-obj -o core -f set_keymap` (оба ключа `layout` и `options` — в одном `-k`: два `-k` перезаписывают kwargs в qtile 0.37.1) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, только `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; `Alt+Shift` — через XKB; Wayland-ветка `autostart.sh` при `wm=qtile` удаляет файл порядка на старте сессии (сброс к `us,ru` из конфига) |
-| `clipboard.sh` | Wayland (`W-c`): `cliphist` → rofi → `wl-copy`; в X11 — `clipmenu` |
+| `clipboard.sh` | только Wayland (sway/hyprland/qtile Wayland, `W-c`): `cliphist list` → rofi → `wl-copy`; в X11 (`i3`/qtile X11/openbox) `W-c` → `clipmenu` напрямую, `clipboard.sh` не используется (выходит rc0) |
 | `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip` (без изменений); Wayland — `wl-paste --watch` → mirror: MIME — первая строка `timeout 1 wl-paste --list-types` (фолбэк `text/plain;charset=utf-8`) в `wl-copy --primary --type`, не `xdg-mime` (тот висит на xprop из-за stale `/tmp/.X11-unix/X0`); stale `WAYLAND_DISPLAY` → самый свежий живой сокет `wayland-*` (проба `timeout 0.3 wl-paste --watch true`, rc=124); env импортирует autostart.sh в обеих ветвях |
-| `setbg.sh` | обои: случайные (`W-C-b`) или `default` из `settings.sh` (парсер, не source); X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
+| `setbg.sh` | обои: случайные (старт X11/sway/hyprland, `W-C-b`; старт qtile Wayland — `config.py`) или `default` из `settings.sh` (парсер, не source); X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
 | `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
 | `session-type.sh` | `x11\|wayland`; logind → сокет → `wm_x11_running`; для systemd/вне сессии |
 | `autostart.sh` | `<wm>`; панель — `wm_bar_start`, `export WM_NAME`; X11/Wayland — см. §2.6 |
@@ -475,7 +483,7 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
 `~/.config/scripts/autostart.sh <wm>`: проверка `wm_supported`, `export WM_NAME`,
 панель `wm_bar_start`. Общие апплеты — polkit-gnome, `dunst`, `blueman-applet`.
 X11-ветка: numlockx, `xset`, `xbindkeys.sh`, picom, `nm-applet`, `wm_bar_start`,
-`setbg.sh default`, redshift, restart `clipmenud` и `clip-mirror`.
+`setbg.sh` (случайные обои на старте), redshift, restart `clipmenud` и `clip-mirror`.
 Wayland-ветка: `gammastep`, `wl-paste --watch cliphist store`, restart
 `clip-mirror`, stop `clipmenud`, `nm-applet --indicator`, `wm_bar_start`.
 `gammastep` — только в Wayland; `pkill -x gammastep` — один раз до ветвления.
@@ -494,10 +502,14 @@ WM-локальные `autostart.sh` — тонкие обёртки: sway →
 Конфиг sway (`~/.config/sway/config`) — точка входа, полная разбивка — §3.4;
 блока `bar {}` нет, панель только waybar (§2.5). `swayidle` не ставим
 (idle/автоблокировка не нужны); эффектов и анимаций у sway нет, у hyprland они
-выключены на старте (§3.5). Обои: qtile — `config.py`/`Screen`; sway и hyprland —
+выключены на старте (§3.5). Обои на старте — случайные: X11 — `setbg.sh` из
+autostart.sh; qtile Wayland — `common.startup_wallpaper()` в `config.py`/`Screen`
+(до IPC-сокета, кэш для локера); sway и hyprland — `setbg.sh` в конфиге через
 `wm_set_wallpaper` + общий `swaybg` в `wm.sh` (один `swaybg` пользователя, лог
-`/tmp/swaybg.log`, у hyprland фолбэк `/tmp/swaybg-hyprland.log`); смена —
-`W-C-b` → `setbg.sh`.
+`/tmp/swaybg.log`), фолбэк `setbg.sh`/sway — `WALLPAPER_DEFAULT`; при отказе
+`setbg.sh` у hyprland стартует напрямую `swaybg` с захардкоженным
+`/usr/share/backgrounds/archlinux/simple.png` (лог `/tmp/swaybg-hyprland.log`),
+не `WALLPAPER_DEFAULT`. Смена — `W-C-b` → `setbg.sh` без аргумента во всех WM.
 
 ### 2.7 Терминалы и приложения
 
@@ -698,8 +710,8 @@ Sway принят пользователем после живой сессии.
   таскать/placing плавающие окна, как в i3), `font pango:Sans 7`, include
   `~/.config/scripts/settings.sh` с `$workspace1..10`, include'ы
   appearance/apps/keys/input, `xwayland enable`,
-  `include /etc/sway/config.d/*`, `exec autostart.sh`, `exec setbg.sh default`;
-  блока `bar {}` нет (§2.6);
+  `include /etc/sway/config.d/*`, `exec autostart.sh`, `exec setbg.sh` (случайные
+  обои на старте); блока `bar {}` нет (§2.6);
 - `appearance.conf` — цвета §2.4, `default_border pixel 0`,
   `default_floating_border pixel 0`, `gaps inner 3`,
   `hide_edge_borders --i3 none` — i3-совместимо скрывает заголовок
@@ -712,8 +724,10 @@ Sway принят пользователем после живой сессии.
   столы — кастомные `custom/ws-*`, а не нативные `sway/workspaces` (§2.5);
 - `apps.conf` — пары assign/for_window `app_id` (native Wayland) + `class`
   (XWayland): pcmanfm, obsidian, firefox, vlc, transmission, VirtualBox,
-  Gnome-boxes, Telegram, remmina, chrome — `layout tabbed` сохранён (вариант B,
-  как в i3), поэтому окна открываются в tabbed, но с одним окном без шапки.
+  Gnome-boxes, Telegram, remmina, chrome, gvncviewer (`app_id="gvncviewer"` +
+  `class="Gvncviewer"`) и xfreerdp (только `class`) — оба на стол 10 —
+  `layout tabbed` сохранён (вариант B, как в i3), поэтому окна открываются в
+  tabbed, но с одним окном без шапки.
   Плавающие: terminator (`app_id` + `class`), org.gnome.Calculator
   (`app_id` + `class`), Gnome-screenshot. В конце `for_window [app_id=".*"] urgent enable`
   и `[class=".*"] urgent enable` — аналог Qtile W `make_urgent`: новое окно на
@@ -743,8 +757,9 @@ Lock — `swaylock` (обои из кэша, фолбэк
 Конфиг только на Lua (hyprland.conf не создаём) — точка входа
 `~/.config/hypr/hyprland.lua`, модули `require`: `appearance`, `input`,
 `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")` вызывает
-`~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и `setbg.sh
-default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет раскладку
+`~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и `setbg.sh`
+(случайные обои на старте; фолбэк swaybg simple.png). Утилита `layout-cycle.sh`
+(cycle|toggle-pair|icon) меняет раскладку
 текущего стола и глиф waybar: `icon` читает active из
 `$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (backend `hyprland`, active > 0),
 фолбэк — `hyprctl -j activeworkspace` + jq, и не создаёт каталог состояния
@@ -775,7 +790,8 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
   меняется scrolling ↔ dwindle),
   `W-e` — `group.toggle`. Глиф пары: tiling-max `\uf0db`, niri-max `\uf0c9`;
 - `apps.lua`: правила `initial_class` (RE2) назначают столы 4/5/7/8/9/10 через
-  `workspace = ws .. " silent"` (без перевода фокуса); плавающие правила
+  `workspace = ws .. " silent"` (без перевода фокуса), например `gvncviewer`
+  (`^[Gg]vncviewer$`) — стол 10; плавающие правила
   используют `class` (RE2), а не `initial_class`: тот применяется слишком поздно
   на фокусном monocle-столе — окно сначала получало размер `full` (monocle), и
   float растягивался на весь экран; авто-группировок нет; отдельного
@@ -973,7 +989,8 @@ default`. Утилита `layout-cycle.sh` (cycle|toggle-pair|icon) меняет
       синглтон вотчера, нет ошибок в `/tmp/waybar-taskbar.log`;
 - [ ] столы 1..10, `W-x`/`W-S-x`, меню `W-grave`, календарь по часам,
       rofi `W-a`/`W-S-a`/`W-Tab`;
-- [ ] обои: `setbg.sh default` и `W-C-b`, `/tmp/swaybg.log`, один `swaybg`;
+- [ ] обои: случайные на старте (`setbg.sh`, у qtile Wayland — `config.py`) и
+      `W-C-b`, `/tmp/swaybg.log`, один `swaybg`;
 - [ ] lock `W-Pause`: swaylock, обои из кэша, фолбэк `-c 000000`;
 - [ ] буфер: `clipboard.sh`/cliphist, `clip-mirror` активен, `clipmenud` нет;
 - [ ] скриншоты: `Print`/`W-Print`/`W-S-Print`;

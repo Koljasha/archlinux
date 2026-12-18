@@ -20,7 +20,7 @@ hl.on("hyprland.start", function()
     -- Обои: один swaybg через существующий setbg.sh (hyprpaper не используем).
     -- misc.force_default_wallpaper = 0 отключает штатные обои Hyprland.
     -- Фолбэк: если setbg.sh не поставит обои, swaybg запускается напрямую.
-    hl.exec_cmd("$HOME/.config/scripts/setbg.sh default || { " ..
+    hl.exec_cmd("$HOME/.config/scripts/setbg.sh || { " ..
         "command -v swaybg >/dev/null 2>&1 && " ..
         "swaybg -i /usr/share/backgrounds/archlinux/simple.png -m fill " ..
         "> /tmp/swaybg-hyprland.log 2>&1 & }")

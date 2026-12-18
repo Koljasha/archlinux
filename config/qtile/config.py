@@ -1,7 +1,7 @@
 import subprocess
 
 from bar import extension_defaults, my_bar, widget_defaults  # noqa: F401
-from common import scripts
+from common import scripts, startup_wallpaper
 from groups import floating_layout, groups, layouts  # noqa: F401
 from keys import keys, mouse  # noqa: F401
 from libqtile import hook, qtile
@@ -78,12 +78,12 @@ if qtile.core.name == "wayland":
 # Экран для X11 и Wayland
 # Баг с обоями в X11:
 # xcffib.ConnectionException при reload_config()
+# Wayland: обои выбираются здесь — startup_once выполняется до IPC-сокета,
+# поэтому cmd-obj set_wallpaper на старте ненадёжен (common.startup_wallpaper).
 screens = [
     Screen(top=my_bar)
     if qtile.core.name == "x11"
-    else Screen(
-        top=my_bar, wallpaper="/usr/share/backgrounds/archlinux/simple.png", wallpaper_mode="fill"
-    )
+    else Screen(top=my_bar, wallpaper=startup_wallpaper(), wallpaper_mode="fill")
 ]
 
 

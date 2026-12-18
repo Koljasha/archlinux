@@ -1,5 +1,8 @@
 import configparser
 import os
+import random
+import re
+from pathlib import Path
 
 from libqtile import qtile
 from libqtile.lazy import lazy
@@ -55,6 +58,57 @@ scripts = {
     # "wireguard": os.path.expanduser("~/.config/scripts/vpn_wireguard.sh"),
     # "openvpn": os.path.expanduser("~/.config/scripts/vpn_openvpn.sh"),
 }
+
+#
+# Обои Wayland: выбор на этапе оценки конфига (до IPC-сокета qtile).
+# Чистая pick_wallpaper() тестируется без записи кэша; startup_wallpaper()
+# дополнительно пишет ~/.cache/last-wallpaper — его читает utils.sh lock.
+#
+
+_SETTINGS = Path.home() / ".config/scripts/settings.sh"
+_WALLPAPER_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _settings_value(text, name):
+    """Значение `set $NAME "value"` из settings.sh (парсер, не source)."""
+    match = re.search(rf'^set \${re.escape(name)} "(.*)"$', text, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def pick_wallpaper():
+    """Случайный файл из WALLPAPER_DIR, фолбэк — WALLPAPER_DEFAULT. Без побочек."""
+    try:
+        text = _SETTINGS.read_text()
+    except OSError:
+        text = ""
+    directory = _settings_value(text, "WALLPAPER_DIR")
+    default = _settings_value(text, "WALLPAPER_DEFAULT")
+    images = []
+    if directory:
+        try:
+            images = [
+                f
+                for f in Path(directory).expanduser().iterdir()
+                if not f.is_symlink() and f.is_file() and f.suffix.lower() in _WALLPAPER_EXT
+            ]
+        except OSError:
+            pass
+    if images:
+        return str(random.choice(images))
+    if default and Path(default).expanduser().is_file():
+        return default
+    return None
+
+
+def startup_wallpaper():
+    """Выбор обоев для Screen Wayland + кэш пути для блокировки экрана."""
+    wallpaper = pick_wallpaper()
+    if not wallpaper:
+        return None
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "last-wallpaper"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(f"{wallpaper}\n")
+    return wallpaper
 
 
 @lazy.function

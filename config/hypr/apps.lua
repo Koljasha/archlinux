@@ -39,7 +39,7 @@ place("telegram",   "^org[.]telegram[.]desktop$|^TelegramDesktop$", "9")
 -- Стол 10: удалённый доступ и Chrome
 place("remmina",    "^org[.]remmina[.]Remmina$|^remmina$", "10")
 place("freerdp",    "^xfreerdp$",            "10")
-place("gvncviewer", "^Gvncviewer$",          "10")
+place("gvncviewer", "^[Gg]vncviewer$",       "10")
 place("chrome",     "^google[-]chrome$|^Google[-]chrome$", "10")
 
 -- Плавающие окна (было for_window … floating enable).
