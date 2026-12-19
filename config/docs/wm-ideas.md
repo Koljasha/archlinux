@@ -46,6 +46,60 @@ Scrollable-tiling (колонки на бесконечной ленте). Вн�
 `blur true`) и скругления (`geometry-corner-radius`) — по снимку, проверить live.
 Модель окна другая — переработка раскладок.
 
+### niri + Waybar: план
+
+Niri не установлен; ниже — согласованный план, факты сверить live после
+установки (как §1 `wm-parity.md`). Модель: только скроллимые колонки по
+горизонтали; столы динамические и вертикальные (вверх/вниз), не 10
+фиксированных именованных — метки из `settings.sh` не эмулировать
+(отличие от §2.2 `wm-parity.md`). Waybar: нативные `niri/workspaces`
+(включая workspace-taskbar), `niri/window`, `niri/language` (есть в waybar
+0.16.0 локально); кастомные `wsbar.py`/`taskbar.py` в первом заходе не
+используем, порт на Niri IPC (`$NIRI_SOCKET`, `niri msg --json`) — только
+если стандартных модулей недостаточно.
+
+Раскладка: два окна рядом — горизонтальные колонки; вертикальный стек внутри
+колонки — `consume-window-into-column`, табы —
+`toggle-column-tabbed-display`; ширина — `default-column-width`/пресеты;
+плавающий слой есть. Overview — вертикальный стек горизонтальных полос
+столов (мониторы рядом), не свободная 2D-сетка. `maximize-column`/
+`maximize-window-to-edges`/`fullscreen-window` остаются в скролл-ленте
+(другие колонки рядом — горизонтальный скролл). Обсуждение #325 — Setup
+Showcase: готовых плагинов/скриптов под вертикальный скролл колонок и
+авто-раскладку 1/2/3 окна не найдено; упоминания vertical — столы/
+overview/вертикальный waybar, разная ширина/число — нативным конфигом.
+Если пользователь видел конкретный комментарий — проверить отдельно.
+
+Клавиши — только нативные действия, без выдумывания; сверить live:
+
+- `W-w` — `maximize-column` (полноширинная колонка ↔ обычная); `W-S-w` —
+  `switch-preset-column-width` (1/3→1/2→2/3, настраивается); `W-e` —
+  `toggle-column-tabbed-display`;
+- фокус/перенос: `W-h/l` — `focus-column-left/right`, `W-j/k` —
+  `focus-window-down/up`, `W-S-h/l` — перенос колонки/окна по горизонтали
+  (уточнить точное действие live), `W-S-j/k` — `move-window-down/up`;
+  `W-S-f` — `toggle-window-floating`, `W-C-f` — `fullscreen-window`;
+- прочие клавиши — те же скрипты/rofi-спавны, где у Niri есть нативное
+  действие; дефолты Niri (Mod+T alacritty, Mod+D fuzzel, Mod+W табы,
+  Mod+C center, Mod+Shift+F fullscreen, Mod+Shift+E quit и др.) поверх
+  канона §2.1 `wm-parity.md` не импортируем;
+- динамические столы: `W-1..0` только если нативная `focus-workspace N`
+  работает в установленной версии (включая 10), иначе — нативная
+  навигация, не выдумывать; `W-x`/`W-S-x` (rofi-меню столов) — позже,
+  если появится простой Niri-бэкенд в `workspaces.sh`, не приоритет;
+  `focus-workspace N` — live-проверка;
+- сабмапы не портируем: `W-S-space` (resize) и `W-C-space` (gaps) — нет,
+  рантайм-gaps нет; нативные действия ширины колонки/окна — позже;
+- `W-S-r` не биндим: Niri перезагружает конфиг сам (проверить live);
+  `toggle-windowed-fullscreen`, `move-window-*`, overview и др. — сверить
+  с установленной версией (в документации есть пометки next-release).
+
+Блокеры приёмки: русская раскладка и трекбол — прогнать все бинды из
+русской раскладки и кнопки/скролл/ускорение/чувствительность трекбола
+live (§2.1, §2.9 `wm-parity.md`); не работает — сессию не принимать до
+исправления. Общий чек-лист и замер iGPU — §7 `wm-parity.md` и заметка
+про smoke-чеклист ниже.
+
 ### dux-shell (Dux Modular Shell; ранее DMS)
 
 <https://github.com/duxlabs-dev/dux-shell> — оболочка на Quickshell (Go,
@@ -53,6 +107,11 @@ dux-qt-base) для Wayland-композиторов, не WM. Заменяет 
 swayidle, mako, fuzzel, polkit и обвязку: панель, лаунчер, уведомления,
 MPRIS, календарь, буфер, lock/idle, темизацию от обоев, плагины.
 Поддерживает niri/Hyprland/Sway и др. Лицензия MIT, пакет в Arch `extra`.
+Проверено: Quickshell/QML-оболочка, не композитор; поддерживает Hyprland 0.55+ (включая
+Lua-конфиг). Свои виджеты — QML-плагины в `~/.config/dms/plugins/`;
+раскладка — в widget editor / опциях виджета / добавлением в bar layout
+(точная схема JSON на монитор не найдена — не выдумывать). Конфиг —
+`settings.json` + `config.d`.
 Инвариант: оболочка сама владеет lock/idle/уведомлениями/буфером — `mako`/`dunst`
 вместе с ней не держать (иначе дубли уведомлений и блокировок).
 
@@ -63,8 +122,12 @@ Wayland-оболочка, не Dux/DMS: свой рендер на Wayland/OpenG
 конфиг TOML с hot reload и GUI-overrides. Даёт бары/виджеты, dock, лаунчер,
 control center, уведомления, обои, lock, session, буфер, OSD, трей, desktop
 widgets; композиторы — niri, Hyprland, Sway, Scroll, Mango, Labwc, dwl и др.
+Проверено: не композитор. Полный TOML-конфиг бара: позиция
+top/bottom/left/right, упорядоченные lanes start/center/end, несколько
+баров, пер-мониторные оверрайды/группы; свои виджеты — Luau-плагины или
+встроенные `text`/`custom_button`.
 Занимает те же слои, что Dux/DMS, — вместе их не ставить; сравнить и выбрать
-при переходе на оболочку (возможны и другие альтернативы). Лицензия MIT.
+при выборе shell-сессии (возможны и другие альтернативы). Лицензия MIT.
 
 ### waybar
 
@@ -105,8 +168,8 @@ Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ве
 
 | # | Проект | Стек / база | Композиторы | Arch | Мнение |
 |---|---|---|---|---|---|
-| 1–2 | Dux / DMS (`dux-shell`; бывший DankMaterialShell) | Quickshell + Go, QML | niri, Hyprland, Sway, Mango, labwc, Scroll, Miracle | extra | Основной кандидат на замену панели/оболочки, паритет с Noctalia; широкая поддержка, активен |
-| 1–2 | Noctalia | Wayland/OpenGL ES, без Qt/GTK | niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel | extra | Второй кандидат, паритет с Dux; легче по зависимостям, нативная пара с Umbriel |
+| 1–2 | Dux / DMS (`dux-shell`; бывший DankMaterialShell) | Quickshell + Go, QML | niri, Hyprland, Sway, Mango, labwc, Scroll, Miracle | extra | Кандидат в shell-сессию, паритет с Noctalia; широкая поддержка, активен |
+| 1–2 | Noctalia | Wayland/OpenGL ES, без Qt/GTK | niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel | extra | Кандидат в shell-сессию, паритет с Dux; легче по зависимостям, нативная пара с Umbriel |
 | 3 | Caelestia (`caelestia-shell`) | Quickshell | Hyprland | AUR | Очень активный, красивый; минус — Hyprland-only и AUR |
 | 4 | Wayle (`wayle` / `wayle-bin`) | Rust, GTK4, Relm4 | Hyprland, Niri, Mango (Sway планируется) | AUR | Новый преемник HyprPanel; перспективный, но молодой |
 | 5 | Ambxst | Python/Fabric | Hyprland | нет (скрипт установки) | Преемник Ax-Shell, активен; вне Arch/AUR, Hyprland-only — низкий приоритет |
@@ -118,7 +181,7 @@ Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ве
 
 | # | Проект | Стек / база | Композиторы | Arch | Мнение |
 |---|---|---|---|---|---|
-| 1 | Waybar | C++, GTK3, layer-shell | Sway, Hyprland, niri, River, DWL, Mango, Wayfire, Umbriel | extra | Текущая панель sway/Hyprland; замена — при выборе оболочки |
+| 1 | Waybar | C++, GTK3, layer-shell | Sway, Hyprland, niri, River, DWL, Mango, Wayfire, Umbriel | extra | Текущая панель sway/Hyprland, остаётся эталоном; shell-сессии — параллельно |
 | 2 | Ironbar | Rust, GTK4 | Sway, Hyprland (first-class), Niri (частично) | extra | Лучшая замена Waybar при его ограничениях; попапы, богатые модули, CSS |
 | 3 | nwg-panel | Python, GTK3 | Sway, Hyprland | extra | Есть GUI-настройка; тяжелее, GTK3, niri не заявлен |
 | 4 | SFWBar | C | stacking-композиторы (labwc и др.) | AUR | Активен, но под наш тайлинг/10 столов не подходит |
@@ -127,19 +190,20 @@ Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ве
 
 ### Интересные комбинации
 
-- Основной трек: `Hyprland + waybar` (текущее) →
-  `Hyprland + Dux/DMS или Noctalia` → `niri + выбранная оболочка`. Dux и
-  Noctalia — паритет 1–2 (очередь проверки, не вердикт): Dux шире по
-  композиторам, Noctalia легче по стеку (без Qt/GTK); вместе не ставить —
-  оболочки занимают одни слои (см. выше).
+- Параллельные сессии (очередь проверки, не вердикт): `Hyprland + waybar`
+  остаётся эталоном и не заменяется; shell-сессии `Hyprland + Dux/DMS` /
+  `Hyprland + Noctalia` проверяются отдельно, плюс `niri + waybar` первым
+  заходом. Dux и Noctalia — паритет 1–2 (Dux шире по композиторам,
+  Noctalia легче по стеку, без Qt/GTK); вместе не ставить — оболочки
+  занимают одни слои (см. выше).
 - **Caelestia** — красиво и очень активно, но только Hyprland + AUR; интересно
   как эксперимент на Hyprland, для niri не подходит.
 - **Wayle** — перспективный Rust/GTK4-шелл, преемник HyprPanel; AUR,
   поддерживает Hyprland/Niri/Mango, Sway заявлен «скоро». Молодой —
   наблюдаем.
 - **Umbriel + Noctalia** — нативная пара от одной команды, очень живая; можно
-  попробовать как отдельную связку после основного плана, но композитор
-  молодой (v1.1) и со своей моделью раскладок.
+  попробовать в отдельной shell-сессии, но композитор молодой (v1.1) и со
+  своей моделью раскладок.
 - **Scroll + waybar** — способ получить ленту, оставаясь в Sway-конфиге; AUR,
   форк Sway. Альтернатива niri, если niri не зайдёт из-за фиксированных
   10 столов.
@@ -157,12 +221,37 @@ Dux/DMS — бывший DankMaterialShell (`AvengeMedia/DankMaterialShell` ве
 Решение: это разные классы — dux-shell/Noctalia — оболочка целиком, waybar —
 только панель; инвариант владения слоями и запрет `mako`/`dunst` — в разделе
 `dux-shell` выше. Привязка к своим компонентам — плата за один стек. На уже
-настроенном Hyprland смена композитора при переходе на оболочку не нужна;
+настроенном Hyprland смена композитора в shell-сессии не нужна;
 Dux и Noctalia сравнивать как альтернативы одного класса (см. разделы выше).
 
 TODO: производительность оболочек на iGPU (Dux/QML Quickshell, Noctalia) ещё
-не мерилась — замерить до замены waybar; blur на iGPU проверен и выключен
+не мерилась — замерить до приёмки shell-сессии (Dux/Noctalia); blur на iGPU проверен и выключен
 (§3.5/§7.2 `wm-parity.md`).
+
+### Сессии для оболочек (Dux/DMS, Noctalia)
+
+Согласованный план. Waybar — хорошая рабочая панель и не заменяется;
+оболочки добавляются параллельно, а не вместо неё. Текущая
+`Wayland • Hyprland • Waybar` в `/usr/share/wayland-sessions/` остаётся
+рабочей эталонной сессией. Для шеллов — отдельные `.desktop` там же,
+например `Wayland • Hyprland • Dux`, `Wayland • Hyprland • Noctalia`, с
+`Exec=env HYPR_SHELL=dux|noctalia start-hyprland` (или wrapper): LightDM
+Xsession исполняет `Exec` как argv, не через shell — без `env`/обёртки
+переменная не передаётся. Стандарт полей сессии — §1 `wm-parity.md`.
+
+Общий Hyprland-конфиг, клавиши и обои не раздваиваются; ветвление по
+`HYPR_SHELL` в `scripts/autostart.sh` и `hyprland.lua` (как §2.6, §3.5
+`wm-parity.md`): не запускать waybar, `taskbar.py`/`wsbar.py` и `dunst`,
+запускать `dms run` / `noctalia`. Оболочка сама владеет bar/lock/idle/
+уведомлениями/буфером/OSD — `dunst` вместе с ней не держать (см. раздел
+dux-shell выше). Зависимые от старого стека бинды/действия (`W-Pause` →
+`lock`, `dunstctl`) адаптировать под команды оболочки или отключить; `WM_NAME`
+остаётся `hyprland`; env при необходимости импортировать в systemd --user
+(§2.6, §2.10 `wm-parity.md`). При упаковке сессионные файлы дублируются
+в `files/sessions/` слепка и копируются `packages` — отдельно, слепок не
+трогать без явной команды (§1, §4.3 `wm-parity.md`). Обе кандидатки пока
+не установлены; приёмка — по заметке про smoke-чеклист ниже и замеру iGPU
+(TODO выше).
 
 ## Критерии выбора (что болит в qtile-Wayland)
 
@@ -174,6 +263,11 @@ TODO: производительность оболочек на iGPU (Dux/QML Q
 - блокировка экрана по клавише (idle и автоблок не нужны);
 - шаринг экрана через портал;
 - сохранение привычных клавиш и структуры `~/.config` (см. `wm-parity.md` §2).
+
+На потом: перед приёмкой shell-сессии (Dux/Noctalia и т.п.) — отдельный
+smoke-чеклист shell-сессии под конкретный WM (без дублей баров/уведомлений, `W-C-b`, `W-c`,
+календарь, громкость/яркость, lock, столы, taskbar, переключение сессии
+LightDM) и замер iGPU (TODO выше); waybar-сессия остаётся эталоном.
 
 ## Что будет стоить переход
 
