@@ -514,9 +514,9 @@ autostart.sh; qtile Wayland — `common.startup_wallpaper()` в `config.py`/`Scr
 (до IPC-сокета, кэш для локера); sway и hyprland — `setbg.sh` в конфиге через
 `wm_set_wallpaper` + общий `swaybg` в `wm.sh` (один `swaybg` пользователя, лог
 `/tmp/swaybg.log`), фолбэк `setbg.sh`/sway — `WALLPAPER_DEFAULT`; при отказе
-`setbg.sh` у hyprland стартует напрямую `swaybg` с захардкоженным
-`/usr/share/backgrounds/archlinux/simple.png` (лог `/tmp/swaybg-hyprland.log`),
-не `WALLPAPER_DEFAULT`. Смена — `W-C-b` → `setbg.sh` без аргумента во всех WM.
+`setbg.sh` у hyprland стартует напрямую `swaybg` тоже с `WALLPAPER_DEFAULT` из
+`settings.sh` (лог `/tmp/swaybg-hyprland.log`). Смена — `W-C-b` → `setbg.sh`
+без аргумента во всех WM.
 
 ### 2.7 Терминалы и приложения
 
@@ -765,7 +765,7 @@ Lock — `swaylock` (обои из кэша, фолбэк
 `~/.config/hypr/hyprland.lua`, модули `require`: `appearance`, `input`,
 `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")` вызывает
 `~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и `setbg.sh`
-(случайные обои на старте; фолбэк swaybg simple.png). Утилита `layout-cycle.sh`
+(случайные обои на старте; фолбэк swaybg с `WALLPAPER_DEFAULT`). Утилита `layout-cycle.sh`
 (cycle|toggle-pair|icon) меняет раскладку
 текущего стола и глиф waybar: `icon` читает active из
 `$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (backend `hyprland`, active > 0),

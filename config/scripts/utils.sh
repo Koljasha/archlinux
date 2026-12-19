@@ -8,6 +8,18 @@ HERE=$(dirname "$(readlink -f "$0")")
 # shellcheck source=wm.sh
 source "$HERE/wm.sh"
 
+# Фолбэк обоев для блокировки: WALLPAPER_DEFAULT из settings.sh (парсер, не source —
+# как в setbg.sh). HERE вычислен через readlink выше.
+wallpaper_default() {
+    local value
+    value=$(sed -n 's/^set [$]WALLPAPER_DEFAULT "\(.*\)"$/\1/p' "$HERE/settings.sh")
+    [[ -n $value ]] || {
+        echo "utils.sh: не прочитать WALLPAPER_DEFAULT из $HERE/settings.sh" >&2
+        return 1
+    }
+    printf '%s\n' "$value"
+}
+
 if [[ $1 == 'desktop' ]]; then
 
     # свернуть|развернуть приложения на рабочем столе (для Openbox)
@@ -18,11 +30,11 @@ fi
 
 if [[ $1 == 'lock' ]]; then
 
-    # блокировка экрана; фон — текущие обои (кэш пишет setbg.sh)
+    # блокировка экрана; фон — текущие обои (кэш пишет setbg.sh), фолбэк — WALLPAPER_DEFAULT
     wallpaper_file=${XDG_CACHE_HOME:-$HOME/.cache}/last-wallpaper
     wallpaper=""
     [[ -s $wallpaper_file ]] && wallpaper=$(<"$wallpaper_file")
-    [[ -f $wallpaper ]] || wallpaper=/usr/share/backgrounds/archlinux/simple.png
+    [[ -f $wallpaper ]] || wallpaper=$(wallpaper_default) || exit 1
 
     if [[ ${XDG_SESSION_TYPE:-x11} == "wayland" ]]; then
         # i3lock — X11-локер, Wayland-сессию он не блокирует.
