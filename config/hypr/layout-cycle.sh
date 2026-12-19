@@ -9,8 +9,9 @@
 # Команды: cycle | toggle-pair | icon
 #   cycle       — W-w / клик Waybar: monocle <-> non-max текущей пары
 #   toggle-pair — W-S-w: смена пары; если не monocle, сразу смена non-max
-#   icon        — глиф текущей пары для Waybar, без перевода строки
-# Состояние пары: $state_dir/ws-<id>.pair (0600; каталог 0700, umask 077).
+#   icon        — глиф раскладки/пары для Waybar, без перевода строки:
+#                 monocle `\uf2d0`; non-max: tiling `\uf0db`, niri `\uf0c9`.
+# Состояние: $state_dir/ws-<id>.pair и ws-<id>.layout (0600; каталог 0700, umask 077).
 # Применение: hyprctl eval 'hl.workspace_rule({workspace="<id>", layout="...",
 #   gaps_in=3, gaps_out=...})' — replaceOrAdd+mergeLeft сохраняет default_name.
 # Живая проверка: запускать только в Hyprland-сессии.
@@ -37,7 +38,7 @@ cycle | toggle-pair | icon) ;;
     ;;
 esac
 
-# icon только читает и не должен создавать каталог; остальные режимы пишут пару.
+# icon только читает и не создаёт каталог; остальные пишут раскладку (`toggle-pair` — также пару).
 if [[ $mode != icon ]]; then
     if ! install -d -m 700 "$state_dir"; then
         printf '%s: не удалось создать каталог %s\n' "$0" "$state_dir" >&2
@@ -65,8 +66,34 @@ read_pair() {
     esac
 }
 
+read_layout() {
+    local file="$state_dir/ws-$1.layout" value
+    [[ -r $file ]] || return 1
+    value=$(<"$file")
+    case $value in
+    dwindle | scrolling | monocle) printf '%s\n' "$value" ;;
+    *) return 1 ;;
+    esac
+}
+
 write_pair() {
     local file="$state_dir/ws-$1.pair" tmp="$state_dir/ws-$1.pair.$$"
+    printf '%s\n' "$2" >"$tmp" || {
+        rm -f "$tmp"
+        return 1
+    }
+    chmod 600 "$tmp" || {
+        rm -f "$tmp"
+        return 1
+    }
+    mv -f "$tmp" "$file" || {
+        rm -f "$tmp"
+        return 1
+    }
+}
+
+write_layout() {
+    local file="$state_dir/ws-$1.layout" tmp="$state_dir/ws-$1.layout.$$"
     printf '%s\n' "$2" >"$tmp" || {
         rm -f "$tmp"
         return 1
@@ -87,7 +114,7 @@ signal_waybar() {
     pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true
 }
 
-# icon: только чтение; без сессии молча возвращаем глиф пары niri.
+# icon: только чтение; без состояния — фолбэк по номеру стола (niri/max).
 if [[ $mode == icon ]]; then
     re_backend='"backend"[[:space:]]*:[[:space:]]*"hyprland"'
     re_active='"active"[[:space:]]*:[[:space:]]*([0-9]+)'
@@ -107,6 +134,15 @@ if [[ $mode == icon ]]; then
     if ((icon_id == 0)); then
         icon_id=$(read_field id 2>/dev/null) || icon_id=0
         [[ $icon_id =~ ^[0-9]+$ ]] || icon_id=0
+    fi
+    layout=$(read_layout "$icon_id" 2>/dev/null) || layout=''
+    if [[ -z $layout ]]; then
+        # Старое состояние без .layout: фолбэк по номеру стола.
+        if ((icon_id >= 4)); then layout=monocle; else layout=scrolling; fi
+    fi
+    if [[ $layout == monocle ]]; then
+        printf '\uf2d0'
+        exit 0
     fi
     pair=$(read_pair "$icon_id" 2>/dev/null) || pair=niri
     if [[ $pair == tiling ]]; then
@@ -167,11 +203,15 @@ if ! hyprctl eval "$code" >/dev/null 2>&1; then
     exit 1
 fi
 
-# Пара сохраняется только после успешного применения; глиф обновляем сигналом.
+# Состояние сохраняется только после успешного применения; глиф обновляем сигналом.
+if ! write_layout "$id" "$layout"; then
+    printf '%s: не удалось сохранить раскладку стола %s\n' "$0" "$id" >&2
+    exit 1
+fi
 if [[ $mode == toggle-pair ]]; then
     if ! write_pair "$id" "$pair"; then
         printf '%s: не удалось сохранить пару стола %s\n' "$0" "$id" >&2
         exit 1
     fi
-    signal_waybar
 fi
+signal_waybar

@@ -339,10 +339,11 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     `tooltip: false`, `tooltip-format` не используется;
   - клики: `custom/menu` → `menu.sh`; `custom/layout` — у sway статичный глиф
     `printf ''` (`swaymsg layout toggle split tabbed`, эмуляция W-w; без
-    аргументов — W-e/split), у hyprland `layout-cycle.sh icon` (глиф пары:
-    tiling-max `\uf0db`, niri-max `\uf0c9`) и клик `layout-cycle.sh cycle`
-    (=W-w); у hyprland `signal: 10` (SIGRTMIN+10): `cycle`/`toggle-pair` шлют
-    его waybar, и глиф пары меняется сразу (не только раз в секунду);
+    аргументов — W-e/split), у hyprland `layout-cycle.sh icon`: monocle
+    `\uf2d0` (Max), non-max — пара tiling `\uf0db` / niri `\uf0c9`; клик
+    `layout-cycle.sh cycle` (=W-w); у hyprland `signal: 10` (SIGRTMIN+10):
+    `cycle`/`toggle-pair` шлют его waybar при смене пары, `wsbar.py` — при
+    смене активного стола; `interval: 3600`, опроса раз в секунду нет;
     `custom/workspaces` (`printf ''`) — левый `workspaces.sh change`,
     правый `move`; `sway/mode`/`hyprland/submap` — нативные режимы; слоты
     taskbar — левый `taskbar.py click N` (см. ниже), средний/правый — без
@@ -454,8 +455,8 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
 
   - файлы `~/.config/waybar/wsbar.py` (watcher + `render N`/`click N`) и тот же
     `slot-cat.sh wsbar N` в `exec` слотов `custom/ws-0..9`; сигнал 11
-    (SIGRTMIN+11; 8 — обновления, 9 — taskbar, 10 — layout у hyprland);
-    состояние в
+    (SIGRTMIN+11; 8 — обновления, 9 — taskbar, 10 — layout у hyprland), а при
+    смене активного стола — и 10 для `custom/layout`; состояние в
     `$XDG_RUNTIME_DIR/waybar-wsbar/` (atomically, `watch.pid` после снимка);
   - только существующие столы (у hyprland non-persistent), имя печатается
     дословно; активный важнее urgent. Sway urgent берёт из JSON `swaymsg`
@@ -770,7 +771,9 @@ Lock — `swaylock` (обои из кэша, фолбэк
 текущего стола и глиф waybar: `icon` читает active из
 `$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (backend `hyprland`, active > 0),
 фолбэк — `hyprctl -j activeworkspace` + jq, и не создаёт каталог состояния
-(пишут пару только `cycle`/`toggle-pair`).
+(`.pair` и `.layout` пишут только `cycle`/`toggle-pair`); без `.layout` глиф:
+1–3 — non-max по `.pair` (по умолчанию niri `\uf0c9`, при tiling `\uf0db`),
+4–10 — monocle `\uf2d0`.
 
 - `appearance.lua`: iGPU Intel HD 610 (Kaby Lake-U GT1, 4 потока, 7.7 ГБ) —
   blur выключен, анимации выключены, `rounding=5`, `shadow range=8`,
@@ -795,7 +798,8 @@ Lock — `swaylock` (обои из кэша, фолбэк
   `default_name`; `W-w` — цикл текущей пары (max ↔ nonmax), `W-S-w` — смена
   пары niri-max ↔ tiling-max (в monocle остаётся monocle, в nonmax сразу
   меняется scrolling ↔ dwindle),
-  `W-e` — `group.toggle`. Глиф пары: tiling-max `\uf0db`, niri-max `\uf0c9`;
+  `W-e` — `group.toggle`. Глиф: monocle (Max) `\uf2d0`; non-max — tiling
+  `\uf0db`, niri `\uf0c9`; состояние стола — `.pair` (пара) и `.layout`.
 - `apps.lua`: правила `initial_class` (RE2) назначают столы 4/5/7/8/9/10 через
   `workspace = ws .. " silent"` (без перевода фокуса), например `gvncviewer`
   (`^[Gg]vncviewer$`) — стол 10; плавающие правила
