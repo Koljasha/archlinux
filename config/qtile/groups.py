@@ -84,6 +84,7 @@ layouts = [
         border_normal_stack=[colors["dark_gray"], colors["dark_gray"]],
         border_width=1,
         margin=3,
+        grow_amount=5,
     ),
     layout.Max(margin=1),
 ]
@@ -104,5 +105,3 @@ floating_layout = layout.Floating(
     border_normal=[colors["dark_gray"], colors["dark_gray"]],
     border_width=1,
 )
-
-

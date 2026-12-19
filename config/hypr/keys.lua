@@ -118,10 +118,10 @@ for _, d in ipairs(keys_dir) do
     hl.bind(mod .. " + SHIFT + " .. d[2], hl.dsp.window.move({ direction = dir }))
 end
 
--- Размер: W-C-arrows/hjkl (dy > 0 — увеличить высоту, как sway grow height).
+-- Размер: W-C-arrows/hjkl (шаг 5px; dy > 0 — увеличить высоту, как sway grow height).
 local resize = {
-    { "Left",  "H", -2,  0 }, { "Right", "L",  2,  0 },
-    { "Down",  "J",  0,  2 }, { "Up",    "K",  0, -2 },
+    { "Left",  "H", -5,  0 }, { "Right", "L",  5,  0 },
+    { "Down",  "J",  0,  5 }, { "Up",    "K",  0, -5 },
 }
 for _, r in ipairs(resize) do
     local d = { x = r[3], y = r[4], relative = true }

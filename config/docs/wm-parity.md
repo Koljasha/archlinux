@@ -141,6 +141,10 @@ i3, openbox, sway, hyprland — и так же для любой **будуще�
 | Скретчпад | `W-BackSpace` — показать; `W-S-BackSpace` — move to scratchpad / `special:scratchpad` (sway, i3, hyprland) |
 | Мышь с клавиатуры | `W-Home` (режим) |
 
+Шаг ресайза — 5 px: `W-C-hjkl/arrows` и `W-S-space` (режим) во всех WM с
+ресайзом (sway/i3 — `px`, Hyprland ±5, qtile Columns `grow_amount=5`); в
+Openbox инкрементального ресайза нет. Отступы (gaps) меняются ±5 (§2.1.1).
+
 `W-Pause` — единая блокировка экрана во всех WM (`utils.sh lock`: i3lock в
 X11, swaylock в Wayland). Блокировка клавиатуры (`kblock.py`, `W-S-Pause`) —
 только X11; в sway не биндится. Все `bindsym` sway используют `--to-code`
@@ -819,7 +823,7 @@ Lock — `swaylock` (обои из кэша, фолбэк
   `m±1` в пределах монитора,
   `A-C-Down/Up` — `workspaces.sh move-prev|move-next`; перенос окна
   `hl.dsp.window.move` по умолчанию уводит фокус (`follow=true`), как в sway.
-  Сабмап resize использует статичные шаги; только сабмап gaps читает
+  Сабмап resize использует статичные шаги 5 px (канон §2.1); только сабмап gaps читает
   `hl.get_config("general.gaps_in")` как CssGap-таблицу;
 - панель и вотчеры — §2.5, контракт скриптов — §2.3, проверка — §7.2.
 
