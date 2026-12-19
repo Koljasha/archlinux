@@ -6,11 +6,10 @@
 # Пара по умолчанию — niri-max; столы 1-3 стартуют в scrolling, 4-10 — в
 # monocle (эти значения заданы в workspaces.lua, здесь только переключения).
 #
-# Команды: cycle | toggle-pair | icon
+# Команды: cycle | toggle-pair
 #   cycle       — W-w / клик Waybar: monocle <-> non-max текущей пары
 #   toggle-pair — W-S-w: смена пары; если не monocle, сразу смена non-max
-#   icon        — глиф раскладки/пары для Waybar, без перевода строки:
-#                 monocle `\uf2d0`; non-max: tiling `\uf0db`, niri `\uf0c9`.
+# Глиф для Waybar отдаёт ~/.config/waybar/layout.sh icon hyprland (только чтение).
 # Состояние: $state_dir/ws-<id>.pair и ws-<id>.layout (0600; каталог 0700, umask 077).
 # Применение: hyprctl eval 'hl.workspace_rule({workspace="<id>", layout="...",
 #   gaps_in=3, gaps_out=...})' — replaceOrAdd+mergeLeft сохраняет default_name.
@@ -22,28 +21,20 @@ set -u
 umask 077
 
 state_dir="${XDG_RUNTIME_DIR:-/tmp}/hyprland-layout-cycle"
-# Быстрый путь для icon: состояние Waybar (backend/active), чтение без форков.
-# Фолбэк совпадает с wsbar.py Store.default(): XDG_CACHE_HOME либо ~/.cache.
-wsbar_state="${XDG_RUNTIME_DIR:-/tmp}/waybar-wsbar/state.json"
-if [[ -z ${XDG_RUNTIME_DIR:-} ]]; then
-    wsbar_state="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar/state.json"
-fi
 mode=${1:-cycle}
 
 case $mode in
-cycle | toggle-pair | icon) ;;
+cycle | toggle-pair) ;;
 *)
-    printf 'Использование: %s [cycle|toggle-pair|icon]\n' "$0" >&2
+    printf 'Использование: %s [cycle|toggle-pair]\n' "$0" >&2
     exit 2
     ;;
 esac
 
-# icon только читает и не создаёт каталог; остальные пишут раскладку (`toggle-pair` — также пару).
-if [[ $mode != icon ]]; then
-    if ! install -d -m 700 "$state_dir"; then
-        printf '%s: не удалось создать каталог %s\n' "$0" "$state_dir" >&2
-        exit 1
-    fi
+# Обе команды пишут раскладку (`toggle-pair` — также пару).
+if ! install -d -m 700 "$state_dir"; then
+    printf '%s: не удалось создать каталог %s\n' "$0" "$state_dir" >&2
+    exit 1
 fi
 
 # Поля activeworkspace: id и tiledLayout (проверено в исходниках 0.57.2).
@@ -114,45 +105,6 @@ signal_waybar() {
     pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true
 }
 
-# icon: только чтение; без состояния — фолбэк по номеру стола (niri/max).
-if [[ $mode == icon ]]; then
-    re_backend='"backend"[[:space:]]*:[[:space:]]*"hyprland"'
-    re_active='"active"[[:space:]]*:[[:space:]]*([0-9]+)'
-    icon_id=0
-    if [[ -r $wsbar_state ]]; then
-        state_json=$(<"$wsbar_state")
-        if [[ $state_json =~ $re_backend ]]; then
-            if [[ $state_json =~ $re_active ]]; then
-                candidate=${BASH_REMATCH[1]}
-                if [[ $candidate =~ ^[0-9]+$ ]] && ((10#$candidate > 0)); then
-                    icon_id=$((10#$candidate))
-                fi
-            fi
-        fi
-    fi
-    # Нет валидного active из state.json — прежний путь через hyprctl + jq.
-    if ((icon_id == 0)); then
-        icon_id=$(read_field id 2>/dev/null) || icon_id=0
-        [[ $icon_id =~ ^[0-9]+$ ]] || icon_id=0
-    fi
-    layout=$(read_layout "$icon_id" 2>/dev/null) || layout=''
-    if [[ -z $layout ]]; then
-        # Старое состояние без .layout: фолбэк по номеру стола.
-        if ((icon_id >= 4)); then layout=monocle; else layout=scrolling; fi
-    fi
-    if [[ $layout == monocle ]]; then
-        printf '\uf2d0'
-        exit 0
-    fi
-    pair=$(read_pair "$icon_id" 2>/dev/null) || pair=niri
-    if [[ $pair == tiling ]]; then
-        printf '\uf0db'
-    else
-        printf '\uf0c9'
-    fi
-    exit 0
-fi
-
 id=$(read_field id 2>/dev/null) || {
     printf '%s: не удалось получить id текущего стола\n' "$0" >&2
     exit 1
@@ -203,7 +155,7 @@ if ! hyprctl eval "$code" >/dev/null 2>&1; then
     exit 1
 fi
 
-# Состояние сохраняется только после успешного применения; глиф обновляем сигналом.
+# Состояние сохраняется только после успешного применения; глиф обновляем сигналом 10.
 if ! write_layout "$id" "$layout"; then
     printf '%s: не удалось сохранить раскладку стола %s\n' "$0" "$id" >&2
     exit 1

@@ -47,13 +47,15 @@
     "custom/ws-9"
   ],
 
-  // Раскладка окон: клик эмулирует W-w (split↔tabbed, tiling↔tabs).
-  // `swaymsg layout toggle` без аргументов = W-e/split.
+  // Раскладка: адаптер Waybar — waybar/layout.sh; иконка динамическая:
+  // tiling `\uf0db`, вкладки/стопка `\uf0c9`; клик эмулирует W-w (split↔tabbed)
+  // и обновляет иконку сигналом 10 (SIGRTMIN+10), как и смена стола в wsbar.py.
   "custom/layout": {
-    "exec": "printf ''",
+    "exec": "/home/koljasha/.config/waybar/layout.sh icon sway",
     "interval": 3600,
+    "signal": 10,
     "format": "{}  ",
-    "on-click": "swaymsg layout toggle split tabbed",
+    "on-click": "/home/koljasha/.config/waybar/layout.sh click sway",
     "tooltip": false
   },
 

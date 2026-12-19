@@ -4,8 +4,8 @@
 Только стандартная библиотека. Бэкенд: WSBAR_BACKEND, иначе env
 (HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK). Наблюдатель слушает события WM, снимает
 состояние (Hyprland — socket1 с фолбэком на hyprctl, Sway — swaymsg) и пишет слоты
-и state.json атомарно; Waybar обновляется сигналом SIGRTMIN+11 (слоты), а у Hyprland
-ещё и SIGRTMIN+10 (custom/layout при смене активного стола). CLI:
+и state.json атомарно; Waybar обновляется сигналами SIGRTMIN+11 (слоты) и
+SIGRTMIN+10 (custom/layout при смене активного стола, Hyprland и Sway). CLI:
 watch / render N / click N. Клик по активному столу — на предыдущий.
 """
 
@@ -26,8 +26,8 @@ from typing import Any
 SLOT_COUNT = 10
 DEBOUNCE_SECONDS = 0.005
 WAYBAR_SIGNAL = int(signal.SIGRTMIN) + 11
-# SIGRTMIN+11 — слоты wsbar; SIGRTMIN+10 — custom/layout у Hyprland
-# (иконка monocle/niri/tiling при смене активного стола).
+# SIGRTMIN+11 — слоты wsbar; SIGRTMIN+10 — custom/layout у Hyprland и Sway
+# (иконка раскладки при смене активного стола).
 WAYBAR_LAYOUT_SIGNAL = int(signal.SIGRTMIN) + 10
 EMPTY_PAYLOAD: dict[str, Any] = {"text": "", "class": []}
 SWAY_NUMBER = re.compile(r"^(\d+)")  # ведущий номер в имени стола sway
@@ -457,11 +457,11 @@ class Store:
 
 
 def signal_waybar() -> None:
-    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland (8/9 — др. модули)."""
+    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland/Sway (8/9 — др. модули)."""
     if os.environ.get("WSBAR_NO_SIGNAL"):
         return  # тестовый хук: не трогать Waybar
     signals = [WAYBAR_SIGNAL]
-    if select_backend() == "hyprland":
+    if select_backend() in ("hyprland", "sway"):
         signals.append(WAYBAR_LAYOUT_SIGNAL)  # иконка стола обновляется сразу
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():

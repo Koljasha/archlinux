@@ -55,11 +55,9 @@
   },
 
   // Раскладка окон: как polybar i3_layout; клик эмулирует W-w.
-  // exec/format/иконка общие; on-click задаётся точкой входа:
-  // sway — swaymsg layout toggle split tabbed;
-  // hyprland — ~/.config/hypr/layout-cycle.sh cycle.
+  // Формат/интервал общие; иконку, сигнал и on-click задают точки входа через
+  // ~/.config/waybar/layout.sh (WM-логика — в ~/.config/sway/ и ~/.config/hypr/).
   "custom/layout": {
-    "exec": "printf ''",
     "interval": 3600,
     "format": "{}  ",
     "tooltip": false

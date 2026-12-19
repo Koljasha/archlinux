@@ -137,7 +137,7 @@ i3, openbox, sway, hyprland — и так же для любой **будуще�
 | Столы 1..10 / перенести | `W-1..W-0` / `W-S-1..W-S-0` |
 | Соседний стол | `A-C-Left/Right`, `A-C-h/l` |
 | Перенос окна на соседний стол (все 10) | `A-C-Down/Up`, `A-C-j/k` |
-| Раскладки | `W-w` — split↔tabbed (sway/i3), у hyprland — цикл пары max↔nonmax; `W-S-w` — split v (sway/i3) / смена пары (hyprland); `W-C-w` — split h (sway/i3); `W-e` — split orientation (sway/i3) / `group.toggle` (hyprland) |
+| Раскладки | `W-w` — split↔tabbed (sway/i3; в sway через `waybar/layout.sh click sway`), у hyprland — цикл пары max↔nonmax; `W-S-w` — split v (sway/i3) / смена пары (hyprland); `W-C-w` — split h (sway/i3); `W-e` — split orientation (sway/i3) / `group.toggle` (hyprland) |
 | Скретчпад | `W-BackSpace` — показать; `W-S-BackSpace` — move to scratchpad / `special:scratchpad` (sway, i3, hyprland) |
 | Мышь с клавиатуры | `W-Home` (режим) |
 
@@ -154,11 +154,13 @@ X11, swaylock в Wayland). Блокировка клавиатуры (`kblock.py
 эталон, не баг. `A-C-Down/Up` (и j/k) переносят активное окно по всем 10
 именованным столам с заворотом: в i3 — `~/.config/i3/move_window.sh left|right`
 (метки из settings.sh), в sway/hyprland — `workspaces.sh move-prev|move-next`.
-`W-w` задан явным
-списком, но порядок токенов различается: sway 1.12 — `layout toggle split tabbed`,
-i3 4.25.1 — `layout toggle tabbed split` (в i3 `split` первым переключает
-ориентацию, как `W-e`). stacking убран из цикла в обеих WM, доступен командой
-`layout stacking`; клики polybar/waybar повторяют команду своей WM. `W-C-f` —
+`W-w` задан явным списком, но порядок токенов различается: sway 1.12 —
+`layout toggle split tabbed`, i3 4.25.1 — `layout toggle tabbed split` (в i3
+`split` первым переключает ориентацию, как `W-e`). В sway и `W-w`, и клик waybar
+идут через `waybar/layout.sh click sway` (внутри тот же `layout toggle`), поэтому
+иконка обновляется сигналом 10 сразу. stacking убран из цикла в обеих WM,
+доступен командой `layout stacking`; клики polybar/waybar повторяют команду своей
+WM. `W-C-f` —
 fullscreen toggle, `W-S-f` — floating toggle. В sway X11-only-клавиши
 не биндятся (`W-C-r`, `W-p`, `xkill`, `W-C-m`/`W-S-m`, `W-d`, `W-Home`,
 `kblock`/`W-S-Pause`); замены и исключения — §3.4 и §5.
@@ -301,7 +303,7 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
   часы; трей — справа. Имена — в `base.ini`, `modules-left` — в `<wm>.conf`.
 - **Клики:** столы — `workspaces.sh change|move`; раскладка — `i3_layout`
   (polybar: `i3-msg layout toggle tabbed split`) и `custom/layout` (waybar:
-  `swaymsg layout toggle split tabbed`) эмулируют W-w; громкость — mute/меню/
+  `waybar/layout.sh click sway|hyprland`) эмулируют W-w; громкость — mute/меню/
   шаг (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
   диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
   `MouseDPrimary`), календарь — одиночный левый.
@@ -337,13 +339,14 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     вид, только существующие столы, urgent и клик по активному — на предыдущий;
   - `tooltip: false` у всех модулей, где опция есть; у слотов taskbar и wsbar
     `tooltip: false`, `tooltip-format` не используется;
-  - клики: `custom/menu` → `menu.sh`; `custom/layout` — у sway статичный глиф
-    `printf ''` (`swaymsg layout toggle split tabbed`, эмуляция W-w; без
-    аргументов — W-e/split), у hyprland `layout-cycle.sh icon`: monocle
-    `\uf2d0` (Max), non-max — пара tiling `\uf0db` / niri `\uf0c9`; клик
-    `layout-cycle.sh cycle` (=W-w); у hyprland `signal: 10` (SIGRTMIN+10):
-    `cycle`/`toggle-pair` шлют его waybar при смене пары, `wsbar.py` — при
-    смене активного стола; `interval: 3600`, опроса раз в секунду нет;
+  - клики: `custom/menu` → `menu.sh`; `custom/layout` (обе точки входа) —
+    `~/.config/waybar/layout.sh icon|click sway|hyprland`: Waybar-сторона в
+    `waybar/`, WM-логика — в `~/.config/sway/` и `~/.config/hypr/`. Sway:
+    split → `\uf0db`, tabbed/stacked → `\uf0c9`, клик и W-w —
+    `swaymsg layout toggle split tabbed`; Hyprland: `\uf2d0`/`\uf0db`/`\uf0c9`,
+    клик — `layout-cycle.sh cycle` (=W-w). `signal: 10` (SIGRTMIN+10) у обеих
+    точек входа: `layout-cycle.sh`/helper и `wsbar.py` (вместе с 11) при смене
+    видимого состояния; `interval: 3600`, опроса раз в секунду нет;
     `custom/workspaces` (`printf ''`) — левый `workspaces.sh change`,
     правый `move`; `sway/mode`/`hyprland/submap` — нативные режимы; слоты
     taskbar — левый `taskbar.py click N` (см. ниже), средний/правый — без
@@ -455,8 +458,8 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
 
   - файлы `~/.config/waybar/wsbar.py` (watcher + `render N`/`click N`) и тот же
     `slot-cat.sh wsbar N` в `exec` слотов `custom/ws-0..9`; сигнал 11
-    (SIGRTMIN+11; 8 — обновления, 9 — taskbar, 10 — layout у hyprland), а при
-    смене активного стола — и 10 для `custom/layout`; состояние в
+    (SIGRTMIN+11; 8 — обновления, 9 — taskbar, 10 — layout у hyprland и sway), а
+    при смене видимого состояния — и 10 для `custom/layout`; состояние в
     `$XDG_RUNTIME_DIR/waybar-wsbar/` (atomically, `watch.pid` после снимка);
   - только существующие столы (у hyprland non-persistent), имя печатается
     дословно; активный важнее urgent. Sway urgent берёт из JSON `swaymsg`
@@ -728,7 +731,8 @@ Sway принят пользователем после живой сессии.
   `$dark_gray_alpha=#222222bf` (нефокус) — 25 % прозрачности; Sway понимает
   `#RRGGBBAA`, i3 — НЕТ (X11 24-bit frame buffer игнорирует alpha), поэтому
   `i3/appearance.conf` оставлен без alpha. Рамка/текст/urgent — без изменений;
-  W-w (`split↔tabbed`) и `custom/layout` со статичным глифом остались прежними;
+  W-w (`split↔tabbed`) и `custom/layout` (динамический глиф от
+  `waybar/layout.sh`) сохранены;
   столы — кастомные `custom/ws-*`, а не нативные `sway/workspaces` (§2.5);
 - `apps.conf` — пары assign/for_window `app_id` (native Wayland) + `class`
   (XWayland): pcmanfm, obsidian, firefox, vlc, transmission, VirtualBox,
@@ -766,14 +770,13 @@ Lock — `swaylock` (обои из кэша, фолбэк
 `~/.config/hypr/hyprland.lua`, модули `require`: `appearance`, `input`,
 `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")` вызывает
 `~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и `setbg.sh`
-(случайные обои на старте; фолбэк swaybg с `WALLPAPER_DEFAULT`). Утилита `layout-cycle.sh`
-(cycle|toggle-pair|icon) меняет раскладку
-текущего стола и глиф waybar: `icon` читает active из
-`$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (backend `hyprland`, active > 0),
-фолбэк — `hyprctl -j activeworkspace` + jq, и не создаёт каталог состояния
-(`.pair` и `.layout` пишут только `cycle`/`toggle-pair`); без `.layout` глиф:
-1–3 — non-max по `.pair` (по умолчанию niri `\uf0c9`, при tiling `\uf0db`),
-4–10 — monocle `\uf2d0`.
+(случайные обои на старте; фолбэк swaybg с `WALLPAPER_DEFAULT`). Утилита
+`layout-cycle.sh` (cycle|toggle-pair) меняет раскладку текущего стола и пишет
+`.pair`/`.layout`; глиф waybar (read-only) отдаёт `waybar/layout.sh icon hyprland`:
+быстрый путь читает active из `$XDG_RUNTIME_DIR/waybar-wsbar/state.json`
+(backend `hyprland`, active > 0), фолбэк — `hyprctl -j activeworkspace` + jq,
+без создания каталога состояния; без `.layout` глиф: 1–3 — non-max по `.pair`
+(по умолчанию niri `\uf0c9`, при tiling `\uf0db`), 4–10 — monocle `\uf2d0`.
 
 - `appearance.lua`: iGPU Intel HD 610 (Kaby Lake-U GT1, 4 потока, 7.7 ГБ) —
   blur выключен, анимации выключены, `rounding=5`, `shadow range=8`,
@@ -816,7 +819,13 @@ Lock — `swaylock` (обои из кэша, фолбэк
   (правая панель ranger; работает при полном и разбитом окне). Причина: свои
   `/keyword windowrule ...` и `/dispatch movewindowpixel ...` ueberzugpp через
   старый IPC в Hyprland 0.57 Lua не исполняются — иначе tiled/fullscreen и
-  кража фокуса. Sway не затронут правилом; фильтр слотов — §2.5;
+  кража фокуса. Перед запуском внешнего приложения (например VLC) плагин
+  `~/.config/ranger/plugins/clear_preview.py` (хук `execute.before`) снимает
+  превью и на ~1.5 с выключает его отрисовку, чтобы floating-окно ueberzugpp
+  не оставалось поверх приложения: главный цикл ranger иначе отправил бы `add`
+  повторной перерисовкой. Настройка восстанавливается фоновым таймером, превью
+  возвращается при следующей перерисовке. На X11/Qtile это безвредно.
+  Sway не затронут правилом; фильтр слотов — §2.5;
 - `keys.lua`: канон §2.1 (X11-only-клавиши не биндятся); `A-Tab` —
   `cycle_next({tiled=true})` (через layoutmsg работает и в monocle),
   `W-Tab` — rofi window chooser; `W-Up/Down` (k/j) — в группе prev/next, в monocle
@@ -1083,8 +1092,9 @@ Wayland), русскую и английскую раскладки, клави�
 - Горячий путь панели: метрики `slot-cat.sh`, вотчеры (IPC/debounce/пропуск
   неизменившегося, без `activewindow*`) — канон §2.5.
 - Замеры аудита env-скриптов (до/после, мс): `wm_name` 50→12, `memory.sh`
-  192→6 (htop-формат), громкость 39→20, vpn 23→15, `layout-cycle.sh icon`
-  19→5; раскладка waybar — нативные модули, 0 опросов. Правило: не запускать
+  192→6 (htop-формат), громкость 39→20, vpn 23→15, иконка раскладки (теперь
+  `waybar/layout.sh icon`) 19→5; раскладка waybar — нативные модули, 0 опросов.
+  Правило: не запускать
   subprocess в горячем пути, читать IPC сокетами, debounce/пропуск
   неизменившегося состояния; мерить до/после, без изменения поведения.
 

@@ -46,16 +46,16 @@
     "custom/ws-9"
   ],
 
-  // Раскладка: иконка отдаёт layout-cycle.sh icon (пара modes на стол),
-  // клик — cycle (=W-w). Без polling: interval 3600, как в base.jsonc;
-  // обновление по сигналу 10 (SIGRTMIN+10) от layout-cycle.sh и от wsbar.py
+  // Раскладка: адаптер Waybar — waybar/layout.sh (иконка/клик), WM-логика —
+  // в ~/.config/hypr/layout-cycle.sh. Клик = cycle (=W-w). Без polling:
+  // interval 3600; сигнал 10 (SIGRTMIN+10) от layout-cycle.sh и от wsbar.py
   // при смене активного стола.
   "custom/layout": {
-    "exec": "/home/koljasha/.config/hypr/layout-cycle.sh icon",
+    "exec": "/home/koljasha/.config/waybar/layout.sh icon hyprland",
     "interval": 3600,
     "signal": 10,
     "format": "{}  ",
-    "on-click": "/home/koljasha/.config/hypr/layout-cycle.sh cycle",
+    "on-click": "/home/koljasha/.config/waybar/layout.sh click hyprland",
     "tooltip": false
   },
 
