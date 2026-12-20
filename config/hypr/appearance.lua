@@ -29,7 +29,10 @@ hl.config({
         rounding = 5, -- picom corner-radius = 5
         active_opacity   = 1.0,
         inactive_opacity = 1.0,
-        dim_inactive     = false,
+        -- Неактивные окна затемняются на ~20 % (было 35 %); превью ueberzugpp
+        -- исключено правилом no_dim=true в apps.lua (остаётся полной яркости).
+        dim_inactive     = true,
+        dim_strength     = 0.20,
 
         shadow = {
             enabled      = true,
@@ -40,13 +43,12 @@ hl.config({
 
         blur = { enabled = false }, -- iGPU: не включать без замера FPS
 
-        -- Анимации выключены на старте. Живая проверка: лёгкий fade можно
-        -- включить отдельно (animations.enabled=true + только fade*),
-        -- но motion_blur/glow/borderangle и прочие тяжёлые эффекты — нет.
+        -- Анимации/fade отключены; blur/glow выключены. slide/popin/workspaces/
+        -- layers/border/loop и motion_blur/borderangle — не включать.
     },
 
     animations = {
-        enabled = false,
+        enabled = false, -- анимации/fade полностью отключены
     },
 
     dwindle = {

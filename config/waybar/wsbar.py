@@ -456,8 +456,52 @@ class Store:
                 pass
 
 
+def _status_text(pid: int) -> str | None:
+    """Содержимое /proc/<pid>/status; исчезновение процесса/ошибка -> None."""
+    try:
+        return Path(f"/proc/{int(pid)}/status").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
+def _sig_caught_in(status: str, sig: int) -> bool:
+    """Бит sig-1 в маске SigCgt статуса: обработчик сигнала уже установлен."""
+    for line in status.splitlines():
+        if line.startswith("SigCgt:"):
+            try:
+                mask = int(line.split(":", 1)[1].strip(), 16)
+            except ValueError:
+                return False  # битая маска — не шлём сигнал
+            return bool(mask & (1 << (sig - 1)))
+    return False  # поля нет (гонка чтения) — считаем неготовым
+
+
+def wait_for_handlers(
+    pid: int, signals: list[int], timeout: float = 1.0, step: float = 0.02
+) -> bool:
+    """Ждать до ~1 с установки всех обработчиков signals у pid; исчезновение -> False.
+
+    Свежий Waybar держит SigCgt=0 первые ~150 мс: +11/+10 с действием по
+    умолчанию убили бы его до установки обработчиков (лог 0 байт).
+    """
+    attempts = max(1, int(timeout / step))
+    for attempt in range(attempts):
+        status = _status_text(pid)
+        if status is None:  # процесс исчез во время ожидания
+            return False
+        if all(_sig_caught_in(status, sig) for sig in signals):
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(step)
+    return False
+
+
 def signal_waybar() -> None:
-    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland/Sway (8/9 — др. модули)."""
+    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland/Sway (8/9 — др. модули).
+
+    Оба сигнала шлём только после установки обработчиков: ждём SigCgt до ~1 с,
+    чтобы не убить только что стартовавший Waybar. Порядок — [11, 10].
+    """
     if os.environ.get("WSBAR_NO_SIGNAL"):
         return  # тестовый хук: не трогать Waybar
     signals = [WAYBAR_SIGNAL]
@@ -471,9 +515,12 @@ def signal_waybar() -> None:
                 continue
         except (OSError, UnicodeError):
             continue
+        pid = int(entry.name)
+        if not wait_for_handlers(pid, signals):
+            continue  # процесс исчез или обработчики так и не появились
         for sig in signals:
             try:
-                os.kill(int(entry.name), sig)
+                os.kill(pid, sig)
             except (ProcessLookupError, PermissionError):
                 break  # процесс исчез: следующий сигнал уже не нужен
 

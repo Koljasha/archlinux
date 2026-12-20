@@ -68,6 +68,8 @@ hl.window_rule({
     no_focus = true,
     no_follow_mouse = true,
     no_anim = true,
+    -- превью остаётся полной яркости: dim_inactive его не затемняет
+    no_dim = true,
     border_size = 0,
     rounding = 0,
     no_blur = true,

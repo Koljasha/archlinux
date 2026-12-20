@@ -802,8 +802,50 @@ def has_live_watcher(store: Store) -> bool:
         return True
 
 
+def _status_text(pid: int) -> str | None:
+    """Содержимое /proc/<pid>/status; исчезновение процесса/ошибка -> None."""
+    try:
+        return Path(f"/proc/{int(pid)}/status").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
+def _sig_caught_in(status: str, sig: int) -> bool:
+    """Бит sig-1 в маске SigCgt статуса: обработчик сигнала уже установлен."""
+    for line in status.splitlines():
+        if line.startswith("SigCgt:"):
+            try:
+                mask = int(line.split(":", 1)[1].strip(), 16)
+            except ValueError:
+                return False  # битая маска — не шлём сигнал
+            return bool(mask & (1 << (sig - 1)))
+    return False  # поля нет (гонка чтения) — считаем неготовым
+
+
+def wait_for_handler(pid: int, sig: int, timeout: float = 1.0, step: float = 0.02) -> bool:
+    """Ждать до ~1 с установки обработчика sig у pid; исчезновение -> False.
+
+    Свежий Waybar первые ~150 мс держит SigCgt=0: сигнал с действием по
+    умолчанию убил бы его до установки обработчика (лог 0 байт).
+    """
+    attempts = max(1, int(timeout / step))
+    for attempt in range(attempts):
+        status = _status_text(pid)
+        if status is None:  # процесс исчез во время ожидания
+            return False
+        if _sig_caught_in(status, sig):
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(step)
+    return False
+
+
 def signal_waybar() -> None:
-    """Signal SIGRTMIN+9 только waybar (сигнал 8 занят custom/updates)."""
+    """Signal SIGRTMIN+9 только waybar (сигнал 8 занят custom/updates).
+
+    Сигнал шлётся только после установки обработчика: вотчер ждёт SigCgt
+    до ~1 с, чтобы не убить только что стартовавший Waybar.
+    """
     if os.environ.get("TASKBAR_NO_SIGNAL"):  # тестовый хук: не трогать Waybar
         return
     for entry in Path("/proc").iterdir():
@@ -815,6 +857,8 @@ def signal_waybar() -> None:
         except (OSError, UnicodeError):
             continue
         pid = int(entry.name)
+        if not wait_for_handler(pid, WAYBAR_SIGNAL):
+            continue  # процесс исчез или обработчик так и не появился
         try:
             os.kill(pid, WAYBAR_SIGNAL)
         except (ProcessLookupError, PermissionError):

@@ -359,8 +359,8 @@ _wm_waybar_config() {
     esac
 }
 
-# Общий запуск waybar (sway/hyprland): watcher taskbar, маркер готовности
-# и защита от дубля — без изменений относительно sway.
+# Общий запуск waybar (sway/hyprland): watchers taskbar/wsbar, маркеры готовности
+# (до 5 с) и SigCgt-guard в вотчерах; защита от дубля — как в sway.
 _wm_waybar_launch() {
     local config
     config=$(_wm_waybar_config) || return 1
@@ -371,8 +371,9 @@ _wm_waybar_launch() {
         setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
             </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
         # Маркер готовности: watch.pid пишется после начального снимка.
-        # Иначе watcher шлёт SIGRTMIN+9 до установки обработчика waybar —
-        # сигнал по умолчанию убивает свежий waybar (лог 0 байт).
+        # Ждём до 5 с (100×0.05): стартовый снимок у hyprland ~1.8 с.
+        # taskbar.py дополнительно шлёт SIGRTMIN+9 только после SigCgt-guard —
+        # сигнал до обработчика убивает свежий waybar (лог 0 байт).
         local watch_dir marker i
         if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
             watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
@@ -380,7 +381,7 @@ _wm_waybar_launch() {
             watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
         fi
         marker="${watch_dir}/watch.pid"
-        for ((i = 0; i < 20; i++)); do
+        for ((i = 0; i < 100; i++)); do
             [[ -e $marker ]] && break
             sleep 0.05
         done
@@ -391,6 +392,7 @@ _wm_waybar_launch() {
         setsid nohup "$HOME/.config/waybar/wsbar.py" watch \
             </dev/null >>/tmp/waybar-wsbar.log 2>&1 &
         # Маркер готовности: watch.pid пишется после начального снимка слотов.
+        # Ждём до 5 с (100×0.05); wsbar.py шлёт +11/+10 только после SigCgt-guard.
         local ws_dir ws_marker j
         if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
             ws_dir="${XDG_RUNTIME_DIR}/waybar-wsbar"
@@ -398,7 +400,7 @@ _wm_waybar_launch() {
             ws_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar"
         fi
         ws_marker="${ws_dir}/watch.pid"
-        for ((j = 0; j < 20; j++)); do
+        for ((j = 0; j < 100; j++)); do
             [[ -e $ws_marker ]] && break
             sleep 0.05
         done
@@ -409,7 +411,8 @@ _wm_waybar_launch() {
 }
 
 # Запускает панель/док в фоне: polybar для i3/openbox, waybar для sway/hyprland,
-# для qtile — no-op. Защита от дубля — только у waybar.
+# для qtile — no-op. Защита от дубля — только у waybar; рестарт по W-r —
+# в wm_bar_restart (без повторного запуска plank).
 wm_bar_start() {
     local wm
     wm=$(wm_name) || return 1
@@ -424,6 +427,53 @@ wm_bar_start() {
     *) return 1 ;;
     esac
     return 0
+}
+
+# Перезапускает панель (W-r) в текущей WM: polybar (i3, openbox) — через IPC
+# либо повторный запуск polybar.sh; waybar (sway, hyprland) — kill + ожидание
+# до 1 с и _wm_waybar_launch (если панели не было — просто запуск). У qtile бар
+# живёт в процессе WM: no-op, W-r там не биндится.
+wm_bar_restart() {
+    local wm
+    local i
+    local gone
+    wm=$(wm_name) || return 1
+    case $wm in
+    qtile) return 0 ;;
+    i3 | openbox)
+        if pgrep -u "$UID" -x polybar >/dev/null 2>&1; then
+            # IPC включён в polybar/base.ini; рестарт не трогает plank.
+            if polybar-msg cmd restart >/dev/null 2>&1; then
+                return 0
+            fi
+        fi
+        # Панели нет или IPC недоступен: polybar.sh сам завершает старые
+        # экземпляры. Не зовём wm_bar_start — он запустил бы лишний plank.
+        "$HOME/.config/polybar/polybar.sh" "$wm" &
+        return 0
+        ;;
+    sway | hyprland)
+        if pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+            pkill -u "$UID" -x waybar 2>/dev/null || true
+            gone=1
+            for ((i = 0; i < 20; i++)); do
+                if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
+                    gone=0
+                    break
+                fi
+                sleep 0.05
+            done
+            if ((gone)); then
+                printf 'wm.sh: waybar не завершился за 1 секунду\n' >&2
+                return 1
+            fi
+        fi
+        # _wm_waybar_launch поднимет вотчеры (если нет) и waybar с конфигом WM;
+        # его pgrep-гард не допускает дубля, лог — /tmp/waybar.log.
+        _wm_waybar_launch
+        ;;
+    *) return 1 ;;
+    esac
 }
 
 # Обновляет виджет обновлений: qtile checkupdates force_update, polybar restart,

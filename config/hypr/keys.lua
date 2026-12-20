@@ -10,6 +10,7 @@ local terminal = "~/.config/scripts/shell.sh alacritty"
 ---------- Основное ----------
 hl.bind(mod .. " + SHIFT + Q", hl.dsp.window.close())                          -- W-S-q
 hl.bind(mod .. " + SHIFT + R", hl.dsp.reload_config())                         -- W-S-r
+hl.bind(mod .. " + R", hl.dsp.exec_cmd(S .. "/bar-restart.sh"))                  -- W-r — рестарт панели
 hl.bind(mod .. " + SHIFT + P", hl.dsp.exec_cmd(S .. "/power.sh"))              -- W-S-p
 hl.bind(mod .. " + CONTROL + P", hl.dsp.exec_cmd(S .. "/power.sh exit"))       -- W-C-p
 hl.bind(mod .. " + Insert", hl.dsp.exec_cmd("~/.local/opt/gigaam/dictate toggle"), { repeating = false })

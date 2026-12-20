@@ -14,6 +14,12 @@
     <keybind key="W-C-r">
       <action name="Restart"/>
     </keybind>
+    <!-- Перезапуск панели (polybar) -->
+    <keybind key="W-r">
+      <action name="Execute">
+        <command>~/.config/scripts/bar-restart.sh</command>
+      </action>
+    </keybind>
     <keybind key="W-S-p">
       <action name="Execute">
         <command>~/.config/scripts/power.sh</command>
