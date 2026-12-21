@@ -1,38 +1,37 @@
 # Единая таблица клавиш: X11 и Wayland
 
-Назначение: одна таблица горячих клавиш для всех шести WM — Sway, i3,
-Hyprland, Qtile, Niri и Openbox. Строки — действия, столбцы — WM. Прочерк
-`—` означает, что в конфиге этой WM такого биндинга нет.
-
-Источник — фактические конфиги (список ниже), а не память. Канонические
-инварианты и происхождение биндингов — `~/.config/docs/wm-parity.md`, §2.1,
-идеи — `~/.config/docs/wm-ideas.md`. Этот файл их не заменяет.
+Назначение: каноническая матрица клавиш для шести WM — Sway, i3, Hyprland,
+Qtile, Niri, Openbox (строки — действия, столбцы — WM). Источник — конфиги
+(ниже), не память; канон — `wm-parity.md` §2.1, идеи — `wm-ideas.md`; файл их не заменяет.
 
 ## Обозначения
 
-- `W` = Super/Mod4, `A` = Alt/Mod1, `C` = Ctrl, `S` = Shift.
-- `W-S-q` — W + Shift + q; `W-1…W-0` — столы 1…10 (клавиша `0` — десятый).
-- `W-S-Space` = W + Shift + Space; `W-Space` = W + Space.
-- `—` — биндинг отсутствует; `(X11)` — только в X11-сессии (Qtile: `x11_only()`).
-- Раскладка переключается по `A-Shift` на уровне XKB (`grp:alt_shift_toggle`)
-  во всех шести WM. `A-S-Tab` убран везде, чтобы не конфликтовать с XKB;
-  `A-Tab` оставлен во всех WM.
-- Клик по индикатору раскладки вызывает `~/.config/scripts/keyboard.sh change`;
-  в Wayland `A-Shift` — основной путь, клик меняет порядок через IPC.
+- `W` = Super/Mod4, `A` = Alt/Mod1, `C` = Ctrl, `S` = Shift; `W-S-q` = W+Shift+q.
+- `W-1…W-0` — столы 1…10 (`0` — десятый); `W-S-Space` = W+Shift+Space.
+- `—` — биндинга нет; `(X11)` — только X11 (у Qtile `x11_only()`); `да` — то же
+  во всех шести WM (команды — в строке); `locked` — работает при заблокированном
+  экране. Полностью одинаковые строки вынесены сюда: `W-S-z` яркость, `W-C-t`
+  температура, `W-z` громкость, `W-s`/`W-S-s` пароли, `W-S-n`/`W-C-n`
+  уведомления, `W-S-v`/`W-S-u` VPN/обновления, `W-C-Return` ranger, `W-b`
+  firefox, `W-t` htop.
+- Раскладка — `A-Shift` (XKB `grp:alt_shift_toggle`) во всех шести WM;
+  `A-S-Tab` убран везде (конфликт с XKB), `A-Tab` оставлен. Клик по индикатору —
+  `~/.config/scripts/keyboard.sh change`; в Wayland `A-Shift` — основной путь,
+  клик меняет порядок через IPC.
+- XF86 во всех WM: `Explorer` → pcmanfm, `HomePage` → chrome, `Mail` → obsidian,
+  `Tools` → Telegram, `Calculator` → gnome-calculator.
 
 ## Источники и обновление
 
 - Sway: `~/.config/sway/{keys.conf,input.conf,config,apps.conf}`.
 - i3 (`~/.config/i3` — симлинк): `{keys.conf,config,apps.conf}`.
-- Hyprland: `~/.config/hypr/{keys.lua,input.lua,apps.lua,workspaces.lua,
-  layout-cycle.sh}`.
+- Hyprland: `~/.config/hypr/{keys.lua,input.lua,apps.lua,workspaces.lua,layout-cycle.sh}`.
 - Qtile: `~/.config/qtile/{keys.py,groups.py,common.py,config.py}`.
-- Niri: `~/.config/niri/keys.kdl` и `overview-zoom.sh` для масштаба обзора.
+- Niri: `~/.config/niri/keys.kdl`, `overview-zoom.sh` (масштаб обзора).
 - Openbox: `~/.config/openbox/{keyboard.xml,mouse.xml,rc.xml}`.
 - Метки столов 1…10: `~/.config/scripts/settings.sh`.
 
-Порядок правки: сначала конфиг WM, затем эта таблица; семантику сверять с
-`wm-parity.md` §2.1. Живые отличия бэкендов описаны в конце.
+Порядок правки: конфиг WM → эта таблица; семантику сверять с `wm-parity.md` §2.1.
 
 ## 1. Основное
 
@@ -41,7 +40,7 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 | Закрыть окно | `W-S-q` | `W-S-q` | `W-S-q` | `W-S-q` | `W-S-q` | `W-S-q`, `A-F4` |
 | Перезагрузить конфиг | `W-S-r` | `W-S-r` | `W-S-r` | `W-S-r` | `W-S-r` (load-config-file) | `W-S-r` |
 | Перезапустить WM | — | `W-C-r` | — | `W-C-r` (X11) | — | `W-C-r` |
-| Перезапустить панель | `W-r` | `W-r` | `W-r` | `W-r` | `W-r` | `W-r` |
+| Перезапустить панель | `W-r` | `W-r` | `W-r` | — | `W-r` | `W-r` |
 | Меню питания | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` |
 | Выход из WM | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` |
 | Перезапуск picom | — | `W-p` | — | `W-p` (X11) | — | `W-p` |
@@ -63,8 +62,7 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 | rofi drun | `W-a` | `W-a` | `W-a` | `W-a` | `W-a` | `W-a` |
 | rofi run | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` |
 | rofi window | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` |
-| Следующее окно | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` |
-| `A-S-Tab` (убрано) | — | — | — | — | — | — |
+| Следующее окно (`A-Tab`) | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` |
 
 ## 3. Раскладки, группы, вкладки
 
@@ -81,7 +79,7 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 | `W-S-Space` | режим resize | режим resize | сабмап resize | аккорд resize | — | max на 100% |
 | `W-C-Space` | режим gaps | режим gaps | сабмап gaps | аккорд gaps | — | — |
 | `W-m` (свернуть) | — | — | — | `toggle_minimize()` | — | — |
-| `W-minus`/`W-equal` | — | — | — | — | zoom обзора | — |
+| `W-minus`/`W-equal` | — | — | — | — | zoom обзора (0.25…0.75, шаг 0.05, только в обзоре) | — |
 
 ## 4. Фокус, перемещение, размер
 
@@ -92,9 +90,9 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 | Размер `W-C-↑↓←→` / `W-C-HJKL` | 5 px | 5 px | ±5 relative | 5 логич. px | ±5 единиц | — |
 | Snap половин `W-S-↑↓←→` | — | — | — | — | — | ←/→ 50%, ↑/↓ 50% |
 
-Стрелки и `HJKL` в строке — эквивалентные клавиши; у Niri `←/→` — колонки,
-`↑/↓` — окна внутри колонки. У Hyprland `↑/↓` в группе листают вкладки,
-в monocle — цикл по тайловым окнам, иначе — направленный фокус.
+Стрелки и `HJKL` в строке — эквиваленты; у Niri `←/→` — колонки, `↑/↓` — окна
+внутри колонки. У Hyprland `↑/↓` в группе листают вкладки, в monocle — цикл по
+тайловым окнам, иначе — направленный фокус.
 
 ## 5. Столы 1–10 и скретчпад
 
@@ -113,15 +111,9 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 
 | Действие | Sway | i3 | Hyprland | Qtile | Niri | Openbox |
 |---|---|---|---|---|---|---|
-| Яркость `W-S-z` | да | да | да | да | да | да |
-| Температура `W-C-t` | да | да | да | да | да | да |
-| Громкость `W-z` | да | да | да | да | да | да |
-| Буфер `W-c` | clipboard.sh | clipmenu | clipboard.sh | clipmenu / clipboard.sh | clipboard.sh | clipmenu |
-| Пароли `W-s` / `W-S-s` | да | да | да | да | да | да |
-| Уведомления `W-S-n` / `W-C-n` | да | да | да | да | да | да |
-| VPN `W-S-v`, обновления `W-S-u` | да | да | да | да | да | да |
+| Буфер `W-c` | clipboard.sh | clipmenu | clipboard.sh | clipmenu (X11) / clipboard.sh (Wayland) | clipboard.sh | clipmenu |
 | XF86 громкость ±5% / mute | pactl, locked | pactl | pactl, locked | pactl | pactl, locked | pactl |
-| XF86 яркость ±5% | — | — | brightnessctl | — | brightnessctl | — |
+| XF86 яркость ±5% | — | — | brightnessctl, locked | — | brightnessctl, locked | — |
 | `Print` / `W-Print` / `W-S-Print` | full/region/edit | full/region/edit | full/region/edit | full/region/edit | full/region/edit | full/region/edit |
 
 ## 7. Приложения и Fn-клавиши
@@ -130,10 +122,7 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 |---|---|---|---|---|---|---|
 | `W-Return` — терминал | shell.sh alacritty | shell.sh alacritty | shell.sh alacritty | shell.sh alacritty | shell.sh alacritty | alacritty |
 | `W-S-Return` — терминал 2 | terminator | terminator | terminator | terminator | terminator | terminator -m |
-| `W-C-Return` — ranger | да | да | да | да | да | да |
-| `W-b` — firefox | да | да | да | да | да | да |
-| `W-t` — htop | да | да | да | да | да | да |
-| `XF86Explorer/HomePage/Mail/Tools/Calculator` | pcmanfm / chrome / obsidian / Telegram / calc | те же | те же | те же | те же | те же |
+| XF86 Explorer/HomePage/Mail/Tools/Calculator | pcmanfm / chrome / obsidian / Telegram / calc | да | да | да | да | да |
 
 ## 8. Мышь и специальные режимы
 
@@ -142,40 +131,20 @@ Hyprland, Qtile, Niri и Openbox. Строки — действия, столб�
 | `W` + перетаскивание: move/resize | floating_modifier | floating_modifier | mouse:272/273 | Drag Button1/3 | — | `A-Left`/`A-Right` |
 | Мышь с клавиатуры | — | `W-Home` | — | `W-Home` (X11) | — | — |
 | `A-Up`/`A-Down` — столы (мышь) | — | — | — | — | — | prev/next |
-| `A-S-Up`/`A-S-Down` (мышь) | — | — | — | — | — | закомментировано |
+| `A-S-Up`/`A-S-Down` (мышь) | — | — | — | — | — | — |
 
 ## Различия и примечания
 
-- `W-w`: Sway переключает split↔tabbed через `layout.sh`, i3 — tabbed↔split,
-  Hyprland крутит пару текущего стола (scrolling/dwindle↔monocle), Qtile —
-  `next_layout()` (Columns↔Max), Niri — пресет через `layout.sh`; Openbox — нет.
-- `W-S-w`: у Sway/i3 это `split v`; у Hyprland — смена пары niri-max↔tiling-max
-  (если сейчас monocle, раскладка не меняется); у Niri — пресет; у Qtile и
-  Openbox биндинга нет.
-- `W-e`: у Sway/i3 — ориентация сплита, у Hyprland — нативная группа (вкладки),
-  у Qtile — стек внутри Columns, у Niri — tabbed-отображение колонки под фокусом.
-- `A-Tab`: Sway/i3 — `focus next`, Hyprland — цикл только по tiled-окнам,
-  Qtile — `layout.next()`, Niri — полный цикл через `cycle-window.sh`, Openbox —
-  `NextWindow`. `A-S-Tab` не привязан нигде: `A-Shift` занят XKB.
-- Размер: Sway/i3 меняют физические 5 px; Hyprland — relative ±5; Qtile —
-  5 логических px, пересчитанных в единицы Columns (одинаково в X11 и Wayland);
-  Niri — ±5 нативных единиц. У Openbox нет `W-C`-ресайза: `W-S-стрелки`
-  раскладывают окно по половине экрана, `W-S-Space` — на весь экран.
-- Сабмапы: Sway/i3 — `mode`, Hyprland — `submap`, Qtile — `KeyChord`; у Niri
-  сабмапов, скретчпада и мыши с клавиатуры нет. `W-Space` в Niri — обзор,
-  а `W-minus`/`W-equal` меняют только масштаб обзора (0.25…0.75, шаг 0.05,
-  11 значений).
-- `W-BackSpace`: Sway/i3 — scratchpad show, Hyprland — special workspace,
-  Qtile — dropdown-терминал; Niri и Openbox — нет.
-- X11/Wayland: i3 и Openbox — только X11; Sway, Hyprland, Niri — только Wayland;
-  Qtile — оба бэкенда. `(X11)` у Qtile означает `x11_only()`: `W-C-r`, `W-p`,
-  `W-S-Pause`, `C-A-Delete`, `W-C-m`/`W-S-m`, `W-Home`. `W-d` у Qtile не помечен
-  `x11_only()`, хотя dmenu — X11-приложение.
-- `W-S-r` у Niri — `niri msg action load-config-file` (плюс авто-reload файлов);
-  Qtile в Wayland не может `restart()`, поэтому `W-C-r` остаётся только в X11,
-  а у i3 и Openbox `W-C-r` — нативный Restart.
-- Отличия Openbox: `W-F1…F4` — столы, а не голосовой ввод; переключение столов
-  мышью — `A-Up`/`A-Down`, `C-A-Up`/`C-A-Down`; `A-S-Up`/`A-S-Down` в `mouse.xml`
-  закомментированы из-за конфликта с переключением раскладки `A-Shift`.
-- В Qtile Wayland буфер обмена — `clipboard.sh`, в X11 — `clipmenu`; в Sway,
-  Hyprland и Niri — `clipboard.sh`; в i3 и Openbox — `clipmenu`.
+Канон биндингов, шага ресайза, X11/Wayland-ветвлений и `x11_only()` —
+`wm-parity.md` §2.1, §3.1, §5; ниже — только то, что в таблице не вмещается.
+
+- `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
+  `layout.next()`, Niri — `cycle-window.sh next` по окнам стола, Openbox —
+  `NextWindow`.
+- Сабмапы: Sway/i3 — `mode`, Hyprland — `submap`, Qtile — `KeyChord`, у Niri нет.
+  `W-minus`/`W-equal` — zoom обзора 0.25…0.75, шаг 0.05 (11 значений), только
+  при открытом обзоре.
+- Qtile `(X11)` = `x11_only()`: `W-C-r`, `W-p`, `W-S-Pause`, `C-A-Delete`,
+  `W-C-m`/`W-S-m`, `W-Home`; `W-d` не помечен `x11_only()`, хотя dmenu — X11-приложение.
+- Openbox: `W-F1…F4` — столы, не голос; `A-S-Up`/`A-S-Down` мышью не биндятся
+  (конфликт с `A-Shift`, в `mouse.xml` закомментированы).
