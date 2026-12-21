@@ -24,11 +24,11 @@ Store = rt.Store
 GapsFile = rt.GapsFile
 log = rt.log
 
-WAYBAR_SIGNAL = int(signal.SIGRTMIN) + 10
+WAYBAR_ZOOM_SIGNAL = int(signal.SIGRTMIN) + 12
 
 
-def signal_waybar() -> int:
-    """Послать SIGRTMIN+10 своим waybar; вернуть число получивших процесс."""
+def signal_waybar_zoom() -> int:
+    """Послать SIGRTMIN+12 (custom/zoom) своим waybar; вернуть число получивших процесс."""
     sent = 0
     uid = os.getuid()
     try:
@@ -44,7 +44,7 @@ def signal_waybar() -> int:
             with open(f"/proc/{entry}/comm", "rb") as handle:
                 if handle.read().strip() != b"waybar":
                     continue
-            os.kill(int(entry), WAYBAR_SIGNAL)
+            os.kill(int(entry), WAYBAR_ZOOM_SIGNAL)
         except (OSError, ValueError):
             continue
         sent += 1
@@ -129,7 +129,7 @@ class Watcher:
         rt.log(f"connected {path}")
 
     def toggle(self) -> tuple[dict[str, Any], str | None]:
-        """Синхронно: состояние на диске до ответа Ok (иконка/сигнал 10)."""
+        """Синхронно: состояние на диске до ответа Ok; сигнал 10 шлёт layout.sh click."""
         if self.ipc is None:
             return {}, "watcher not connected"
         error = self.model.toggle_error()
@@ -213,16 +213,17 @@ class Watcher:
         """Опубликовать state.json и watch.pid после ready."""
         if not self.model.ready or self.model.outputs_dirty:
             return  # pid/state только после ready + свежих Outputs
-        self._gaps_sync()
         fresh = self.model.ready != self.published_ready
         overview_changed = self.model.overview_open != self.overview_published
         if self.state_dirty or fresh or overview_changed or not self.pid_written:
+            if fresh:
+                self._gaps_sync()  # только первая публикация/реконнект
             self.store.write_state(self.model, os.getpid())
             self.state_dirty = False
             self.published_ready = self.model.ready
             if overview_changed:
-                rt.log(f"overview {self.model.overview_open}; waybar refresh")
-                signal_waybar()
+                rt.log(f"overview {self.model.overview_open}; zoom refresh")
+                signal_waybar_zoom()
             self.overview_published = self.model.overview_open
         if not self.pid_written:
             self.store.write_pid(os.getpid())

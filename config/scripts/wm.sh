@@ -388,74 +388,80 @@ _wm_waybar_config() {
     esac
 }
 
-# Общий запуск waybar (sway/hyprland/niri): у всех трёх — watchers taskbar/wsbar,
-# маркеры готовности (до 5 с) и SigCgt-guard в вотчерах. Niri использует те же
-# кастомные слоты через бэкенд NIRI_SOCKET (нативные модули не нужны).
-# Защита от дубля waybar — общая.
+# Общий запуск waybar (sway/hyprland/niri): вотчеры taskbar/wsbar и (у niri)
+# layout_watch стартуют параллельно; затем ждутся маркеры готовности, и только
+# после этого поднимается waybar. Защита от дубля waybar — общая.
 _wm_waybar_launch() {
     local config
     local wm
     wm=$(wm_name) || return 1
     config=$(_wm_waybar_config) || return 1
-    # Custom-таскбар: watcher до waybar, отдельно от вызывающего процесса;
-    # flock внутри taskbar.py защищает от дублей. Если скрипта нет —
-    # waybar стартует как обычно.
-    if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
-        setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
-            </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
-        # Маркер готовности: watch.pid пишется после начального снимка.
-        # Ждём до 5 с (100×0.05): стартовый снимок у hyprland ~1.8 с.
-        # taskbar.py дополнительно шлёт SIGRTMIN+9 только после SigCgt-guard —
-        # сигнал до обработчика убивает свежий waybar (лог 0 байт).
-        local watch_dir marker i
-        if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
-            watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
-        else
-            watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
-        fi
-        marker="${watch_dir}/watch.pid"
-        for ((i = 0; i < 100; i++)); do
-            [[ -e $marker ]] && break
-            sleep 0.05
-        done
+
+    # Маркеры готовности (watch.pid пишется после начального снимка вотчера).
+    # Пути считаем заранее, чтобы запустить все вотчеры до ожидания.
+    local watch_dir ws_dir lw_dir
+    if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
+        watch_dir="${XDG_RUNTIME_DIR}/waybar-taskbar"
+        ws_dir="${XDG_RUNTIME_DIR}/waybar-wsbar"
+        lw_dir="${XDG_RUNTIME_DIR}/niri-layout-watch"
+    else
+        watch_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-taskbar"
+        ws_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar"
+        lw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/niri-layout-watch"
     fi
-    # Столы sway/hyprland/niri: watcher wsbar до waybar. flock внутри wsbar.py
-    # защищает от дублей; маркер готовности пишется после начального снимка.
+
+    local have_taskbar=0
+    local have_wsbar=0
+    local have_layout=0
+    local i
+
+    # Custom-таскбар: watcher до waybar, отдельно от вызывающего процесса;
+    # flock внутри taskbar.py защищает от дублей. Если скрипта нет — waybar
+    # стартует как обычно. Явный TASKBAR_BACKEND=$wm защищает от устаревших
+    # socket-переменных/WM_NAME вызывающего процесса (например, stale SWAYSOCK под Niri).
+    if [[ -x "$HOME/.config/waybar/taskbar.py" ]]; then
+        have_taskbar=1
+        TASKBAR_BACKEND="$wm" setsid nohup "$HOME/.config/waybar/taskbar.py" watch \
+            </dev/null >>/tmp/waybar-taskbar.log 2>&1 &
+    fi
+    # Столы sway/hyprland/niri: watcher wsbar до waybar; flock внутри wsbar.py
+    # защищает от дублей. Явный WSBAR_BACKEND=$wm — защита от устаревшего env.
     if [[ -x "$HOME/.config/waybar/wsbar.py" ]]; then
-        setsid nohup "$HOME/.config/waybar/wsbar.py" watch \
+        have_wsbar=1
+        WSBAR_BACKEND="$wm" setsid nohup "$HOME/.config/waybar/wsbar.py" watch \
             </dev/null >>/tmp/waybar-wsbar.log 2>&1 &
-        # Маркер готовности: watch.pid пишется после начального снимка слотов.
-        # Ждём до 5 с (100×0.05); wsbar.py шлёт +11 только после SigCgt-guard
-        # (+10 — только sway/hyprland, у niri custom/layout статический).
-        local ws_dir ws_marker j
-        if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
-            ws_dir="${XDG_RUNTIME_DIR}/waybar-wsbar"
-        else
-            ws_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-wsbar"
-        fi
-        ws_marker="${ws_dir}/watch.pid"
-        for ((j = 0; j < 100; j++)); do
-            [[ -e $ws_marker ]] && break
-            sleep 0.05
-        done
     fi
     # Niri: динамические ширины колонок (не зависит от Waybar; flock внутри
     # layout_watch.py защищает от дублей; W-r вотчер не перезапускает).
     if [[ $wm == niri && -x "$HOME/.config/niri/layout_watch.py" ]]; then
+        have_layout=1
         setsid nohup "$HOME/.config/niri/layout_watch.py" watch \
             </dev/null >>/tmp/niri-layout-watch.log 2>&1 &
-        local lw_dir lw_marker k
-        if [[ -n ${XDG_RUNTIME_DIR-} ]]; then
-            lw_dir="${XDG_RUNTIME_DIR}/niri-layout-watch"
-        else
-            lw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/niri-layout-watch"
-        fi
-        lw_marker="${lw_dir}/watch.pid"
-        for ((k = 0; k < 20; k++)); do
-            [[ -e $lw_marker ]] && break
+    fi
+
+    # Ждём маркеры вотчеров: лимиты — 5 с (100×0.05) для taskbar/wsbar и 1 с
+    # (20×0.05) для layout_watch. Сигналы модулей идут только после
+    # SigCgt-guard (сигнал до обработчика убил бы свежий waybar); у niri
+    # сигнал 10 (раскладка) шлёт layout.sh, транспорт по сокетам быстрый.
+    if ((have_taskbar)); then
+        for ((i = 0; i < 100; i++)); do
+            [[ -e ${watch_dir}/watch.pid ]] && break
             sleep 0.05
         done
     fi
+    if ((have_wsbar)); then
+        for ((i = 0; i < 100; i++)); do
+            [[ -e ${ws_dir}/watch.pid ]] && break
+            sleep 0.05
+        done
+    fi
+    if ((have_layout)); then
+        for ((i = 0; i < 20; i++)); do
+            [[ -e ${lw_dir}/watch.pid ]] && break
+            sleep 0.05
+        done
+    fi
+
     if ! pgrep -u "$UID" -x waybar >/dev/null 2>&1; then
         setsid nohup waybar -c "$config" >/tmp/waybar.log 2>&1 </dev/null &
     fi

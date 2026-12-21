@@ -6,7 +6,8 @@
 # считается 0.25 и ниже минимума в файл не пишется.
 # Работает ТОЛЬКО при открытом обзоре: если обзор закрыт или niri
 # недоступен, скрипт молча выходит без записи файла и без reload конфига.
-# При реальном изменении значения шлёт Waybar сигнал 10 (обновление custom/zoom).
+# Состояние обзора и reload — напрямую через nc (NIRI_SOCKET), фолбэк — niri msg.
+# При реальном изменении значения шлёт Waybar сигнал 12 (custom/zoom).
 #
 # Использование: overview-zoom.sh in|out|get
 #   in  — +0.05 (W+equal, увеличить zoom)
@@ -91,10 +92,27 @@ esac
 
 # Обзор открыт? Иначе молча выходим без записи и без reload.
 command -v niri >/dev/null 2>&1 || exit 0
-state="$(timeout --kill-after=2 5 niri msg --json overview-state 2>/dev/null)" || exit 0
-is_open="$(LC_ALL=C awk '
-    match($0, /"is_open"[[:space:]]*:[[:space:]]*true/) { print "true"; exit }
-' <<<"$state")"
+re_open='"is_open"[[:space:]]*:[[:space:]]*true'
+re_closed='"is_open"[[:space:]]*:[[:space:]]*false'
+raw=""
+if command -v nc >/dev/null 2>&1 && [[ -n ${NIRI_SOCKET:-} ]]; then
+    raw="$(printf '"OverviewState"\n' | nc -U -N -w 1 "$NIRI_SOCKET" 2>/dev/null)" || raw=""
+fi
+is_open=""
+if [[ $raw == *'"OverviewState"'* ]]; then
+    if [[ $raw =~ $re_open ]]; then
+        is_open=true
+    elif [[ $raw =~ $re_closed ]]; then
+        is_open=false
+    fi
+fi
+if [[ -z $is_open ]]; then
+    # Фолбэк: штатный niri msg --json overview-state + awk.
+    state="$(timeout --kill-after=2 5 niri msg --json overview-state 2>/dev/null)" || exit 0
+    is_open="$(LC_ALL=C awk '
+        match($0, /"is_open"[[:space:]]*:[[:space:]]*true/) { print "true"; exit }
+    ' <<<"$state")"
+fi
 [[ "$is_open" == "true" ]] || exit 0
 
 current="$(read_zoom "$CONFIG")"
@@ -135,8 +153,15 @@ if [[ "$new" == "$effective" ]]; then
 fi
 
 write_zoom "$CONFIG" "$new"
-niri msg action load-config-file >/dev/null 2>&1 || true
-# Сигнал 10 только при изменении: no-op и закрытый обзор выше вышли раньше.
-sig=$(kill -l RTMIN+10 2>/dev/null) || sig=44
+if command -v nc >/dev/null 2>&1 && [[ -n ${NIRI_SOCKET:-} ]]; then
+    reply="$(printf '{"Action":{"LoadConfigFile":{}}}\n' | nc -U -N -w 1 "$NIRI_SOCKET" 2>/dev/null)" || reply=""
+    if [[ $reply != *'"Ok"'* || $reply == *'"Err"'* ]]; then
+        niri msg action load-config-file >/dev/null 2>&1 || true
+    fi
+else
+    niri msg action load-config-file >/dev/null 2>&1 || true
+fi
+# Сигнал 12 только при изменении: no-op и закрытый обзор выше вышли раньше.
+sig=$(kill -l RTMIN+12 2>/dev/null) || sig=46
 pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true
 printf '%s\n' "$new"

@@ -11,8 +11,20 @@ source "$HERE/wm.sh"
 
 if (($# == 0)); then
     status=$(systemctl is-active sing-box.service)
-    # wm_bar_kind (и wm_name внутри) вызываем один раз, только для вывода.
-    kind=$(wm_bar_kind) || kind=''
+    # Быстрый путь только для waybar-сессий: WM_NAME экспортирует autostart.sh,
+    # сокет задаёт сессия композитора. Посторонние сокеты не меняют вид вывода:
+    # при несовпадении — обычная детекция через wm_bar_kind.
+    kind=''
+    if [[ -n ${WAYLAND_DISPLAY-} ]]; then
+        case ${WM_NAME-} in
+        sway) [[ -n ${SWAYSOCK-} ]] && kind=waybar ;;
+        hyprland) [[ -n ${HYPRLAND_INSTANCE_SIGNATURE-} ]] && kind=waybar ;;
+        niri) [[ -n ${NIRI_SOCKET-} ]] && kind=waybar ;;
+        esac
+    fi
+    if [[ -z $kind ]]; then
+        kind=$(wm_bar_kind) || kind=''
+    fi
     case $kind in
     polybar)
         if [[ $status != "active" ]]; then

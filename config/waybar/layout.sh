@@ -16,7 +16,8 @@
 # Niri: иконка показывает режим активного стола из state.json вотчера
 # layout_watch.py (быстрый путь: ready + живой pid); `\uf0c9` — niri,
 # `\uf2d0` — max; отсутствие state, мёртвый pid или ошибка — `\uf0c9`.
-# Клик (W-w) — ctl-команда toggle вотчеру, затем сигнал 10; без вотчера rc1.
+# Клик (W-w) — toggle режима стола: nc -> ctl.sock вотчера (быстрый путь),
+# фолбэк layout_watch.py только если nc недоступен; сигнал 10 только при успехе.
 # preset — по-прежнему niri msg switch-preset-column-width (W-S-w) + сигнал 10.
 #
 
@@ -176,8 +177,22 @@ icon_niri() {
 }
 
 click_niri() {
-    # W-w:toggle режима стола через ctl вотчера; сигнал 10 только при успехе.
-    "$HOME/.config/niri/layout_watch.py" toggle >/dev/null 2>&1 || return 1
+    # W-w:toggle режима стола: nc -> ctl.sock вотчера, сигнал 10 только при успехе.
+    # Фолбэк на layout_watch.py — только если nc недоступен; при неоднозначном
+    # ответе ctl не повторяем toggle и не сигналим.
+    local ctl_sock re_ok='^[[:space:]]*\{"Ok"' reply
+    if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then
+        ctl_sock="${XDG_RUNTIME_DIR}/niri-layout-watch/ctl.sock"
+    else
+        ctl_sock="${XDG_CACHE_HOME:-$HOME/.cache}/niri-layout-watch/ctl.sock"
+    fi
+    if command -v nc >/dev/null 2>&1; then
+        [[ -S $ctl_sock ]] || return 1
+        reply="$(printf '{"cmd":"toggle"}\n' | nc -U -N -w 1 "$ctl_sock" 2>/dev/null)" || return 1
+        [[ $reply =~ $re_ok ]] || return 1
+    else
+        "$HOME/.config/niri/layout_watch.py" toggle >/dev/null 2>&1 || return 1
+    fi
     local sig
     sig=$(kill -l RTMIN+10 2>/dev/null) || sig=44
     pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true

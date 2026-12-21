@@ -89,13 +89,15 @@
 
   // Custom-таскбар: все окна активного стола, включая скрытые
   // вкладки/стопки (wlr/taskbar их прячет). Цвета/глифы — в style.css.
-  // Сигнал 9 (SIGRTMIN+9) не конфликтует с обновлениями (signal: 8).
-  // Вотчер taskbar.py работает и в sway, и в Hyprland (HyprlandBackend);
-  // wm.sh запускает его перед waybar для обеих Wayland-WM.
+  // Сигналы по слотам: 0..7 -> SIGRTMIN+23..+30, слот 8 -> +9, слот 9 -> +11;
+  // сигналится только изменённый слот. Обновления (8), layout (10) и zoom (12)
+  // не затронуты. Вотчер taskbar.py работает в sway, Hyprland и Niri
+  // (SwayBackend/HyprlandBackend/NiriBackend); wm.sh запускает его перед waybar
+  // для sway, hyprland и niri.
   "custom/taskbar-0": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 0",
     "on-click": "~/.config/waybar/taskbar.py click 0",
-    "signal": 9,
+    "signal": 23,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -104,7 +106,7 @@
   "custom/taskbar-1": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 1",
     "on-click": "~/.config/waybar/taskbar.py click 1",
-    "signal": 9,
+    "signal": 24,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -113,7 +115,7 @@
   "custom/taskbar-2": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 2",
     "on-click": "~/.config/waybar/taskbar.py click 2",
-    "signal": 9,
+    "signal": 25,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -122,7 +124,7 @@
   "custom/taskbar-3": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 3",
     "on-click": "~/.config/waybar/taskbar.py click 3",
-    "signal": 9,
+    "signal": 26,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -131,7 +133,7 @@
   "custom/taskbar-4": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 4",
     "on-click": "~/.config/waybar/taskbar.py click 4",
-    "signal": 9,
+    "signal": 27,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -140,7 +142,7 @@
   "custom/taskbar-5": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 5",
     "on-click": "~/.config/waybar/taskbar.py click 5",
-    "signal": 9,
+    "signal": 28,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -149,7 +151,7 @@
   "custom/taskbar-6": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 6",
     "on-click": "~/.config/waybar/taskbar.py click 6",
-    "signal": 9,
+    "signal": 29,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -158,7 +160,7 @@
   "custom/taskbar-7": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 7",
     "on-click": "~/.config/waybar/taskbar.py click 7",
-    "signal": 9,
+    "signal": 30,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,
@@ -176,7 +178,7 @@
   "custom/taskbar-9": {
     "exec": "~/.config/waybar/slot-cat.sh taskbar 9",
     "on-click": "~/.config/waybar/taskbar.py click 9",
-    "signal": 9,
+    "signal": 11,
     "return-type": "json",
     "escape": false,
     "hide-empty-text": true,

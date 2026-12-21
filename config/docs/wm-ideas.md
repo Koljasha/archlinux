@@ -12,9 +12,9 @@ niri — §3.6; панель — §2.5), матрица клавиш — `wm-key
 
 | Композитор | Что это | Стек / база | Кратко | Arch |
 |---|---|---|---|---|
-| Sway | i3-совместимый тайловый Wayland-композитор | C, wlroots | Waybar/dux-shell/Noctalia поддерживают | extra |
-| Hyprland | Динамический тайловый, «с картинкой» | C++, независимый (без wlroots) | Blur, тени, анимации, градиентные рамки, плагины, IPC | extra |
-| niri | Scrollable-tiling: колонки на бесконечной ленте | Rust, GPL-3 | Установлен и принят (26.04); 10 именованных столов, overview; анимации у нас выключены | extra |
+| Sway | i3-совместимый тайловый Wayland-композитор | C, wlroots | Установлен и принят после живой проверки; конфиг как в i3, снимки по SWAYSOCK i3-ipc, события — прямой SUBSCRIBE, `swaymsg` — клики/фолбэк (§3.4, §7.1 `wm-parity.md`) | extra |
+| Hyprland | Динамический тайловый, «с картинкой» | C++, независимый (без wlroots) | Установлен и принят; blur/тени/анимации на iGPU выключены, снимки socket1, события socket2, `hyprctl` — фолбэк/клики (§3.5, §7.2 `wm-parity.md`) | extra |
+| niri | Scrollable-tiling: колонки на бесконечной ленте | Rust, GPL-3 | Установлен и принят (26.04); 10 именованных столов, overview; снимки/события — прямой NIRI_SOCKET (`niri msg` — фолбэк); анимации выключены (§3.6, §7.3 `wm-parity.md`) | extra |
 | Mango (mangowc/mangowm) | Динамический тайлинг в духе dwm | C, на базе dwl | Теги вместо workspace, scroller/master-stack/dwindle, эффекты (scenefx), XWayland | extra (mangowm) |
 | Labwc | Стекующий композитор в стиле Openbox | C, wlroots | Минимум «рюшей», без анимаций, Openbox-подобный конфиг | extra |
 | Miracle WM | Тайловый композитор на Mir | C++, Mir (не wlroots) | i3/Sway-совместимый IPC (swaymsg, Waybar), анимации, hot-reload, WASM-плагины | AUR (miracle-wm) |
@@ -26,76 +26,6 @@ niri — §3.6; панель — §2.5), матрица клавиш — `wm-key
 
 Arch — пакет в официальных репозиториях (`extra`) или AUR; имена и наличие
 могут меняться.
-
-### sway
-
-Прямая замена i3 в Wayland (wlroots): конфиг разбит как в `~/.config/i3`, IPC —
-`swaymsg`. Эффектов нет, моста буфера X11↔Wayland нет. Установлен и принят после
-живой проверки; детали конфига — `wm-parity.md` §3.4, панель — §2.5.
-
-### Hyprland
-
-Композитор: blur, скругления, тени, анимации, богатый IPC, NumLock. Моста
-буфера X11↔Wayland нет (как у sway; §6.1 `wm-parity.md`) — не цель текущего окружения.
-Ближе всего к «полноценному Wayland» из требований.
-Реализован и принят; blur и анимации на iGPU выключены — детали
-`wm-parity.md` §3.5, §7.2.
-
-### niri
-
-Scrollable-tiling (колонки на бесконечной ленте). Установлен и принят после
-живой проверки: niri 26.04, сессия `Wayland • Niri • Waybar` (пакетный
-`niri.desktop`). Конфиг, вотчер раскладки, клавиши и панель —
-`wm-parity.md` §3.6, §2.5; матрица биндов — `wm-keys.md`.
-Blur и анимации выключены (iGPU, паритет с Hyprland), скругления заданы
-через `geometry-corner-radius 5`. Модель колонок другая — раскладки
-переработаны своим вотчером, а не нативными правилами WM.
-
-### niri + Waybar: реализовано
-
-План выполнен; ниже — факты, а не «проверить после установки».
-Модель: 10 именованных persistent-столов из `settings.sh`, как у остальных
-WM; безымянный #11 существует для overview и скрыт в wsbar (§2.2
-`wm-parity.md`). Нативных `niri/workspaces`/`niri/window`/`niri/layout`
-в waybar 0.16 нет — поэтому используются кастомные `wsbar.py`/`taskbar.py`
-с бэкендом `niri` (`NIRI_SOCKET`, `niri msg --json`), как у sway/hyprland.
-
-Индикатор раскладки — `custom/layout` через `waybar/layout.sh icon niri`:
-обычная колонка `\uf0c9`, Max `\uf2d0`; состояние берётся из `state.json`
-вотчера (быстрый путь, без `niri msg`/jq); клик — `W-w` (ctl toggle вотчера)
-+ сигнал 10, `W-S-w` — `layout.sh preset niri` (`switch-preset-column-width`).
-Масштаб обзора — `custom/zoom` (`zoom.sh`): красное `NN%` только при открытом
-`W-Space`, диапазон 0.25..0.75 с шагом 0.05, значение сохраняется в
-`overview-zoom.kdl`
-между входами (§2.5 `wm-parity.md`).
-
-Раскладка: горизонтальные колонки, стек/табы внутри колонки через
-`consume-or-expel-window-left/right` (`W-[`/`W-]`) и
-`toggle-column-tabbed-display` (`W-e`); ширина — пресеты 1/3, 1/2, 2/3
-(`W-S-w`) и `set-column-width`/`set-window-height` ±5 (`W-C-arrows/hjkl`).
-Плавающий слой есть. Overview — вертикальный стек горизонтальных полос,
-не 2D-сетка. Готового плагина под авто-раскладку 1/2/3 окна нет — её
-заменяет свой вотчер `layout_watch.py` (§3.6 `wm-parity.md`).
-
-Клавиши — явные бинды, дефолты Niri не наследуются; полная матрица —
-`wm-keys.md`:
-
-- `W-w`/`W-S-w`/`W-e` — см. выше; `W-Space` — обзор,
-  `W+minus`/`W+equal` — зум только при открытом обзоре;
-- `A-Tab` — `cycle-window.sh next` по окнам активного стола; `A-S-Tab`
-  убран везде (конфликт с XKB `grp:alt_shift_toggle`);
-- `A-C-Left/Right` (h/l) — `focus-workspace.sh prev|next` по активным/непустым
-  именованным столам (пропуск #11); `A-C-Up/Down` (j/k) — `workspaces.sh`;
-- `W-S-r` — `spawn-sh "niri msg action load-config-file"` (прямое действие
-  в keybind невалидно; авто-reload файлов тоже работает); сабмапов,
-  скретчпада, mousekeys и рантайм-gaps нет; `W-comma`/`W-period` заменены
-  на `W-[`/`W-]`.
-
-Трекбол: `input.kdl` — `trackball` с `accel-speed 0.10`,
-`scroll-method on-button-down`, `scroll-button 273`; per-device match
-в 26.04 нет; скорость — только глобальный `window-rule scroll-factor 0.4`
-(§2.9 `wm-parity.md`). Приёмка и замеры — §7.3 `wm-parity.md`; общий
-smoke-чеклист и TODO по iGPU — в разделе «Сессии для оболочек».
 
 ### dux-shell (ранее DankMaterialShell/DMS)
 
@@ -131,32 +61,6 @@ Luau-плагины или встроенные `text`/`custom_button`.
 слоями — в разделе «dux-shell»). С dux-shell — альтернативы одного класса;
 сравнить при выборе shell-сессии (возможны и другие альтернативы).
 Лицензия MIT.
-
-### waybar
-
-Статус-бар для Wayland (C++, layer-shell), замена polybar. Модули — CSS/JSON,
-клики — через IPC композитора или скрипты. Уникальное ограничение: под qtile
-запускается, но нет нативных столов — qtile не реализует `ext-workspace-v1`
-(заметка после таблицы), поэтому в текущей конфигурации под qtile не
-используется. Панель sway/Hyprland/niri и замена нативных столов на
-`custom/ws-0..9` — `wm-parity.md` §2.5.
-
-Композиторы, под которых waybar поддерживается нативно:
-
-| Композитор | Модуль |
-|---|---|
-| Sway | `sway/*` |
-| Hyprland | `hyprland/*` |
-| niri | `niri/*` |
-| River | `river/*` |
-| Dwl | `dwl/*` |
-| Mango (MangoWC) | `mango/*` |
-| Wayfire | `wayfire/*` |
-| Umbriel | `umbriel/*` |
-
-`ext/*` — модули общего протокола `ext-workspace-v1` для композиторов с его
-поддержкой, не отдельный композитор; qtile её не реализует. Покрытие и
-ограничения действующей панели — `wm-parity.md` §2.5.
 
 ### Оболочки и панели (активные, ранжирование)
 
@@ -196,10 +100,9 @@ Luau-плагины или встроенные `text`/`custom_button`.
 
 ### Интересные комбинации
 
-- Параллельные сессии (очередь проверки, не вердикт): `Hyprland + waybar`
-  и `niri + waybar` — обе реализованы и приняты (§7.2/§7.3 `wm-parity.md`);
-  shell-сессии `Hyprland + dux-shell` / `Hyprland + Noctalia` проверяются
-  отдельно. dux-shell и Noctalia — паритет 1–2, вместе не ставить
+- Параллельные shell-сессии (очередь проверки, не вердикт):
+  `Hyprland + dux-shell` / `Hyprland + Noctalia` проверяются отдельно.
+  dux-shell и Noctalia — паритет 1–2, вместе не ставить
   (сравнение — в разделах «dux-shell» и «Noctalia»).
 - **Caelestia** — красиво и очень активно, но только Hyprland + AUR; интересно
   как эксперимент на Hyprland, для niri не подходит.
@@ -258,21 +161,6 @@ TODO: производительность оболочек на iGPU (dux-shell
 Noctalia) ещё не мерилась — замерить до приёмки shell-сессии
 (dux-shell/Noctalia); blur на iGPU проверен и выключен
 (§3.5/§7.2 `wm-parity.md`).
-
-## Критерии выбора (что болит в qtile-Wayland)
-
-Часть пунктов закрыта уже реализованными сессиями: niri даёт скругления
-и overview, Hyprland — эффекты (на iGPU выключены), панель — waybar
-(§3.6/§7.3/§3.5 `wm-parity.md`). Ниже — исходный список критериев.
-
-- эффекты: blur, скругления, тени, анимации;
-- мост буфера X11↔Wayland;
-- настройка NumLock и чтение раскладки через IPC: в qtile Wayland клик по
-  индикатору меняет порядок через `set_keymap` (§2.3 `wm-parity.md`), в waybar —
-  нативные `sway/language`/`hyprland/language` (§2.5);
-- блокировка экрана по клавише (idle и автоблок не нужны);
-- шаринг экрана через портал;
-- сохранение привычных клавиш и структуры `~/.config` (см. `wm-parity.md` §2).
 
 ## Что будет стоить переход
 

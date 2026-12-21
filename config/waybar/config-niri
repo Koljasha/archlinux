@@ -9,6 +9,7 @@
 // Модулей niri/layout и niri/overview в waybar 0.16 нет — индикатор режима
 // через адаптер layout.sh (custom/layout, сигнал 10): niri \uf0c9 / max \uf2d0
 // из state.json вотчера layout_watch.py (быстрый путь, без niri msg/jq).
+// Масштаб обзора — custom/zoom (сигнал 12) из zoom.sh.
 {
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
@@ -66,23 +67,24 @@
   },
 
   // Масштаб обзора: zoom.sh печатает NN% только при открытом W-Space;
-  // пустой вывод при закрытом обзоре скрывает модуль, сигнал 10 обновляет сразу.
+  // пустой вывод при закрытом обзоре скрывает модуль, сигнал 12 обновляет сразу.
   "custom/zoom": {
     "exec": "/home/koljasha/.config/waybar/zoom.sh",
     "interval": 3600,
-    "signal": 10,
+    "signal": 12,
     "format": "{}",
     "tooltip": false
   },
 
   // Столы: имена из ~/.config/scripts/settings.sh (ведущий номер + глиф),
   // в точности как в sway/hyprland. Слоты читает slot-cat.sh, рендерит wsbar.py
-  // по сигналу 11 (SIGRTMIN+11); пустые неактивные столы скрыты, активный
-  // виден всегда. Класс .active/.urgent описан в style.css (#custom-ws-*).
+  // по сигналу 13+i (SIGRTMIN+13..+22, сигналится только изменённый слот;
+  // layout — 10, zoom — 12). Пустые неактивные столы скрыты, активный виден
+  // всегда. Класс .active/.urgent описан в style.css (#custom-ws-*).
   "custom/ws-0": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 0",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 0",
-    "signal": 11,
+    "signal": 13,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -92,7 +94,7 @@
   "custom/ws-1": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 1",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 1",
-    "signal": 11,
+    "signal": 14,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -102,7 +104,7 @@
   "custom/ws-2": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 2",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 2",
-    "signal": 11,
+    "signal": 15,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -112,7 +114,7 @@
   "custom/ws-3": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 3",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 3",
-    "signal": 11,
+    "signal": 16,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -122,7 +124,7 @@
   "custom/ws-4": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 4",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 4",
-    "signal": 11,
+    "signal": 17,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -132,7 +134,7 @@
   "custom/ws-5": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 5",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 5",
-    "signal": 11,
+    "signal": 18,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -142,7 +144,7 @@
   "custom/ws-6": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 6",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 6",
-    "signal": 11,
+    "signal": 19,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -152,7 +154,7 @@
   "custom/ws-7": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 7",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 7",
-    "signal": 11,
+    "signal": 20,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -162,7 +164,7 @@
   "custom/ws-8": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 8",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 8",
-    "signal": 11,
+    "signal": 21,
     "format": "{}",
     "return-type": "json",
     "escape": false,
@@ -172,7 +174,7 @@
   "custom/ws-9": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 9",
     "on-click": "/home/koljasha/.config/waybar/wsbar.py click 9",
-    "signal": 11,
+    "signal": 22,
     "format": "{}",
     "return-type": "json",
     "escape": false,

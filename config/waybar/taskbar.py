@@ -1,9 +1,18 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -B
 """Панель задач Waybar: 10 слотов в одном потребительском модуле.
 
 Слои: константы/модели, чистая логика, SwayBackend/HyprlandBackend/NiriBackend,
 Store, CLI watch/render/click. Только стандартная библиотека. Выбор бэкенда —
-TASKBAR_BACKEND или env (NIRI_SOCKET / HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK).
+TASKBAR_BACKEND, затем WM_NAME (из autostart.sh), затем env (NIRI_SOCKET /
+HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK) — защита от устаревших socket-переменных
+прошлых сеансов.
+Niri: снимки через NIRI_SOCKET (фолбэк — `niri msg --json`) и поток NiriStream;
+Sway/Hyprland: снимки прямо по SWAYSOCK/i3-ipc и `.socket.sock` socket1
+(фолбэки — `swaymsg`/`hyprctl -j`), события — прямой SUBSCRIBE-поток
+SWAYSOCK (Sway) или `.socket2.sock` (Hyprland); клики/фокус — команды WM.
+Сигналы taskbar по слотам:
+SIGRTMIN+23..+30 для слотов 0..7 и +9/+11 для слотов 8/9 (только изменённые);
+SIGRTMIN+8 (updates), +10 (layout) и +12 (zoom) шлют другие вотчеры.
 """
 
 import fcntl
@@ -22,12 +31,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hypr_ipc import socket1_json
+from niri_ipc import NiriClient, NiriStream, open_niri_stream
+from sway_ipc import GET_TREE, GET_WORKSPACES, SwayClient, SwayEventStream, open_sway_stream
+
 SLOT_COUNT, OVERFLOW_SLOT, PLAIN_SLOTS, TITLE_LIMIT = 10, 9, 9, 20
 SCRATCH_WS, GLYPH_FALLBACK = "__i3_scratch", "\uf2d2"
-DEBOUNCE_SECONDS, WAYBAR_SIGNAL = 0.01, int(signal.SIGRTMIN) + 9
-# SIGRTMIN+9 — слоты taskbar; SIGRTMIN+10 — custom/layout у Niri (иконка меняется
-# при смене фокуса внутри стола). Sway/Hyprland получают только +9, как и раньше.
-WAYBAR_LAYOUT_SIGNAL = int(signal.SIGRTMIN) + 10
+DEBOUNCE_SECONDS = 0.01
+# Слоты 0..7 -> WAYBAR offset 23..30, слот 8 -> 9, слот 9 -> 11: только
+# изменённые слоты. +8 (updates), +10 (layout), +12 (zoom) — не наши сигналы.
+TASKBAR_SLOT_SIGNALS = tuple(range(23, 31)) + (9, 11)
 SUBSCRIBE_EVENTS = ["window", "workspace", "output"]
 # socket2: только значимые для панели события; layer/keyboard/screencast и шум игнорируем.
 HYPR_EVENTS = frozenset(
@@ -42,7 +55,7 @@ HYPR_EVENTS = frozenset(
 )
 EMPTY_PAYLOAD: dict[str, Any] = {"text": "", "class": ["empty"]}
 PANGO_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
-Events = subprocess.Popen[bytes] | socket.socket  # общий тип потока событий бэкендов
+Events = socket.socket | NiriStream | SwayEventStream  # поток событий бэкендов
 
 # Глифы сверены с сеткой /usr/share/fonts/awesome-terminal-fonts/fontawesome-regular.ttf.
 _GLYPH_SPEC = (
@@ -320,15 +333,16 @@ def valid_payload(data: Any) -> bool:
 
 
 class SwayBackend:
-    """Обращения к sway через swaymsg (argv, без shell).
+    """Снимки и события через SWAYSOCK i3-ipc (фолбэк снимков — swaymsg argv).
 
     Интерфейс snapshot(), open_events()/read_events()/close_events(), focus()
-    общий с HyprlandBackend; выбор — в select_backend(). Поведение sway не меняем.
+    общий с HyprlandBackend; выбор — в select_backend(). События идут прямым
+    SUBSCRIBE-потоком без дочернего swaymsg; клики остаются на swaymsg.
     """
 
     def __init__(self) -> None:
-        """Инициализировать буфер чтения событий swaymsg."""
-        self._buffer = b""
+        """Инициализировать клиент прямых запросов к sway."""
+        self._client = SwayClient()
 
     def call(self, *args: str) -> str | None:
         """Вызвать swaymsg; ошибка или ненулевой код -> None."""
@@ -351,12 +365,16 @@ class SwayBackend:
             return fallback
 
     def workspaces(self) -> Any:
-        """Список рабочих столов."""
+        """Список столов: SWAYSOCK, при сбое — swaymsg get_workspaces."""
+        raw = self._client.request(GET_WORKSPACES)
+        if isinstance(raw, list):
+            return raw
         return self._json([], "-t", "get_workspaces")
 
     def tree(self) -> dict[str, Any]:
-        """Дерево окон."""
-        parsed = self._json({}, "-t", "get_tree")
+        """Дерево окон: SWAYSOCK, при сбое — swaymsg get_tree."""
+        raw = self._client.request(GET_TREE)
+        parsed = raw if isinstance(raw, dict) else self._json({}, "-t", "get_tree")
         return parsed if isinstance(parsed, dict) else {}
 
     def snapshot(self) -> tuple[str, list[Window], int | None]:
@@ -370,40 +388,18 @@ class SwayBackend:
         self.call(f"[con_id={con_id}]", "focus")
 
     def open_events(self) -> Events | None:
-        """Подписка на window/workspace/output ДО первого снимка."""
-        try:
-            proc = subprocess.Popen(
-                ["swaymsg", "-t", "subscribe", "-m", json.dumps(SUBSCRIBE_EVENTS)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            return None
-        return proc
+        """Подписка на window/workspace/output по SWAYSOCK ДО первого снимка.
+
+        Возвращает прямой SwayEventStream (NiriBackend сужает до NiriStream).
+        """
+        return open_sway_stream(SUBSCRIBE_EVENTS)
 
     def read_events(
         self, proc: Events, should_stop: Callable[[], bool] = lambda: False
     ) -> Iterator[str]:
-        """Читать события: select с таймаутом + флаг (сигнал не блокирует)."""
-        if not isinstance(proc, subprocess.Popen) or proc.stdout is None:
-            return
-        fd = proc.stdout.fileno()
-        while not should_stop():
-            try:
-                ready, _, _ = select.select([fd], [], [], 0.2)  # не busy loop
-            except (OSError, ValueError):
-                return
-            if should_stop():
-                return
-            if not ready:
-                continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                return  # EOF
-            self._buffer += chunk
-            while b"\n" in self._buffer:
-                raw, self._buffer = self._buffer.split(b"\n", 1)
-                yield raw.decode("utf-8", "replace")
+        """Один триггер на пачку кадров SUBSCRIBE; флаг/EOF — конец итератора."""
+        if isinstance(proc, SwayEventStream):
+            yield from proc.events(should_stop)
 
     def debounce(
         self,
@@ -411,43 +407,23 @@ class SwayBackend:
         seconds: float,
         should_stop: Callable[[], bool] = lambda: False,
     ) -> None:
-        """Слить пачку событий за seconds, прерваться по сигналу."""
-        if not isinstance(proc, subprocess.Popen) or proc.stdout is None:
-            return
-        fd = proc.stdout.fileno()
-        deadline = time.monotonic() + seconds
-        while not should_stop() and time.monotonic() < deadline:
-            try:
-                ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
-            except (OSError, ValueError):
-                return
-            if should_stop():
-                return
-            if ready and not os.read(fd, 65536):
-                return
+        """Слить пачку событий за seconds, не сбивая границы кадров."""
+        if isinstance(proc, SwayEventStream):
+            proc.debounce(seconds, should_stop)
 
     def close_events(self, proc: Events | None) -> None:
-        """Закрыть и дождаться дочерний swaymsg, закрыть pipe."""
-        if not isinstance(proc, subprocess.Popen):
-            return
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=0.5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=1)
-        else:
-            proc.wait()
-        if proc.stdout is not None:
-            proc.stdout.close()
+        """Закрыть поток событий и клиент прямых запросов."""
+        if isinstance(proc, SwayEventStream):
+            proc.close()
+        self._client.close()
 
 
 # --- HyprlandBackend ----------------------------------------------------------
 
 
 class HyprlandBackend:
-    """Hyprland через hyprctl (-j) и socket2; интерфейс тот же, что у SwayBackend.
+    """Hyprland: снимки из socket1 (.socket.sock), фолбэк — `hyprctl -j`;
+    события — socket2, фокус — hyprctl; интерфейс тот же, что у SwayBackend.
 
     Поля сверены с исходниками Hyprland 0.57.2 (src/ipc/s1/Commands.cpp):
     clients[] — address ("0x..."), workspace.{id,name,type}, title/class/
@@ -458,8 +434,8 @@ class HyprlandBackend:
     стабилен и не зависит от фокуса (focusHistoryID намеренно не используем).
     Адрес нормализуется в "0x..." для dispatch и в int для Window/Mru/state —
     формат состояния и чистая логика остаются прежними. Синтаксис IPC и события
-    проверены по документации/исходникам; live-проверка в сессии Hyprland —
-    отдельный шаг (здесь Hyprland не запущен).
+    проверены по документации/исходникам; факты сверены живой приёмкой в сессии
+    Hyprland (Unit 14, §7.2 wm-parity.md), результат принят пользователем.
     """
 
     def __init__(self) -> None:
@@ -478,7 +454,11 @@ class HyprlandBackend:
         return result.stdout if result.returncode == 0 else None
 
     def _json(self, fallback: Any, *args: str) -> Any:
-        """JSON-ответ hyprctl или fallback."""
+        """JSON из socket1 (быстро), при сбое — hyprctl, иначе fallback."""
+        if len(args) == 2 and args[0] == "-j":
+            value = socket1_json(f"j/{args[1]}")
+            if value is not None:
+                return value
         output = self.call(*args)
         if output is None:
             return fallback
@@ -612,7 +592,7 @@ class HyprlandBackend:
     def read_events(
         self, sock: Events, should_stop: Callable[[], bool] = lambda: False
     ) -> Iterator[str]:
-        """Читать EVENT>>DATA; EOF/обрыв -> конец итератора (очистка в watcher)."""
+        """Один маркер на пачку EVENT>>DATA; EOF/обрыв -> конец итератора."""
         if not isinstance(sock, socket.socket) or sock.fileno() < 0:
             return
         while not should_stop():
@@ -631,11 +611,13 @@ class HyprlandBackend:
             if not chunk:
                 return  # Hyprland вышел — аналог EOF swaymsg
             self._buffer += chunk
-            while b"\n" in self._buffer:
-                raw, self._buffer = self._buffer.split(b"\n", 1)
-                line = raw.decode("utf-8", "replace").strip()
-                if line.split(">>", 1)[0] in HYPR_EVENTS:
-                    yield line
+            parts = self._buffer.split(b"\n")
+            self._buffer = parts.pop()  # неполный хвост ждёт следующую пачку
+            if any(
+                raw.decode("utf-8", "replace").strip().split(">>", 1)[0] in HYPR_EVENTS
+                for raw in parts
+            ):
+                yield "event"  # одна пачка = один debounce + один снимок
 
     def debounce(
         self, sock: Events, seconds: float, should_stop: Callable[[], bool] = lambda: False
@@ -677,14 +659,18 @@ class HyprlandBackend:
 
 
 class NiriBackend(SwayBackend):
-    """Niri через `niri msg --json`; события — `niri msg --json event-stream`.
+    """Niri через прямой Unix-сокет NIRI_SOCKET; фолбэк — `niri msg --json`.
 
-    Интерфейс тот же, что у SwayBackend/HyprlandBackend. Чтение/debounce/закрытие
-    Popen-потока наследуем от SwayBackend (поведение sway при этом не меняется):
-    каждая строка события просто запускает новый snapshot. Окна берём из
-    `niri msg --json windows`, активный стол — из `workspaces` (is_focused,
+    Интерфейс тот же, что у SwayBackend/HyprlandBackend. Снимки и события идут
+    по сокету (NiriStream); каждая строка события просто запускает snapshot.
+    Окна берём из `windows`, активный стол — из `workspaces` (is_focused,
     фолбэк — is_active). Порядок слотов стабилен: позиция в layout, затем id.
     """
+
+    def __init__(self) -> None:
+        """Унаследовать клиент SwayBackend, заменить его на запрос к Niri."""
+        super().__init__()
+        self._client: NiriClient = NiriClient()
 
     def call(self, *args: str) -> str | None:
         """Вызвать niri msg; ошибка/ненулевой код -> None (NIRI_SOCKET из env)."""
@@ -697,7 +683,11 @@ class NiriBackend(SwayBackend):
         return result.stdout if result.returncode == 0 else None
 
     def _items(self, command: str) -> list[dict[str, Any]]:
-        """Массив JSON-объектов из `niri msg --json <command>`."""
+        """Массив JSON-объектов: сокет Niri, при сбое — `niri msg --json`."""
+        key = "Workspaces" if command == "workspaces" else "Windows"
+        ok = self._client.request(key)
+        if isinstance(ok, dict) and isinstance(ok.get(key), list):
+            return [item for item in ok[key] if isinstance(item, dict)]
         data = self._json([], "--json", command)
         return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
@@ -748,26 +738,42 @@ class NiriBackend(SwayBackend):
         """Фокус окна по id; ошибка niri — no-op."""
         self.call("action", "focus-window", "--id", str(int(con_id)))
 
-    def open_events(self) -> Events | None:
-        """Подписка на event-stream ДО первого снимка."""
-        try:
-            proc = subprocess.Popen(
-                ["niri", "msg", "--json", "event-stream"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-            )
-        except OSError:
-            return None
-        return proc
+    def open_events(self) -> NiriStream | None:
+        """Подписка на NiriStream через NIRI_SOCKET ДО первого снимка."""
+        return open_niri_stream()
+
+    def read_events(
+        self, proc: Events, should_stop: Callable[[], bool] = lambda: False
+    ) -> Iterator[str]:
+        """Читать события NiriStream; поток Sway — у SwayBackend."""
+        if isinstance(proc, NiriStream):
+            yield from proc.events(should_stop)
+
+    def debounce(
+        self,
+        proc: Events,
+        seconds: float,
+        should_stop: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """Слить пачку событий NiriStream; поток Sway — у SwayBackend."""
+        if isinstance(proc, NiriStream):
+            proc.debounce(seconds, should_stop)
+
+    def close_events(self, proc: Events | None) -> None:
+        """Закрыть поток NiriStream и клиент запросов; Sway — у SwayBackend."""
+        if isinstance(proc, NiriStream):
+            proc.close()
+        self._client.close()
 
 
 def select_backend() -> SwayBackend | HyprlandBackend | NiriBackend:
-    """Выбор бэкенда: явный TASKBAR_BACKEND (для тестов), затем env WM.
+    """Приоритет: TASKBAR_BACKEND > WM_NAME > socket env > sway.
 
-    По умолчанию — как раньше: sway. NIRI_SOCKET указывает на niri,
-    HYPRLAND_INSTANCE_SIGNATURE — на Hyprland; SWAYSOCK — на sway. Неизвестное
-    значение override отпадает к обычному определению.
+    Явный override — для тестов; WM_NAME экспортирует autostart.sh для Waybar,
+    модулей и вотчеров. WM_NAME защищает от утечки устаревших socket-переменных
+    прошлых сеансов (например, SWAYSOCK под Niri). Неизвестные override/WM_NAME
+    отпадают к прежнему порядку socket env: NIRI_SOCKET, HYPRLAND_INSTANCE_SIGNATURE,
+    SWAYSOCK, sway (по умолчанию как раньше).
     """
     override = os.environ.get("TASKBAR_BACKEND", "").strip().lower()
     if override == "sway":
@@ -775,6 +781,13 @@ def select_backend() -> SwayBackend | HyprlandBackend | NiriBackend:
     if override == "hyprland":
         return HyprlandBackend()
     if override == "niri":
+        return NiriBackend()
+    wm = os.environ.get("WM_NAME", "").strip().lower()
+    if wm == "sway":
+        return SwayBackend()
+    if wm == "hyprland":
+        return HyprlandBackend()
+    if wm == "niri":
         return NiriBackend()
     if os.environ.get("NIRI_SOCKET"):
         return NiriBackend()
@@ -943,31 +956,65 @@ def wait_for_handler(pid: int, sig: int, timeout: float = 1.0, step: float = 0.0
     return False
 
 
-def signal_waybar() -> None:
-    """Signal SIGRTMIN+9 (+10 для Niri) только waybar (сигнал 8 — custom/updates).
+def wait_for_handlers(
+    pid: int, signals: list[int], timeout: float = 1.0, step: float = 0.02
+) -> bool:
+    """Ждать до ~1 с установки всех обработчиков signals; исчезновение -> False.
 
-    Каждый сигнал шлётся только после установки его обработчика: вотчер ждёт
-    SigCgt до ~1 с, чтобы не убить только что стартовавший Waybar. У Niri оба
-    RT-обработчика (+9/+10) устанавливаются вместе, но ждём каждый перед
-    отправкой. Локальные модули Sway/Hyprland получают только +9, как и раньше.
+    Одно чтение статуса за итерацию SigCgt: дешевле, чем по wait_for_handler на
+    каждый сигнал. Свежий Waybar первые ~150 мс держит SigCgt=0: сигнал с
+    действием по умолчанию убил бы его до установки обработчика.
+    """
+    attempts = max(1, int(timeout / step))
+    for attempt in range(attempts):
+        status = _status_text(pid)
+        if status is None:  # процесс исчез во время ожидания
+            return False
+        if all(_sig_caught_in(status, sig) for sig in signals):
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(step)
+    return False
+
+
+def signal_waybar(changed: Iterable[int] | None = None) -> None:
+    """Сигналы waybar по слотам: 0..7 -> SIGRTMIN+23..+30, 8 -> +9, 9 -> +11.
+
+    changed=None (очистка в watch_session) — все слоты; иначе только изменённые.
+    Сигналы 8 (custom/updates), 10 (custom/layout) и 12 (custom/zoom) taskbar
+    не шлёт: их обновляют wm.sh/wsbar.py/zoom.sh. Все обработчики проверяются
+    до первой отправки, чтобы не убить только что стартовавший Waybar.
+    Сканируем /proc через os.listdir + st_uid: дешевле, чем Path.iterdir.
     """
     if os.environ.get("TASKBAR_NO_SIGNAL"):  # тестовый хук: не трогать Waybar
         return
-    signals = [WAYBAR_SIGNAL]
-    if isinstance(select_backend(), NiriBackend):
-        signals.append(WAYBAR_LAYOUT_SIGNAL)  # иконка custom/layout при фокусе
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
+    if changed is None:
+        indices = list(range(SLOT_COUNT))
+    else:
+        indices = sorted({i for i in changed if isinstance(i, int) and 0 <= i < SLOT_COUNT})
+    signals = [int(signal.SIGRTMIN) + TASKBAR_SLOT_SIGNALS[i] for i in indices]
+    if not signals:
+        return  # пусто — даже /proc не сканируем
+    uid = os.getuid()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.isdigit():
             continue
         try:
-            if (entry / "comm").read_text(encoding="utf-8").strip() != "waybar":
+            if os.stat(f"/proc/{entry}").st_uid != uid:
                 continue
-        except (OSError, UnicodeError):
+            with open(f"/proc/{entry}/comm", "rb") as handle:
+                if handle.read().strip() != b"waybar":
+                    continue
+        except (OSError, ValueError):
             continue
-        pid = int(entry.name)
+        pid = int(entry)
+        if not wait_for_handlers(pid, signals):
+            continue  # процесс исчез или обработчики так и не появились
         for sig in signals:
-            if not wait_for_handler(pid, sig):
-                break  # процесс исчез или обработчик так и не появился
             try:
                 os.kill(pid, sig)
             except (ProcessLookupError, PermissionError):
@@ -982,9 +1029,16 @@ def refresh_once(
     backend: SwayBackend | HyprlandBackend | NiriBackend,
     mru: Mru,
     initialized: set[str],
-    notify: Callable[[], None] = signal_waybar,
+    notify: Callable[..., None] = signal_waybar,
+    *,
+    published: dict[str, Any] | None = None,
 ) -> None:
-    """Снимок, MRU, запись слотов и уведомление Waybar."""
+    """Снимок, MRU; state и только изменённые слоты, сигнал по ним.
+
+    При изменении видимого состояния всегда пишем state.json, но slot-N.json —
+    только для слотов, чья нагрузка отличается от опубликованной; notify получает
+    список изменённых индексов (при первом снимке — все 10).
+    """
     workspace, windows, focused = backend.snapshot()
     ids = {w.con_id for w in windows}
     if workspace not in initialized:
@@ -995,10 +1049,27 @@ def refresh_once(
     mru.prune(workspace, ids)
     order = mru.get(workspace)
     slots = build_slots(windows, focused, order)
-    store.write("state.json", state_payload(workspace, focused, windows, slots, order))
-    for slot in slots:
-        store.write(f"slot-{slot.index}.json", {"text": slot.text, "class": list(slot.classes)})
-    notify()
+    state = state_payload(workspace, focused, windows, slots, order)
+    slots_payload = [{"text": s.text, "class": list(s.classes)} for s in slots]
+    if (
+        published is not None
+        and published.get("state") == state
+        and published.get("slots") == slots_payload
+    ):
+        return  # MRU уже обновлён, но наружно ничего не изменилось
+    old_slots = published.get("slots") if published else None
+    changed_indices = [
+        i
+        for i in range(len(slots_payload))
+        if old_slots is None or i >= len(old_slots) or old_slots[i] != slots_payload[i]
+    ]
+    store.write("state.json", state)
+    for index in changed_indices:
+        store.write(f"slot-{index}.json", slots_payload[index])
+    if published is not None:
+        published["state"] = state
+        published["slots"] = slots_payload
+    notify(changed_indices)
 
 
 def watch_session(
@@ -1007,7 +1078,7 @@ def watch_session(
     events: Iterable[str],
     should_stop: Callable[[], bool] = lambda: False,
     debounce: Callable[[], None] = lambda: None,
-    notify: Callable[[], None] = signal_waybar,
+    notify: Callable[..., None] = signal_waybar,
 ) -> int:
     """Сеанс наблюдателя: снимок, события с debounce, очистка на выходе."""
     store.prepare()
@@ -1015,10 +1086,12 @@ def watch_session(
     if lock_fd is None:
         return 0  # другой watcher уже работает
     mru, initialized, backoff = Mru(), set(), 0.1
+    published: dict[str, Any] = {}  # последняя выложенная пара state + слоты
     try:
-        refresh_once(store, backend, mru, initialized, notify)
+        refresh_once(store, backend, mru, initialized, notify, published=published)
         # PID — маркер готовности: начальный снимок готов до старта Waybar,
-        # иначе ранний SIGRTMIN+9 убьёт его до установки обработчика сигналов.
+        # иначе ранний сигнал слота (+23..+30/+9/+11) убьёт его до установки
+        # обработчиков сигналов.
         store.write_pid(os.getpid())
         for line in events:
             if should_stop():
@@ -1027,7 +1100,7 @@ def watch_session(
                 continue
             debounce()
             try:
-                refresh_once(store, backend, mru, initialized, notify)
+                refresh_once(store, backend, mru, initialized, notify, published=published)
                 backoff = 0.1
             except Exception as exc:  # noqa: BLE001 — сбои swaymsg не роняют daemon
                 print(f"taskbar: ошибка обновления: {exc}", file=sys.stderr)
