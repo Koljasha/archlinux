@@ -1,0 +1,427 @@
+#!/usr/bin/env -S python3 -B
+"""Демон раскладки Niri: event-driven IPC и ctl toggle режимов стола."""
+
+from __future__ import annotations
+
+import json
+import os
+import selectors
+import signal
+import socket
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import layout_model as lm
+import layout_proto as proto
+import layout_runtime as rt
+
+# Обратная совместимость CLI/тестов: публичные точки входа из runtime.
+NiriIPC = rt.NiriIPC
+CtlServer = rt.CtlServer
+Store = rt.Store
+GapsFile = rt.GapsFile
+log = rt.log
+
+WAYBAR_SIGNAL = int(signal.SIGRTMIN) + 10
+
+
+def signal_waybar() -> int:
+    """Послать SIGRTMIN+10 своим waybar; вернуть число получивших процесс."""
+    sent = 0
+    uid = os.getuid()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{entry}").st_uid != uid:
+                continue
+            with open(f"/proc/{entry}/comm", "rb") as handle:
+                if handle.read().strip() != b"waybar":
+                    continue
+            os.kill(int(entry), WAYBAR_SIGNAL)
+        except (OSError, ValueError):
+            continue
+        sent += 1
+    return sent
+
+
+def default_gaps_path() -> Path:
+    """Путь единственного сгенерированного объявления столов в конфиге Niri."""
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    return Path(home) / ".config" / "niri" / "workspaces.kdl"
+
+
+class Watcher:
+    """Вотчер: event loop, IPC, ctl и публикация состояния."""
+
+    def __init__(self, store: rt.Store, gaps_path: str | Path | None = None) -> None:
+        """Подготовить модель, IPC, ctl, pipes и флаги состояния."""
+        self.store = store
+        self.gaps = rt.GapsFile(gaps_path or default_gaps_path())
+        self.selector = selectors.DefaultSelector()
+        self.persisted = store.load_modes()
+        self.model = lm.LayoutModel(persisted_modes=self.persisted)
+        self.ipc: rt.NiriIPC | None = None
+        self.ctl: rt.CtlServer | None = None
+        self.stop = False
+        self.retry_at = 0.0
+        self.attempt = 0
+        self.pid_written = False
+        self.published_ready = False
+        self.state_dirty = False
+        self.overview_published: bool = False
+        self.bad = 0
+        self.cleaned = False
+        self.rpipe, self.wpipe = os.pipe()
+        os.set_blocking(self.rpipe, False)
+        os.set_blocking(self.wpipe, False)
+
+    def _signal(self, _signum: int, _frame: Any) -> None:
+        """Отметить остановку по сигналу."""
+        self.stop = True
+
+    def setup(self) -> None:
+        """Установить обработчики сигналов и wakeup pipe."""
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, self._signal)
+        signal.set_wakeup_fd(self.wpipe)
+        self.selector.register(self.rpipe, selectors.EVENT_READ, "signal")
+
+    def _backoff(self, now: float) -> None:
+        """Запланировать реконнект с задержкой из BACKOFF."""
+        delay = rt.BACKOFF[min(self.attempt, len(rt.BACKOFF) - 1)]
+        self.attempt += 1
+        self.retry_at = now + delay
+
+    def connect(self, now: float) -> None:
+        """Найти Niri, подключиться и сбросить модель."""
+        path = rt.NiriIPC.resolve()
+        if path is None:
+            self._backoff(now)
+            return
+        ipc = rt.NiriIPC(path, self.model)
+        try:
+            outputs = ipc.connect()
+        except OSError as exc:
+            rt.log(f"connect failed: {exc}")
+            self._backoff(now)
+            return
+        if self.ipc is not None:
+            self.ipc.close(self.selector)
+        assert ipc.event is not None and ipc.control is not None
+        self.ipc = ipc
+        self.selector.register(ipc.event, selectors.EVENT_READ, "event")
+        self.selector.register(ipc.control, selectors.EVENT_READ, "control")
+        self.model = lm.LayoutModel(persisted_modes=self.persisted)
+        ipc.model = self.model
+        self.model.set_outputs(outputs, now)
+        self.pid_written = False
+        self.published_ready = False
+        self.overview_published = self.model.overview_open
+        self.attempt = 0
+        self.retry_at = 0.0
+        rt.log(f"connected {path}")
+
+    def toggle(self) -> tuple[dict[str, Any], str | None]:
+        """Синхронно: состояние на диске до ответа Ok (иконка/сигнал 10)."""
+        if self.ipc is None:
+            return {}, "watcher not connected"
+        error = self.model.toggle_error()
+        if error:
+            return {}, error
+        ws = self.model.active_ws
+        queued = self.ipc.drop_ws(ws, self.selector) if ws is not None else set()
+        inflight = self.ipc.inflight_tokens(ws)
+        result, error = self.model.toggle(time.monotonic(), inflight, queued)
+        if error:
+            return {}, error
+        self.persisted = self.model.persistent_modes()
+        self.store.save_modes(self.persisted)
+        self._gaps_sync()  # до ответа ctl: конфиг и иконка меняются вместе
+        self.store.write_state(self.model, os.getpid())
+        self.published_ready = self.model.ready
+        self.state_dirty = False
+        self._drain()
+        return result, None
+
+    def _request_reload(self) -> None:
+        """Best-effort: перечитать конфиг через IPC, не блокируя event loop."""
+        if self.ipc is None or self.ipc.control is None:
+            return
+        self.ipc.enqueue(0, proto.load_config_action(), "config", 0, self.selector)
+
+    def _gaps_sync(self) -> bool:
+        """Опубликовать 10 объявлений столов с gaps по режиму; True при изменении."""
+        modes = proto.gaps_modes(
+            self.model.modes, self.model.workspaces, self.model.persisted_modes
+        )
+        changed = self.gaps.write(proto.gaps_content(modes))
+        if changed:
+            self._request_reload()
+        return changed
+
+    def _drain(self) -> None:
+        """Отправить все действия из outbox в IPC."""
+        assert self.ipc is not None
+        while self.model.outbox:
+            token, action, ws = self.model.outbox.pop(0)
+            self.ipc.enqueue(token, action, "action", ws, self.selector)
+            rt.log(f"action ws={ws} {json.dumps(action, separators=(',', ':'))}")
+
+    def _read_events(self) -> None:
+        """Прочитать события, обновить модель и состояние на диске."""
+        assert self.ipc is not None
+        events: list[Any] = []
+        try:
+            for raw in self.ipc.event_lines():
+                try:
+                    events.append(json.loads(raw))
+                except ValueError:
+                    self._bad(f"bad event skipped: {raw[:60]!r}")
+        except OSError as exc:
+            self._disconnect(str(exc))
+            return
+        if events:
+            before = json.dumps(self.model.dump(), sort_keys=True)
+            rejected = self.model.feed(events, time.monotonic())
+            if rejected:
+                self._bad(f"rejected {rejected} malformed event(s)")
+            # active_ws/active_mode/modes/ready/columns — всё, что читает иконка.
+            if json.dumps(self.model.dump(), sort_keys=True) != before:
+                self.state_dirty = True
+            if self.model.overview_open != self.overview_published:
+                self.state_dirty = True
+            if self.persisted != self.model.persistent_modes():
+                self.persisted = self.model.persistent_modes()
+                self.store.save_modes(self.persisted)
+
+    def _bad(self, message: str) -> None:
+        """Учесть битое событие и логировать первое из серии."""
+        self.bad += 1
+        if self.bad == 1:
+            rt.log(message)
+        elif self.bad == 50:
+            rt.log(f"suppressed further bad-event logs (count={self.bad})")
+
+    def _publish(self) -> None:
+        """Опубликовать state.json и watch.pid после ready."""
+        if not self.model.ready or self.model.outputs_dirty:
+            return  # pid/state только после ready + свежих Outputs
+        self._gaps_sync()
+        fresh = self.model.ready != self.published_ready
+        overview_changed = self.model.overview_open != self.overview_published
+        if self.state_dirty or fresh or overview_changed or not self.pid_written:
+            self.store.write_state(self.model, os.getpid())
+            self.state_dirty = False
+            self.published_ready = self.model.ready
+            if overview_changed:
+                rt.log(f"overview {self.model.overview_open}; waybar refresh")
+                signal_waybar()
+            self.overview_published = self.model.overview_open
+        if not self.pid_written:
+            self.store.write_pid(os.getpid())
+            self.pid_written = True
+
+    def _timeout(self, now: float) -> float | None:
+        """Время до ближайшего таймера или None."""
+        times = [self.model.deadline(), self.retry_at]
+        if self.ipc is not None:
+            times.extend((self.ipc.retry_at, self.ipc.outputs_retry_at))
+            if self.ipc.inflight:
+                times.append(self.ipc.inflight[2])
+        if self.ctl is not None:
+            times.extend(c.deadline for c in self.ctl.clients.values())
+        times = [t for t in times if t and t > 0]
+        return max(0.0, min(times) - now) if times else None
+
+    def _disconnect(self, reason: str) -> None:
+        """Отключиться, удалить PID/state и запланировать реконнект."""
+        rt.log(f"disconnected: {reason}")
+        self.store.remove("watch.pid")
+        self.store.remove("state.json")
+        self.pid_written = self.published_ready = False
+        self.state_dirty = False
+        self.overview_published = False
+        if self.ipc is not None:
+            self.ipc.close(self.selector)
+            self.ipc = None
+        self.model = lm.LayoutModel(persisted_modes=self.persisted)
+        self.model.mark_outputs_dirty()
+        self._backoff(time.monotonic())
+
+    def run(self) -> None:
+        """Главный event loop вотчера до сигнала остановки."""
+        self.ctl = rt.CtlServer(str(self.store.path("ctl.sock")), self.selector)
+        while not self.stop:
+            now = time.monotonic()
+            for line in self.model.logs:
+                rt.log(line)
+            self.model.logs.clear()
+            if self.model.expire_pending(now):
+                self.state_dirty = True
+            if self.ipc is None:
+                if now >= self.retry_at:
+                    self.connect(now)
+                    continue
+                self.selector.select(self._timeout(now))
+                continue
+            if b"\n" in self.ipc.evbuf:
+                self._read_events()
+            if (
+                self.model.outputs_dirty
+                and not self.ipc.wants_outputs(now)
+                and now >= self.ipc.outputs_retry_at
+            ):
+                self.ipc.enqueue(0, "Outputs", "outputs", 0, self.selector)
+            self._drain()
+            self._publish()
+            self.ctl.expire(self.selector, now)
+            # Реконнект и timeout control управляются таймером, не selector.
+            if (self.ipc.control is None and now >= self.ipc.retry_at) or (
+                self.ipc.inflight and now >= self.ipc.inflight[2]
+            ):
+                self.ipc.control_ready(self.selector, now)
+            for key, _ in self.selector.select(self._timeout(now)):
+                if self.stop:
+                    break
+                if key.data == "signal":
+                    try:
+                        os.read(self.rpipe, 4096)
+                    except OSError:
+                        pass
+                elif key.data == "ctl-listen":
+                    self.ctl.accept(self.selector, now)
+                elif key.data == "ctl-client":
+                    client_sock = key.fileobj
+                    if not isinstance(client_sock, socket.socket):
+                        continue
+                    if key.events & selectors.EVENT_WRITE:
+                        self.ctl.write(client_sock, self.selector)
+                    else:
+                        self.ctl.read(client_sock, self.selector, now, self.toggle)
+                elif key.data == "event":
+                    self._read_events()
+                elif key.data == "control":
+                    self.ipc.control_ready(self.selector, time.monotonic())
+                    for line in self.ipc.logs:
+                        rt.log(line)
+                    self.ipc.logs.clear()
+                    self._drain()
+        self.cleanup()
+
+    def cleanup(self) -> None:
+        """Закрыть IPC, ctl, pipes и удалить рабочие файлы."""
+        if self.cleaned:
+            return
+        self.cleaned = True
+        if self.ipc is not None:
+            self.ipc.close(self.selector)
+        if self.ctl is not None:
+            self.ctl.shutdown(self.selector)
+        self.selector.close()
+        try:
+            signal.set_wakeup_fd(-1)
+        except ValueError:
+            pass
+        os.close(self.rpipe)
+        os.close(self.wpipe)
+        self.store.remove("ctl.sock")
+        self.store.remove("watch.pid")
+        self.store.remove("state.json")
+
+
+def status() -> int:
+    """Вывести JSON со статусом вотчера; код 0 при ready."""
+    store = rt.Store()
+    state = store.read("state.json")
+    pid = store.read_pid()
+    alive = False
+    if pid is not None and pid > 0:
+        try:
+            os.kill(pid, 0)
+            alive = True
+        except OSError:
+            pass
+    ok = bool(alive and isinstance(state, dict) and state.get("ready"))
+    print(
+        json.dumps(
+            {
+                "ok": ok,
+                "pid": pid,
+                "alive": alive,
+                "active_mode": state.get("active_mode") if isinstance(state, dict) else None,
+            },
+            separators=(",", ":"),
+        )
+    )
+    return 0 if ok else 1
+
+
+def toggle_cli() -> int:
+    """Отправить toggle через ctl.sock и вывести ответ."""
+    store = rt.Store()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(1.0)
+    try:
+        sock.connect(str(store.path("ctl.sock")))
+        sock.sendall(b'{"cmd":"toggle"}\n')
+        line = b""
+        while b"\n" not in line:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            line += chunk
+    except OSError as exc:
+        print(json.dumps({"Err": str(exc)}, separators=(",", ":")))
+        return 1
+    finally:
+        sock.close()
+    text = line.split(b"\n", 1)[0].decode("utf-8", "replace")
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict) or "Ok" not in reply:
+        print(
+            json.dumps(
+                {"Err": f"invalid ctl reply: {text[:80]!r}"},
+                separators=(",", ":"),
+            )
+        )
+        return 1
+    print(json.dumps(reply, separators=(",", ":")))
+    return 0
+
+
+def main() -> int:
+    """Точка входа: watch, status или toggle."""
+    mode = sys.argv[1] if len(sys.argv) > 1 else "watch"
+    if mode == "watch":
+        store = rt.Store()
+        lock = store.lock()
+        if lock is None:
+            return 0
+        store.stale()
+        watcher = Watcher(store)
+        watcher.setup()
+        try:
+            watcher.run()
+        finally:
+            watcher.cleanup()
+        return 0
+    if mode == "status":
+        return status()
+    if mode == "toggle":
+        return toggle_cli()
+    print(f"usage: {sys.argv[0]} watch|status|toggle", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

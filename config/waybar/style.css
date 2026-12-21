@@ -2,7 +2,8 @@
    dark_gray #222222, light_blue #99d3ff, white #dfdfdf, gray #757575,
    panel_gray #444444, light_gray #f3f4f5, red #bd2c40, green #55aa55,
    yellow #ffb52a. Шрифт/размер — как в polybar (FontAwesome 9pt +
-   DejaVu Sans Mono 9pt ≈ 12px). */
+   DejaVu Sans Mono 9pt ≈ 12px). Точки входа: config-sway, config-hyprland
+   и config-niri; нативный niri/language использует уже описанный #language. */
 
 * {
   border: none;
@@ -27,6 +28,7 @@ window#waybar {
    с соседними); оба — CSS-фоны, а не border. */
 #custom-menu,
 #custom-layout,
+#custom-zoom,
 #custom-workspaces,
 #mode,
 #submap,
@@ -47,6 +49,7 @@ window#waybar {
 /* Отступы вокруг линии: слева 7px, справа 5px (на 1px больше было). */
 #custom-menu,
 #custom-layout,
+#custom-zoom,
 #custom-workspaces,
 #mode,
 #submap {
@@ -87,13 +90,16 @@ window#waybar {
 }
 
 #custom-menu,
+#custom-zoom,
 #language {
   background-image:
     linear-gradient(#99d3ff, #99d3ff),
     linear-gradient(#bd2c40, #bd2c40);
 }
 
-#custom-menu {
+/* Масштаб обзора: красный, как индикатор раскладки клавиатуры. */
+#custom-menu,
+#custom-zoom {
   color: #bd2c40;
 }
 

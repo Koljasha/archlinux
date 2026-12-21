@@ -14,11 +14,15 @@ set -Eeuo pipefail
 
 HERE=$(dirname "$(readlink -f "$0")")
 
+# Пишет все аргументы одной строкой в journald с тегом clip-mirror и
+# уровнем warning; код возврата — от systemd-cat, stdout не используется.
 # Лог в журнал systemd: journalctl --user -t clip-mirror -f
 log() { printf '%s\n' "$*" | systemd-cat -t clip-mirror -p warning; }
 
 # --- Wayland ---
 if "$HERE/session-type.sh" wayland; then
+    # Проверяет живой сокет $1 (имя WAYLAND_DISPLAY): код 0 — жив, 1 — нет;
+    # stdout не используется, аргумент обязателен.
     # Живой ли сокет: wl-paste --watch висит до timeout (rc=124) только при
     # удачном подключении; мёртвый сокет даёт rc=1 сразу.
     wl_live() {
@@ -27,6 +31,9 @@ if "$HERE/session-type.sh" wayland; then
         ((rc == 124))
     }
 
+    # Копирует CLIPBOARD из stdin в PRIMARY: данные через mktemp (сохраняет
+    # \n и NUL), MIME — первый из wl-paste --list-types; пустой буфер пропускает.
+    # Аргументов нет; при неудачном mktemp пишет в лог и выходит с кодом 1.
     mirror() {
         local tmp types type
         tmp=$(mktemp) || {
@@ -76,6 +83,8 @@ T_XCLIP=3 # таймаут на чтение/запись xclip, сек
 TMP=""
 PRIM=""
 
+# Удаляет $TMP и $PRIM после итерации и обнуляет переменные; аргументов нет,
+# код возврата 0 (ошибки rm подавлены).
 # Сброс временных файлов после итерации
 reset_tmps() {
     rm -f "$TMP" "$PRIM"
@@ -83,6 +92,8 @@ reset_tmps() {
     PRIM=""
 }
 
+# На EXIT убивает дочерний clipnotify и удаляет temps $TMP/$PRIM; аргументов
+# нет, ошибки подавлены (код 0).
 # clipnotify — прямой потомок этого скрипта; при выходе убираем его, иначе зависнет сиротой.
 cleanup() {
     pkill -P "$$" clipnotify 2>/dev/null || true

@@ -1,0 +1,551 @@
+"""Транспорт Niri IPC, ctl-сокет и файловое хранилище вотчера."""
+
+from __future__ import annotations
+
+import fcntl
+import glob
+import json
+import os
+import selectors
+import socket
+import sys
+import time
+from collections import deque
+from pathlib import Path
+from typing import Any
+
+import layout_model as lm
+import layout_proto as proto
+
+BACKOFF = (0.5, 1.0, 2.0, 5.0)
+CTL_TIMEOUT = 2.0
+
+
+def log(message: str) -> None:
+    """Выписать сообщение вотчера в stderr."""
+    print(f"layout-watch: {message}", file=sys.stderr, flush=True)
+
+
+class NiriIPC:
+    """Два неблокирующих сокета; control — lock-step, одна заявка в полёте."""
+
+    def __init__(self, path: str, model: lm.LayoutModel) -> None:
+        """Подготовить сокеты, очередь заявок и счётчики повторов."""
+        self.path = path
+        self.model = model
+        self.event: socket.socket | None = None
+        self.control: socket.socket | None = None
+        self.evbuf = b""
+        self.cbuf = b""
+        self.queue: deque[tuple[int, bytes, str, int]] = deque()
+        self.inflight: tuple[int, str, float, int] | None = None
+        self.sending = b""
+        self.sent = 0
+        self.retry_at = 0.0
+        self.outputs_retry_at = 0.0
+        self.outputs_attempt = 0
+        self.attempt = 0
+        self.logs: list[str] = []
+
+    @staticmethod
+    def resolve() -> str | None:
+        """Найти живой сокет Niri по env и /run/user."""
+        base = os.environ.get("XDG_RUNTIME_DIR")
+        candidates = [os.environ.get("NIRI_SOCKET")]
+        for directory in (base, f"/run/user/{os.getuid()}"):
+            if directory:
+                candidates.extend(
+                    sorted(
+                        glob.glob(f"{directory}/niri.wayland-*.sock"),
+                        key=os.path.getmtime,
+                        reverse=True,
+                    ),
+                )
+        for path in candidates:
+            if not path:
+                continue
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.settimeout(0.5)
+                probe.connect(path)
+                probe.close()
+                return path
+            except OSError:
+                probe.close()
+        return None
+
+    def _reply(
+        self, sock: socket.socket, request: bytes, event: bool = False
+    ) -> dict[str, Any] | None:
+        """Отправить запрос и прочитать одну JSON-строку ответа."""
+        sock.sendall(request)
+        buf = self.evbuf if event else b""
+        while b"\n" not in buf:
+            chunk = sock.recv(65536)
+            if not chunk:
+                return None
+            buf += chunk
+        line, rest = buf.split(b"\n", 1)
+        if event:
+            self.evbuf = rest
+        try:
+            value = json.loads(line)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def connect(self) -> dict[str, tuple[float, float]]:
+        """Подключить event/control сокеты и вернуть Outputs."""
+        try:
+            self.event = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.event.settimeout(2.0)
+            self.event.connect(self.path)
+            reply = self._reply(self.event, b'"EventStream"\n', event=True)
+            if not reply or "Ok" not in reply:
+                raise OSError("EventStream refused")
+            self.event.setblocking(False)
+            self.control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.control.settimeout(2.0)
+            self.control.connect(self.path)
+            reply = self._reply(self.control, b'"Outputs"\n')
+            outputs = proto.outputs_from_reply(reply)
+            if outputs is None:
+                raise OSError("invalid initial Outputs reply")
+        except OSError:
+            self.close()
+            raise
+        self.control.setblocking(False)
+        self.queue.clear()
+        self.inflight = None
+        self.sending = b""
+        self.retry_at = self.outputs_retry_at = 0.0
+        self.attempt = self.outputs_attempt = 0
+        return outputs
+
+    def _sync(self, selector: selectors.DefaultSelector) -> None:
+        """Синхронизировать WRITE-интерес control с очередью."""
+        if self.control is None:
+            return
+        want = selectors.EVENT_READ
+        if self.sending or (self.inflight is None and self.queue):
+            want |= selectors.EVENT_WRITE
+        selector.modify(self.control, want, "control")
+
+    def enqueue(
+        self, token: int, action: Any, kind: str, ws: int, selector: selectors.DefaultSelector
+    ) -> None:
+        """Поставить действие в очередь и обновить интерес селектора."""
+        payload = (json.dumps(action, separators=(",", ":")) + "\n").encode()
+        self.queue.append((token, payload, kind, ws))
+        self._sync(selector)
+
+    def drop_ws(self, ws: int, selector: selectors.DefaultSelector) -> set[int]:
+        """Убрать очередные действия стола и снять WRITE-интерес, если очередь пуста."""
+        tokens = {item[0] for item in self.queue if item[2] == "action" and item[3] == ws}
+        self.queue = deque(
+            item for item in self.queue if not (item[2] == "action" and item[3] == ws)
+        )
+        self._sync(selector)
+        return tokens
+
+    def inflight_tokens(self, ws: int | None = None) -> set[int]:
+        """Токен текущей заявки, опционально только для стола ws."""
+        if self.inflight is None:
+            return set()
+        if ws is not None and self.inflight[3] != ws:
+            return set()
+        return {self.inflight[0]}
+
+    def wants_outputs(self, now: float) -> bool:
+        """Нужно ли запросить Outputs сейчас или запланирован повтор."""
+        if self.inflight is not None and self.inflight[1] == "outputs":
+            return True
+        if any(kind == "outputs" for _, _, kind, _ in self.queue):
+            return True
+        return now < self.outputs_retry_at
+
+    def event_lines(self) -> list[bytes]:
+        """Прочитать полные строки событий из event-сокета."""
+        if self.event is None:
+            raise OSError("no event socket")
+        while b"\n" not in self.evbuf:
+            try:
+                chunk = self.event.recv(65536)
+            except (BlockingIOError, InterruptedError):
+                return []
+            if not chunk:
+                raise OSError("event stream EOF")
+            self.evbuf += chunk
+        lines: list[bytes] = []
+        while b"\n" in self.evbuf:
+            line, self.evbuf = self.evbuf.split(b"\n", 1)
+            if line.strip():
+                lines.append(line)
+        return lines
+
+    def control_ready(self, selector: selectors.DefaultSelector, now: float) -> None:
+        """Обслужить control: реконнект, отправку и разбор ответов."""
+        if self.control is None:
+            if now < self.retry_at:
+                return
+            try:
+                self.control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.control.settimeout(0.2)
+                self.control.connect(self.path)
+                self.control.setblocking(False)
+                self.cbuf = b""
+                self.attempt = 0
+                self._sync(selector)
+            except OSError as exc:
+                if self.control is not None:
+                    self.control.close()
+                self.control = None
+                self._backoff(now)
+                self.logs.append(f"control reconnect: {exc}")
+            return
+        if self.inflight and now >= self.inflight[2]:
+            self._transport_error(selector, OSError("control timeout"))
+            return
+        if not self.inflight and self.queue:
+            token, payload, kind, ws = self.queue.popleft()
+            self.inflight = (token, kind, now + 0.5, ws)
+            self.sending = payload
+            self.sent = 0
+        if self.inflight and self.sending:
+            try:
+                self.sent += self.control.send(self.sending[self.sent :])
+            except (BlockingIOError, InterruptedError):
+                pass
+            except OSError as exc:
+                self._transport_error(selector, exc)
+                return
+            if self.sent >= len(self.sending):
+                self.sending = b""
+                self._sync(selector)  # EVENT_WRITE больше не нужен
+        try:
+            chunk = self.control.recv(65536)
+        except (BlockingIOError, InterruptedError):
+            chunk = None
+        except OSError as exc:
+            self._transport_error(selector, exc)
+            return
+        if chunk == b"":
+            self._transport_error(selector, OSError("control EOF"))
+            return
+        if chunk:
+            self.cbuf += chunk
+        while b"\n" in self.cbuf:
+            line, self.cbuf = self.cbuf.split(b"\n", 1)
+            self._reply_line(line, now, selector)
+
+    def _reply_line(self, line: bytes, now: float, selector: selectors.DefaultSelector) -> None:
+        """Разобрать ответ control и применить его к модели."""
+        token, kind, _, _ = self.inflight or (-1, "", 0.0, 0)
+        self.inflight = None
+        self.sending = b""
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            reply = {"Err": "bad reply"}
+        if not isinstance(reply, dict):
+            reply = {"Err": "bad reply"}
+        if "Err" in reply:
+            if kind == "action":
+                self.model.fail_action(token)
+                self.logs.append(f"action Err token={token}: {reply['Err']}")
+            elif kind == "config":
+                # best-effort: файл всё равно перечитает watcher конфига Niri.
+                self.logs.append(f"config reload Err: {reply['Err']}; ignored")
+            else:
+                self.model.mark_outputs_dirty()
+                delay = BACKOFF[min(self.outputs_attempt, len(BACKOFF) - 1)]
+                self.outputs_attempt += 1
+                self.outputs_retry_at = now + delay
+                self.logs.append(f"Outputs Err: {reply['Err']}; retry in {delay}")
+            self._sync(selector)
+            return
+        if kind == "config":
+            self.logs.append("config reload ok")
+        if kind == "outputs":
+            outputs = proto.outputs_from_reply(reply)
+            if outputs is None:
+                self.model.mark_outputs_dirty()
+                self.outputs_retry_at = now + BACKOFF[min(self.outputs_attempt, len(BACKOFF) - 1)]
+                self.outputs_attempt += 1
+                self.logs.append("Outputs invalid; retrying")
+            else:
+                self.outputs_attempt = 0
+                self.outputs_retry_at = 0.0
+                self.model.set_outputs(outputs, now)
+        self._sync(selector)
+
+    def _transport_error(self, selector: selectors.DefaultSelector, exc: OSError) -> None:
+        """Обработать ошибку транспорта: fail_action и реконнект."""
+        if self.inflight:
+            self.model.fail_action(self.inflight[0])
+            self.logs.append(f"control transport error token={self.inflight[0]}: {exc}")
+        else:
+            self.logs.append(f"control transport error: {exc}")
+        if self.control is not None:
+            try:
+                selector.unregister(self.control)
+            except (KeyError, ValueError):
+                pass
+            self.control.close()
+            self.control = None
+        self.inflight = None
+        self.sending = b""
+        self.cbuf = b""
+        self._backoff(time.monotonic())
+
+    def _backoff(self, now: float) -> None:
+        """Запланировать повтор с задержкой из BACKOFF."""
+        delay = BACKOFF[min(self.attempt, len(BACKOFF) - 1)]
+        self.attempt += 1
+        self.retry_at = now + delay
+
+    def close(self, selector: selectors.DefaultSelector | None = None) -> None:
+        """Закрыть сокеты и сбросить буферы."""
+        for sock in (self.event, self.control):
+            if sock is not None:
+                if selector is not None:
+                    try:
+                        selector.unregister(sock)
+                    except (KeyError, ValueError):
+                        pass
+                sock.close()
+        self.event = self.control = None
+        self.evbuf = self.cbuf = b""
+
+
+class CtlClient:
+    """Клиент ctl-сокета с буферами и сроком ответа."""
+
+    def __init__(self, sock: socket.socket, deadline: float) -> None:
+        """Запомнить сокет клиента и deadline."""
+        self.sock = sock
+        self.buf = b""
+        self.out = b""
+        self.deadline = deadline
+
+
+class CtlServer:
+    """ctl.sock: accept/чтение/ответ в общем event loop, без блокировок."""
+
+    def __init__(self, path: str, selector: selectors.DefaultSelector) -> None:
+        """Создать ctl.sock с правами 0600 и регистрацией слушателя."""
+        self.path = Path(path)
+        self.path.unlink(missing_ok=True)
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(path)
+        os.chmod(path, 0o600)
+        self.listener.listen(8)
+        self.listener.setblocking(False)
+        selector.register(self.listener, selectors.EVENT_READ, "ctl-listen")
+        self.clients: dict[socket.socket, CtlClient] = {}
+
+    def accept(self, selector: selectors.DefaultSelector, _now: float) -> None:
+        """Принять новых клиентов и зарегистрировать их в селекторе."""
+        while True:
+            try:
+                sock, _ = self.listener.accept()
+            except (BlockingIOError, InterruptedError, OSError):
+                return
+            sock.setblocking(False)
+            client = CtlClient(sock, time.monotonic() + CTL_TIMEOUT)
+            self.clients[sock] = client
+            selector.register(sock, selectors.EVENT_READ, "ctl-client")
+
+    def read(
+        self, sock: socket.socket, selector: selectors.DefaultSelector, now: float, toggle: Any
+    ) -> None:
+        """Прочитать команду клиента и отправить ответ toggle."""
+        client = self.clients.get(sock)
+        if client is None:
+            return
+        try:
+            chunk = sock.recv(4096)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            self.close(sock, selector)
+            return
+        if not chunk:
+            self.close(sock, selector)
+            return
+        client.buf += chunk
+        if len(client.buf) > 4096 or b"\n" not in client.buf:
+            return
+        line = client.buf.split(b"\n", 1)[0]
+        try:
+            request = json.loads(line)
+            cmd = request.get("cmd") if isinstance(request, dict) else None
+        except ValueError:
+            cmd = None
+        result, error = toggle() if cmd == "toggle" else ({}, "bad command")
+        reply = {"Err": error} if error else {"Ok": result}
+        client.out = (json.dumps(reply, separators=(",", ":")) + "\n").encode()
+        selector.modify(sock, selectors.EVENT_WRITE, "ctl-client")
+        self.write(sock, selector)
+
+    def write(self, sock: socket.socket, selector: selectors.DefaultSelector) -> None:
+        """Дослать ответ клиенту и закрыть соединение."""
+        client = self.clients.get(sock)
+        if client is None:
+            return
+        try:
+            sent = sock.send(client.out)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            self.close(sock, selector)
+            return
+        client.out = client.out[sent:]
+        if not client.out:
+            self.close(sock, selector)
+
+    def expire(self, selector: selectors.DefaultSelector, now: float) -> None:
+        """Закрыть клиентов с истёкшим deadline."""
+        for sock, client in list(self.clients.items()):
+            if now >= client.deadline:
+                self.close(sock, selector)
+
+    def close(self, sock: socket.socket, selector: selectors.DefaultSelector) -> None:
+        """Закрыть клиентское соединение и снять регистрацию."""
+        if self.clients.pop(sock, None) is None:
+            return
+        try:
+            selector.unregister(sock)
+        except (KeyError, ValueError):
+            pass
+        sock.close()
+
+    def shutdown(self, selector: selectors.DefaultSelector) -> None:
+        """Закрыть всех клиентов и слушатель ctl.sock."""
+        for sock in list(self.clients):
+            self.close(sock, selector)
+        try:
+            selector.unregister(self.listener)
+        except (KeyError, ValueError):
+            pass
+        self.listener.close()
+
+
+class Store:
+    """runtime-dir 0700, файлы 0600; modes.json переживает рестарт."""
+
+    def __init__(self) -> None:
+        """Подготовить рабочий каталог 0700 для файлов вотчера."""
+        base = os.environ.get("XDG_RUNTIME_DIR")
+        if not base:
+            base = os.path.join(
+                os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+            )
+        self.dir = Path(base) / "niri-layout-watch"
+        self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.chmod(self.dir, 0o700)
+        except OSError:
+            pass
+
+    def path(self, name: str) -> Path:
+        """Путь к файлу хранилища по имени."""
+        return self.dir / name
+
+    def lock(self) -> int | None:
+        """Захватить watch.lock без ожидания; вернуть fd или None."""
+        fd = os.open(self.path("watch.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return None
+        return fd
+
+    def stale(self) -> None:
+        """Удалить устаревшие state.json, watch.pid и ctl.sock."""
+        for name in ("state.json", "watch.pid", "ctl.sock"):
+            try:
+                self.path(name).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def write(self, name: str, data: str) -> None:
+        """Атомарно записать файл с правами 0600."""
+        tmp = self.path(f"{name}.tmp")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(data)
+        os.replace(tmp, self.path(name))
+
+    def read(self, name: str) -> Any:
+        """Прочитать JSON файла или None при ошибке."""
+        try:
+            return json.loads(self.path(name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def load_modes(self) -> dict[str, str]:
+        """Загрузить персистентные режимы из modes.json."""
+        return proto.parse_modes(self.read("modes.json"))
+
+    def save_modes(self, modes: dict[str, str]) -> None:
+        """Сохранить режимы в modes.json в отсортированном виде."""
+        self.write(
+            "modes.json",
+            json.dumps(
+                {"version": 1, "modes": dict(sorted(modes.items()))},
+                separators=(",", ":"),
+            ),
+        )
+
+    def write_state(self, model: lm.LayoutModel, pid: int) -> None:
+        """Записать state.json с PID вотчера."""
+        data = model.dump()
+        data["pid"] = pid
+        self.write("state.json", json.dumps(data, separators=(",", ":")))
+
+    def write_pid(self, pid: int) -> None:
+        """Записать текущий PID в watch.pid."""
+        self.write("watch.pid", f"{pid}\n")
+
+    def read_pid(self) -> int | None:
+        """Прочитать PID из watch.pid или None."""
+        try:
+            return int(self.path("watch.pid").read_text().strip())
+        except (OSError, ValueError):
+            return None
+
+    def remove(self, name: str) -> None:
+        """Удалить файл хранилища, если он есть."""
+        try:
+            self.path(name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+class GapsFile:
+    """Атомарная публикация сгенерированного workspaces.kdl (права 0644)."""
+
+    def __init__(self, path: str | Path) -> None:
+        """Запомнить путь и последнюю записанную версию содержимого."""
+        self.path = Path(path)
+        self.written: str | None = None
+
+    def write(self, content: str) -> bool:
+        """Записать только при изменении; True, если файл обновлён."""
+        if content == self.written:
+            return False
+        try:
+            if self.path.read_text(encoding="utf-8") == content:
+                self.written = content
+                return False
+        except (OSError, UnicodeError):
+            pass
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o644)
+            handle.write(content)
+        os.replace(tmp, self.path)
+        self.written = content
+        return True

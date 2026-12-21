@@ -7,7 +7,7 @@
 #
 # Календарь рисуется в rofi-dmenu с темой cal.rasi: обычное окно в Wayland не
 # может задать себе позицию (её выбирает композитор), а rofi может — поэтому
-# вид и позиция одинаковы в X11 и Wayland (в sway/hyprland сдвиг учитывает
+# вид и позиция одинаковы в X11 и Wayland (в sway/hyprland/niri сдвиг учитывает
 # exclusive zone Waybar).
 #
 HERE=$(dirname "$(readlink -f "$0")")
@@ -42,13 +42,14 @@ while true; do
     lines+=("\u25c0 предыдущий\0icon\x1fgo-previous")
     lines+=("\u25b6 следующий\0icon\x1fgo-next")
 
-    # В sway/hyprland Waybar через layer-shell учитывает высоту бара
+    # В sway/hyprland/niri Waybar через layer-shell учитывает высоту бара
     # (exclusive zone): y-offset=0 ставит календарь вплотную под бар. В Qtile
     # Wayland/X11, i3, openbox берём 25px из cal.rasi (иначе календарь залезает
     # на бар).
     rofi_extra=()
     wm=$(wm_name 2>/dev/null || true)
-    if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]] && [[ $wm == sway || $wm == hyprland ]]; then
+    if [[ ${XDG_SESSION_TYPE:-x11} == wayland ]] &&
+        [[ $wm == sway || $wm == hyprland || $wm == niri ]]; then
         rofi_extra=(-theme-str 'window { y-offset: 0px; }')
     fi
 

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Wayland • Niri • Waybar
+Comment=Scrollable-tiling композитор Niri (Wayland) + Waybar
+Exec=niri-session
+TryExec=niri-session
+Type=Application
+DesktopNames=niri

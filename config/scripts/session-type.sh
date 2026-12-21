@@ -4,7 +4,7 @@
 # Определение типа активной сессии: x11 или wayland.
 #
 # Зачем: X11-only сервис clipmenud нельзя пускать в Wayland-сессии — там
-# работают qtile-wayland и sway, но X-буфера обмена нет. clip-mirror — один
+# работают qtile-wayland, sway и niri, но X-буфера обмена нет. clip-mirror — один
 # юнит на обе сессии, скрипт сам выбирает ветку по типу сессии.
 # Один скрипт с аргументом заменяет два прежних is-{x11,wayland}-session.sh.
 #
@@ -25,6 +25,8 @@ HERE=$(dirname "$(readlink -f "$0")")
 # shellcheck source=wm.sh
 source "$HERE/wm.sh"
 
+# Печатает в stderr справку x11|wayland и завершает скрипт с кодом 2;
+# аргументов нет.
 usage() {
     printf 'Использование: %s x11|wayland\n' "${0##*/}" >&2
     exit 2

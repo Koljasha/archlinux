@@ -14,6 +14,7 @@
 #   qtile    — группы "1: <иконка>" (get_groups; scratchpad не стол)
 #   i3/sway  — метки из scripts/settings.sh (общий источник)
 #   hyprland — метки из settings.sh, target — числовой id 1..10
+#   niri     — имена/idx из niri msg --json workspaces (имена дословно)
 #   openbox  — десктопы wmctrl, метки из settings.sh
 #
 

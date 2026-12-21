@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Слоты рабочих столов для Waybar: 10 custom-модулей, Sway и Hyprland.
+"""Слоты рабочих столов для Waybar: 10 custom-модулей, Sway, Hyprland и Niri.
 
-Только стандартная библиотека. Бэкенд: WSBAR_BACKEND, иначе env
-(HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK). Наблюдатель слушает события WM, снимает
-состояние (Hyprland — socket1 с фолбэком на hyprctl, Sway — swaymsg) и пишет слоты
-и state.json атомарно; Waybar обновляется сигналами SIGRTMIN+11 (слоты) и
-SIGRTMIN+10 (custom/layout при смене активного стола, Hyprland и Sway). CLI:
-watch / render N / click N. Клик по активному столу — на предыдущий.
+Только стандартная библиотека. Бэкенд: WSBAR_BACKEND, иначе env (NIRI_SOCKET /
+HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK). Наблюдатель слушает события WM, снимает
+состояние (Niri — `niri msg --json`, Hyprland — socket1 с фолбэком на hyprctl,
+Sway — swaymsg) и пишет слоты и state.json атомарно; Waybar обновляется сигналами
+SIGRTMIN+11 (слоты) и SIGRTMIN+10 (custom/layout при смене активного стола у
+Hyprland, Sway и Niri). CLI: watch / render N / click N. Клик по активному столу —
+на предыдущий.
 """
 
 import fcntl
@@ -26,8 +27,8 @@ from typing import Any
 SLOT_COUNT = 10
 DEBOUNCE_SECONDS = 0.005
 WAYBAR_SIGNAL = int(signal.SIGRTMIN) + 11
-# SIGRTMIN+11 — слоты wsbar; SIGRTMIN+10 — custom/layout у Hyprland и Sway
-# (иконка раскладки при смене активного стола).
+# SIGRTMIN+11 — слоты wsbar (все бэкенды); SIGRTMIN+10 — custom/layout у Hyprland,
+# Sway и Niri (иконка раскладки при смене активного стола).
 WAYBAR_LAYOUT_SIGNAL = int(signal.SIGRTMIN) + 10
 EMPTY_PAYLOAD: dict[str, Any] = {"text": "", "class": []}
 SWAY_NUMBER = re.compile(r"^(\d+)")  # ведущий номер в имени стола sway
@@ -80,11 +81,35 @@ def sway_json(fallback: Any, *args: str) -> Any:
         return fallback
 
 
+def call_niri(*args: str) -> str | None:
+    """Вызвать niri msg (argv, без shell); ошибка/ненулевой код -> None."""
+    try:
+        result = subprocess.run(
+            ["niri", "msg", *args], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def niri_json(fallback: Any, *args: str) -> Any:
+    """JSON-ответ niri msg или fallback."""
+    output = call_niri(*args)
+    if output is None:
+        return fallback
+    try:
+        return json.loads(output)
+    except ValueError:
+        return fallback
+
+
 def select_backend() -> str:
     """Явный WSBAR_BACKEND, затем env WM; без обоих — прежний hyprland."""
     override = os.environ.get("WSBAR_BACKEND", "").strip().lower()
-    if override in ("sway", "hyprland"):
+    if override in ("sway", "hyprland", "niri"):
         return override
+    if os.environ.get("NIRI_SOCKET", "").strip():
+        return "niri"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip():
         return "hyprland"
     if os.environ.get("SWAYSOCK"):
@@ -176,7 +201,7 @@ def active_workspace() -> dict[str, Any]:
     return {}
 
 
-def snapshot_hyprland() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[Any]]:
+def snapshot_hyprland() -> tuple[list[dict[str, Any]], Any, dict[str, Any], set[Any]]:
     """Столы по id, id активного, адрес окна -> id стола; urgent находим сами."""
     raw = hypr_json([], "-j", "workspaces")
     workspaces = [ws for ws in raw if is_normal_workspace(ws)] if isinstance(raw, list) else []
@@ -185,7 +210,7 @@ def snapshot_hyprland() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[
     active = active_workspace()
     active_id = active.get("id") if isinstance(active.get("id"), int) else None
     clients = hypr_json([], "-j", "clients")
-    client_ws: dict[str, int] = {}
+    client_ws: dict[str, Any] = {}
     for client in clients if isinstance(clients, list) else []:
         if not isinstance(client, dict):
             continue
@@ -197,7 +222,7 @@ def snapshot_hyprland() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[
     return workspaces, active_id, client_ws, set()
 
 
-def snapshot_sway() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[Any]]:
+def snapshot_sway() -> tuple[list[dict[str, Any]], Any, dict[str, Any], set[Any]]:
     """Столы sway по имени; active/urgent уже выставлены в JSON swaymsg."""
     raw = sway_json([], "-t", "get_workspaces")
     found: list[dict[str, Any]] = []
@@ -217,6 +242,7 @@ def snapshot_sway() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[Any]
         )
 
     def sort_key(ws: dict[str, Any]) -> tuple[int, str]:
+        """Ключ сортировки: ведущий номер стола, затем имя."""
         name = str(ws["name"])
         match = SWAY_NUMBER.match(name)
         return (int(match.group(1)), name) if match else (10**9, name)
@@ -228,10 +254,78 @@ def snapshot_sway() -> tuple[list[dict[str, Any]], Any, dict[str, int], set[Any]
     return found, active, {}, urgent
 
 
-def snapshot(backend: str) -> tuple[list[dict[str, Any]], Any, dict[str, int], set[Any]]:
-    """Общий снимок: ключ стола — int у hyprland, имя-строка у sway."""
+def is_helper_window(*parts: Any) -> bool:
+    """Вспомогательное окно ueberzugpp_* (превью ranger): не слот панели."""
+    return any(str(part or "").lower().startswith("ueberzugpp_") for part in parts)
+
+
+def snapshot_niri() -> tuple[list[dict[str, Any]], Any, dict[str, Any], set[Any]]:
+    """Только 10 именованных столов; безымянный динамический (#11) не показываем.
+
+    Как в sway/hyprland: пустые неактивные столы скрыты, активный — виден всегда.
+    Все окна именованных столов (кроме ueberzugpp_*) попадают в client_ws, чтобы
+    новое окно на неактивном столе давало urgent; флаг is_urgent из niri — тоже.
+    """
+    raw = niri_json([], "--json", "workspaces")
+    windows_raw = niri_json([], "--json", "windows")
+    windows = (
+        [win for win in windows_raw if isinstance(win, dict)]
+        if isinstance(windows_raw, list)
+        else []
+    )
+
+    named: list[tuple[int, dict[str, Any]]] = []
+    names: dict[Any, str] = {}
+    for ws in raw if isinstance(raw, list) else []:
+        if not isinstance(ws, dict):
+            continue
+        name = str(ws.get("name") or "")
+        if not name.strip():
+            continue
+        idx = ws.get("idx")
+        named.append((idx if isinstance(idx, int) else 10**9, ws))
+        names[ws.get("id")] = name
+    named.sort(key=lambda item: item[0])
+
+    client_ws: dict[str, Any] = {}
+    window_count: dict[Any, int] = {}
+    for win in windows:
+        name = names.get(win.get("workspace_id"))
+        if name is None or is_helper_window(win.get("app_id"), win.get("title")):
+            continue
+        wid = str(win.get("id") or "")
+        if not wid:
+            continue
+        client_ws[wid] = name
+        ws_id = win.get("workspace_id")
+        window_count[ws_id] = window_count.get(ws_id, 0) + 1
+
+    found: list[dict[str, Any]] = []
+    active_id: Any = None
+    backend_urgent: set[Any] = set()
+    for _, ws in named:
+        name = names[ws.get("id")]
+        active = bool(ws.get("is_focused")) or bool(ws.get("is_active"))
+        urgent = bool(ws.get("is_urgent"))
+        has_windows = (
+            ws.get("active_window_id") is not None or window_count.get(ws.get("id"), 0) > 0
+        )
+        if not (active or urgent or has_windows):
+            continue
+        found.append({"id": name, "name": name, "active": active, "urgent": urgent})
+        if ws.get("is_focused") or (active_id is None and ws.get("is_active")):
+            active_id = name
+        if urgent:
+            backend_urgent.add(name)
+    return found[:SLOT_COUNT], active_id, client_ws, backend_urgent
+
+
+def snapshot(backend: str) -> tuple[list[dict[str, Any]], Any, dict[str, Any], set[Any]]:
+    """Общий снимок: ключ стола — int у hyprland, имя-строка у sway и niri."""
     if backend == "sway":
         return snapshot_sway()
+    if backend == "niri":
+        return snapshot_niri()
     return snapshot_hyprland()
 
 
@@ -361,6 +455,7 @@ class Store:
     """Атомарная запись: каталог 0700, файлы 0600, симлинки отвергаются."""
 
     def __init__(self, base: Path) -> None:
+        """Инициализировать хранилище с базовым каталогом base."""
         self.base = base
 
     @classmethod
@@ -497,7 +592,7 @@ def wait_for_handlers(
 
 
 def signal_waybar() -> None:
-    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland/Sway (8/9 — др. модули).
+    """Сигналы waybar: +11 — слоты wsbar, +10 — layout у Hyprland/Sway/Niri (8/9 — др. модули).
 
     Оба сигнала шлём только после установки обработчиков: ждём SigCgt до ~1 с,
     чтобы не убить только что стартовавший Waybar. Порядок — [11, 10].
@@ -505,7 +600,7 @@ def signal_waybar() -> None:
     if os.environ.get("WSBAR_NO_SIGNAL"):
         return  # тестовый хук: не трогать Waybar
     signals = [WAYBAR_SIGNAL]
-    if select_backend() in ("hyprland", "sway"):
+    if select_backend() in ("hyprland", "sway", "niri"):
         signals.append(WAYBAR_LAYOUT_SIGNAL)  # иконка стола обновляется сразу
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -552,6 +647,7 @@ class EventStream:
     """Буфер строк socket2, select с таймаутом, debounce, корректный EOF."""
 
     def __init__(self, sock: socket.socket) -> None:
+        """Создать поток событий socket2 с буфером."""
         self.sock = sock
         self.buffer = b""
 
@@ -615,6 +711,7 @@ class SwayStream:
     """Подписка sway: JSON-строки событий, select/flag, debounce, EOF/-cleanup."""
 
     def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+        """Создать поток событий sway/niri с буфером."""
         self.proc = proc
         self.buffer = b""
 
@@ -685,6 +782,20 @@ def open_sway_events() -> SwayStream | None:
             ["swaymsg", "-t", "subscribe", "-m", json.dumps(["workspace"])],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    return SwayStream(proc)
+
+
+def open_niri_events() -> SwayStream | None:
+    """Подписка `niri msg --json event-stream` ДО первого снимка."""
+    try:
+        proc = subprocess.Popen(
+            ["niri", "msg", "--json", "event-stream"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
         )
     except OSError:
         return None
@@ -776,7 +887,15 @@ def run_watch() -> int:
     stop = lambda: flag[0]
     cleanup: Callable[[], None] = lambda: None
     try:
-        if backend == "sway":
+        if backend == "niri":
+            niri = open_niri_events()
+            if niri is None:
+                print("wsbar: не удалось подписаться на niri event-stream", file=sys.stderr)
+                return 1
+            cleanup = niri.close
+            events = niri.events(stop)
+            debounce = lambda: niri.debounce(DEBOUNCE_SECONDS, stop)
+        elif backend == "sway":
             sway = open_sway_events()
             if sway is None:
                 print("wsbar: не удалось подписаться на swaymsg", file=sys.stderr)
@@ -827,13 +946,15 @@ def cmd_click(index: int, store: Store | None = None) -> bool:
     if not isinstance(state, dict):
         return False
     backend = state.get("backend")
-    if backend not in ("sway", "hyprland"):  # старый state без backend
+    if backend not in ("sway", "hyprland", "niri"):  # старый state без backend
         backend = "hyprland" if isinstance(state.get("active"), int) else "sway"
     slots = state.get("slots")
     target = slots.get(str(index)) if isinstance(slots, dict) else None
     if not isinstance(target, (int, str)) or not str(target):
         return False
     if backend == "hyprland" and (not isinstance(target, int) or target <= 0):
+        return False
+    if backend == "niri" and not isinstance(target, str):  # niri — имя стола
         return False
     if target == state.get("active"):
         previous = state.get("previous")
@@ -852,6 +973,8 @@ def cmd_click(index: int, store: Store | None = None) -> bool:
         # Флаг относится к команде workspace: всё сообщение — один аргумент
         # swaymsg, иначе getopt сочтёт --no-auto-back-and-forth своим option.
         call_sway(f'workspace --no-auto-back-and-forth "{escaped}"')
+    elif backend == "niri":
+        call_niri("action", "focus-workspace", str(target))
     else:
         call_hyprctl("dispatch", f"hl.dsp.focus({{ workspace = {target} }})")
     return True

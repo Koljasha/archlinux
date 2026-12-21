@@ -1,3 +1,5 @@
+"""Панель Qtile: виджеты, кастомные обёртки (громкость, диск, polling) и конфигурация my_bar."""
+
 import atexit
 import os
 import subprocess
@@ -33,6 +35,7 @@ class MyGenPollText(widget.GenPollText):
     ]
 
     def __init__(self, **config):
+        """Инициализация: дефолты, интервал polling'а и клик Button1 -> execute."""
         super().__init__(**config)
         self.add_defaults(MyGenPollText.defaults)
 
@@ -43,10 +46,12 @@ class MyGenPollText(widget.GenPollText):
             self.add_callbacks({"Button1": self.do_execute})
 
     def do_execute(self):
+        """Запустить команду execute по клику и обновить виджет после завершения."""
         self._process = subprocess.Popen(self.execute, shell=True)
         self.timeout_add(self.execute_polling_interval, self._refresh_count)
 
     def _refresh_count(self):
+        """Дождаться завершения процесса и перезапустить timer виджета."""
         if self._process.poll() is None:
             self.timeout_add(self.execute_polling_interval, self._refresh_count)
         else:
@@ -57,6 +62,7 @@ class _VolumeState:
     """Разделяемое состояние: один watcher и один кэш на все MyVolume."""
 
     def __init__(self):
+        """Создать разделяемое состояние: локи, кэш, watcher и флаг dirty."""
         self.lock = threading.Lock()  # защита флага dirty
         self.refresh_lock = threading.Lock()  # защита от двойного fork'а
         self.dirty = True  # первая отрисовка — сразу прочитать громкость
@@ -75,6 +81,7 @@ class _VolumeWatcher(threading.Thread):
     """
 
     def __init__(self, state):
+        """Создать daemon-поток pactl subscribe и зарегистрировать stop в atexit."""
         super().__init__(daemon=True, name="qtile-volume-watcher")
         self.state = state
         self.stop_event = threading.Event()
@@ -85,10 +92,12 @@ class _VolumeWatcher(threading.Thread):
         atexit.register(self.stop)
 
     def stop(self):
+        """Остановить поток: выставить флаг и завершить дочерний pactl."""
         self.stop_event.set()
         self._kill_proc()
 
     def run(self):
+        """Слушать события pactl subscribe и помечать состояние грязным под локом."""
         while not self.stop_event.is_set():
             try:
                 with self.proc_lock:
@@ -120,6 +129,7 @@ class _VolumeWatcher(threading.Thread):
                 self.stop_event.wait(1.0)
 
     def _kill_proc(self):
+        """Завершить дочерний pactl: terminate, затем kill по таймауту."""
         with self.proc_lock:
             proc = self.proc
             self.proc = None
@@ -157,6 +167,7 @@ class MyVolume(widget.GenPollText):
     """
 
     def __init__(self, **config):
+        """Подключиться к общему состоянию и запустить watcher при необходимости."""
         super().__init__(**config)
         self._state = _volume_state()
         with self._state.lock:
@@ -166,6 +177,7 @@ class MyVolume(widget.GenPollText):
                 self._state.watcher.start()
 
     def poll(self):
+        """Вернуть кэш громкости, обновив его по событию или раз в fallback_interval."""
         state = self._state
         with state.refresh_lock:  # два экземпляра не форкат одновременно
             with state.lock:
@@ -190,6 +202,7 @@ class MyVolume(widget.GenPollText):
                 return state.cache
 
     def update(self, text):
+        """Обновить текст виджета: 'Muted' вывести серым цветом."""
         super().update(text)
         if self.text == "Muted":
             self.text = f"<span color='{colors['gray']}'>Mute</span>"
@@ -201,6 +214,7 @@ class MyDF(widget.DF):
     """
 
     def poll(self):
+        """Переопределить poll: добавить {us} (занято пользователем) в формат."""
         statvfs = os.statvfs(self.partition)
 
         size = statvfs.f_frsize * statvfs.f_blocks // self.calc

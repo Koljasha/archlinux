@@ -1,3 +1,5 @@
+"""Группы (рабочие столы) Qtile: метки из settings.sh, раскладки и правила плавающих окон."""
+
 import re
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from libqtile.config import DropDown, Group, Match, ScratchPad
 
 
 def _load_labels():
+    """Прочитать метки столов 1..10 из settings.sh (set $workspaceN)."""
     conf = Path.home() / ".config/scripts/settings.sh"
     labels = {}
     for line in conf.read_text().splitlines():
@@ -26,6 +29,7 @@ LABELS, LABELS_CONF = _load_labels()
 
 
 def label(num):
+    """Вернуть метку стола по номеру; при отсутствии — RuntimeError."""
     if num not in LABELS:
         raise RuntimeError(f"groups.py: нет метки стола {num} в {LABELS_CONF}")
     return LABELS[num]
@@ -35,11 +39,13 @@ groups = [
     Group(label(1)),
     Group(label(2)),
     Group(label(3)),
-    Group(
-        label(4), matches=Match(wm_class=re.compile(r"^(md\.obsidian\.Obsidian)$")), layout="max"
-    ),
+    Group(label(4)),
     Group(label(5), matches=Match(wm_class=re.compile(r"^(firefox)$")), layout="max"),
-    Group(label(6), layout="max"),
+    Group(
+        label(6),
+        matches=Match(wm_class=re.compile(r"^(md[.]obsidian[.]Obsidian|Obsidian|[Pp]cmanfm)$")),
+        layout="max",
+    ),
     Group(label(7), matches=Match(wm_class=re.compile(r"^(vlc)$")), layout="max"),
     Group(
         label(8),
@@ -78,10 +84,13 @@ groups = [
 
 layouts = [
     layout.Columns(
+        # stacked-колонка (W-e toggle_split) — аналог группы; цвета как
+        # group.col border_active/inactive в Hyprland (#ffff00/#ffff0080).
+        # Обычные split/focus рамки не меняем (border_focus gray, border_normal dark_gray).
         border_focus=[colors["gray"], colors["gray"]],
-        border_focus_stack=[colors["light_gray"], colors["light_gray"]],
+        border_focus_stack=["#ffff00", "#ffff00"],
         border_normal=[colors["dark_gray"], colors["dark_gray"]],
-        border_normal_stack=[colors["dark_gray"], colors["dark_gray"]],
+        border_normal_stack=["#ffff0080", "#ffff0080"],
         border_width=1,
         margin=3,
         grow_amount=5,

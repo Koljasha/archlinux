@@ -1,0 +1,32 @@
+// Niri 26.04: конфиг в стиле sway/hyprland (канон — ~/.config/docs/wm-parity.md §2).
+// Точка входа: модули подключаются на верхнем уровне (include позиционные,
+// все включённые файлы следятся для live-reload). Состав как в sway/hyprland:
+//   input.kdl, appearance.kdl, workspaces.kdl, apps.kdl, keys.kdl.
+// Метки столов 1..10 — дословно из ~/.config/scripts/settings.sh; при правке
+// синхронизировать layout_proto.NAMED_WORKSPACES (оттуда вотчер генерирует
+// workspaces.kdl), keys.kdl (W-1..0/W-S-1..0) и apps.kdl.
+
+include "input.kdl"
+include "appearance.kdl"
+// Единственное объявление каждого именованного стола: метка + gaps по режиму
+// (3 niri для 1-4, 1 max для 5-10). Вотчер перегенерирует файл при смене режима;
+// статические дефолты в файле работают и при остановленном вотчере.
+// Дублировать workspace "..." в других include нельзя: multipart-секции Niri
+// вставляет как есть, без merge, и первое объявление без layout побеждает.
+include "workspaces.kdl"
+include "apps.kdl"
+include "keys.kdl"
+
+// ---- Система и запуск ----
+prefer-no-csd
+hotkey-overlay { skip-at-startup; }
+
+// X11-приложения (terminator, rofi и др.) — через xwayland-satellite.
+xwayland-satellite {
+    path "xwayland-satellite"
+}
+
+// ---- Запуск ----
+// Панель запускается из autostart.sh (wm_bar_start), не здесь.
+spawn-sh-at-startup "$HOME/.config/niri/autostart.sh"
+spawn-sh-at-startup "$HOME/.config/scripts/setbg.sh"

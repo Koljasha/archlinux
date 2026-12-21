@@ -1,3 +1,5 @@
+"""Общие настройки Qtile: модификаторы, бэкенд X11/Wayland, палитра, пути скриптов, обои и lazy-хелперы."""
+
 import configparser
 import os
 import random
@@ -50,11 +52,11 @@ scripts = {
     "keyboard": os.path.expanduser("~/.config/scripts/keyboard.sh"),
     "clipboard": os.path.expanduser("~/.config/scripts/clipboard.sh"),
     "setbg": os.path.expanduser("~/.config/scripts/setbg.sh"),
-    "mouse_right_left": os.path.expanduser("~/.config/scripts/mouse_utils.sh left_right"),
-    "mouse_scrolling_button": os.path.expanduser("~/.config/scripts/mouse_utils.sh scroll_button"),
+    "mouse_right_left": os.path.expanduser("~/.config/scripts/mouse-utils.sh left_right"),
+    "mouse_scrolling_button": os.path.expanduser("~/.config/scripts/mouse-utils.sh scroll_button"),
     "screenshot": os.path.expanduser("~/.config/scripts/screenshot.sh"),
     "updates": os.path.expanduser("~/.config/scripts/updates.sh"),
-    "singbox": os.path.expanduser("~/.config/scripts/vpn_singbox.sh"),
+    "singbox": os.path.expanduser("~/.config/scripts/vpn-singbox.sh"),
     # "wireguard": os.path.expanduser("~/.config/scripts/vpn_wireguard.sh"),
     # "openvpn": os.path.expanduser("~/.config/scripts/vpn_openvpn.sh"),
 }
@@ -113,18 +115,133 @@ def startup_wallpaper():
 
 @lazy.function
 def increase_gaps(qtile):
+    """Увеличить margin текущей раскладки на 5 и переложить окна."""
     qtile.current_layout.margin += 5
     qtile.current_group.layout_all()
 
 
 @lazy.function
 def decrease_gaps(qtile):
+    """Уменьшить margin текущей раскладки на 5 (не ниже 0) и переложить окна."""
     qtile.current_layout.margin = max(0, qtile.current_layout.margin - 5)
     qtile.current_group.layout_all()
 
 
+#
+# Ресайз ровно на 5 логических пикселей (и в X11, и в Wayland).
+# Columns.grow_* меняет width/heights в относительных единицах: 1 ед. = 1% экрана,
+# делённый на число колонок (окон в стеке). Поэтому grow_amount=5 даёт
+# 5 * 1920 * 0.01 / 2 = 48 px. Пересчитываем дельту из пикселей по той же
+# формуле, что и Columns.configure (columns.py:309,318).
+#
+
+_RESIZE_PX = 5
+
+
+def _resize_delta(qtile, vertical=False):
+    """Дельта в единицах Columns, равная 5 логическим пикселям. None — no-op."""
+    layout = qtile.current_layout
+    columns = getattr(layout, "columns", None)
+    if not columns:
+        return None  # Max и другие раскладки без колонок
+    try:
+        rect = qtile.current_group.screen.get_rect()
+        if vertical:
+            count = len(layout.cc)  # число окон в текущем стеке
+            size = rect.height
+        else:
+            count = len(columns)
+            size = rect.width
+    except (AttributeError, IndexError, TypeError, ZeroDivisionError):
+        return None
+    if count <= 0:
+        return None
+    return _RESIZE_PX * 100.0 * count / max(1, size)
+
+
+@lazy.function
+def grow_left_5(qtile):
+    """Расширить окно влево на 5 px (у края — сузить)."""
+    delta = _resize_delta(qtile)
+    if delta is None:
+        return
+    layout = qtile.current_layout
+    columns = layout.columns
+    if layout.current > 0:  # вложенность задаёт upstream if/elif
+        if columns[layout.current - 1].width > delta:
+            columns[layout.current - 1].width -= delta
+            layout.cc.width += delta
+            layout.group.layout_all()
+    elif len(columns) > 1:  # noqa: SIM102 — guard upstream, без слияния
+        if columns[0].width > delta:
+            columns[1].width += delta
+            layout.cc.width -= delta
+            layout.group.layout_all()
+
+
+@lazy.function
+def grow_right_5(qtile):
+    """Расширить окно вправо на 5 px (у края — сузить)."""
+    delta = _resize_delta(qtile)
+    if delta is None:
+        return
+    layout = qtile.current_layout
+    columns = layout.columns
+    if layout.current + 1 < len(columns):  # upstream if/elif
+        if columns[layout.current + 1].width > delta:
+            columns[layout.current + 1].width -= delta
+            layout.cc.width += delta
+            layout.group.layout_all()
+    elif len(columns) > 1:  # noqa: SIM102 — guard upstream, без слияния
+        if layout.cc.width > delta:
+            layout.cc.width -= delta
+            columns[layout.current - 1].width += delta
+            layout.group.layout_all()
+
+
+@lazy.function
+def grow_up_5(qtile):
+    """Расширить окно вверх на 5 px (у края — сузить)."""
+    delta = _resize_delta(qtile, vertical=True)
+    if delta is None:
+        return
+    layout = qtile.current_layout
+    col = layout.cc
+    if col.current > 0:  # upstream if/elif
+        if col.heights[col[col.current - 1]] > delta:
+            col.heights[col[col.current - 1]] -= delta
+            col.heights[col.cw] += delta
+            layout.group.layout_all()
+    elif len(col) > 1:  # noqa: SIM102 — guard upstream, без слияния
+        if col.heights[col.cw] > delta:
+            col.heights[col[1]] += delta
+            col.heights[col.cw] -= delta
+            layout.group.layout_all()
+
+
+@lazy.function
+def grow_down_5(qtile):
+    """Расширить окно вниз на 5 px (у края — сузить)."""
+    delta = _resize_delta(qtile, vertical=True)
+    if delta is None:
+        return
+    layout = qtile.current_layout
+    col = layout.cc
+    if col.current + 1 < len(col):  # upstream if/elif
+        if col.heights[col[col.current + 1]] > delta:
+            col.heights[col[col.current + 1]] -= delta
+            col.heights[col.cw] += delta
+            layout.group.layout_all()
+    elif len(col) > 1:  # noqa: SIM102 — guard upstream, без слияния
+        if col.heights[col.cw] > delta:
+            col.heights[col[col.current - 1]] += delta
+            col.heights[col.cw] -= delta
+            layout.group.layout_all()
+
+
 @lazy.function
 def move_prev_group(qtile):
+    """Переместить активное окно в предыдущую группу (без ScratchPad)."""
     groups = qtile.groups[:-1]  # без ScratchPad
     index = groups.index(qtile.current_group)
     index = len(groups) - 1 if index == 0 else index - 1
@@ -133,6 +250,7 @@ def move_prev_group(qtile):
 
 @lazy.function
 def move_next_group(qtile):
+    """Переместить активное окно в следующую группу (без ScratchPad)."""
     groups = qtile.groups[:-1]  # без ScratchPad
     index = groups.index(qtile.current_group)
     index = 0 if index == len(groups) - 1 else index + 1
@@ -141,6 +259,7 @@ def move_next_group(qtile):
 
 @lazy.function
 def toggle_minimize(qtile):
+    """Свернуть/развернуть окна группы, поддерживающие toggle_minimize."""
     for window in qtile.current_group.windows:
         if hasattr(window, "toggle_minimize"):
             window.toggle_minimize()

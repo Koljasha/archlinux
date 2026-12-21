@@ -1,0 +1,27 @@
+// ---- Ввод ----
+input {
+    keyboard {
+        xkb {
+            layout "us,ru"
+            options "grp:alt_shift_toggle,grp_led:scroll"
+        }
+        numlock
+    }
+
+    // Трекбол Kensington Expert Mouse (VID:PID 047d:1020, ID_INPUT_TRACKBALL=1).
+    // Блок trackball сохраняет accel-speed / scroll-method / scroll-button —
+    // его настройки работают только для этого устройства, не трогаем их.
+    trackball {
+        accel-speed 0.10
+        scroll-method "on-button-down"
+        scroll-button 273
+    }
+
+    // Важно: Niri 26.04 применяет mouse.scroll_factor только к событиям с
+    // источником AxisSource::Wheel, а touchpad.scroll_factor — только к Finger.
+    // Прокрутка трекбола через on-button-down — это AxisSource::Continuous:
+    // к ней mouse.scroll_factor не применяется (коэффициент всегда 1.0),
+    // поэтому правка 0.2/0.4 здесь не давала эффекта. Глобальный коэффициент
+    // задаётся через window-rule scroll-factor в appearance.kdl — он действует
+    // на все источники прокрутки, включая кнопочную (on-button-down).
+}

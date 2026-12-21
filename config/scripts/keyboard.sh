@@ -76,6 +76,33 @@ if [[ $wm == hyprland ]]; then
     exit 0
 fi
 
+if [[ $wm == niri ]]; then
+    # Niri: активную раскладку отдаёт niri msg --json keyboard-layouts;
+    # переключаем через switch-layout next.
+    if [[ $1 == change ]]; then
+        niri msg action switch-layout next
+        exit $?
+    fi
+    layout=$(niri msg --json keyboard-layouts 2>/dev/null |
+        jq -r 'if ((.names | type) == "array") and ((.current_idx | type) == "number")
+            then (.names[.current_idx] // empty) else empty end' || true)
+    if [[ -z $layout ]]; then
+        # Резерв, если niri не ответил: старый LED-индикатор.
+        led=/sys/class/leds/input4::scrolllock/brightness
+        if [[ -r $led ]] && [[ $(<"$led") == "1" ]]; then
+            echo 'ru'
+        else
+            echo 'en'
+        fi
+        exit 0
+    fi
+    case $layout in
+    Russian* | *Russian* | ru | rus) echo 'ru' ;;
+    *) echo 'en' ;;
+    esac
+    exit 0
+fi
+
 if [[ $wm == qtile && "${XDG_SESSION_TYPE:-x11}" == wayland ]]; then
     # Qtile Wayland: set_keymap задаёт порядок раскладок и сбрасывает активную
     # группу в 0. Порядок храним в файле, LED синхронизируем сами (wlroots

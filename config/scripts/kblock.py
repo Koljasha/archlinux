@@ -85,6 +85,7 @@ MOD_MASK = X.Mod4Mask  # клавиша Win / Super
 
 
 def main():
+    """Захватить клавиатуру X11 и ждать комбинации разблокировки (Win+KBLOCK_KEY)."""
     display = xdisplay.Display()
     root = display.screen().root
 

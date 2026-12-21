@@ -217,6 +217,7 @@ if [[ $de == "koljasha_wm" ]]; then
     qtile i3 openbox polybar plank
     sway waybar swaybg xdg-desktop-portal-wlr xorg-xwayland
     hyprland xdg-desktop-portal-hyprland
+    niri xwayland-satellite xdg-desktop-portal-gnome
     obconf-qt menumaker
     wl-clipboard gammastep cliphist
     python-pyxdg python-dbus-next python-xlib
@@ -504,6 +505,7 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
     sudo cp files/sessions/sway.desktop /usr/share/wayland-sessions/sway.desktop
     sudo cp files/sessions/hyprland.desktop /usr/share/wayland-sessions/hyprland.desktop
+    sudo cp files/sessions/niri.desktop /usr/share/wayland-sessions/niri.desktop
     # uwsm не установлен, LightDM-альтернатива не нужна
     sudo rm -f /usr/share/wayland-sessions/hyprland-uwsm.desktop
     if [[ -f /usr/share/xsessions/i3-with-shmlog.desktop ]]; then
@@ -523,6 +525,53 @@ if [[ $de == "koljasha_wm" ]]; then
     # тема GTK и значки Wayland
     gsettings set org.gnome.desktop.interface gtk-theme Arc-Dark
     gsettings set org.gnome.desktop.interface icon-theme Obsidian-Aqua
+
+    # оверлей курсоров для Niri: index.theme без Inherits — иначе
+    # libxcb-cursor уходит в рекурсию и Niri падает на системный fallback
+    mkdir -p "$HOME/.local/share/icons/Vanilla-DMZ/cursors"
+    chmod 755 "$HOME/.local/share/icons/Vanilla-DMZ" \
+        "$HOME/.local/share/icons/Vanilla-DMZ/cursors"
+    printf '[Icon Theme]\nName=DMZ (White)\n' \
+        > "$HOME/.local/share/icons/Vanilla-DMZ/index.theme"
+    chmod 644 "$HOME/.local/share/icons/Vanilla-DMZ/index.theme"
+    cursor_aliases=(
+        'alias=link'
+        'all-resize=move'
+        'all-scroll=move'
+        'cell=plus'
+        'col-resize=sb_h_double_arrow'
+        'context-menu=left_ptr'
+        'default=left_ptr'
+        'e-resize=right_side'
+        'ew-resize=sb_h_double_arrow'
+        'grab=grabbing'
+        'ne-resize=top_right_corner'
+        'nesw-resize=fd_double_arrow'
+        'no-drop=circle'
+        'not-allowed=crossed_circle'
+        'n-resize=top_side'
+        'ns-resize=sb_v_double_arrow'
+        'nw-resize=top_left_corner'
+        'nwse-resize=bd_double_arrow'
+        'pointer=hand2'
+        'progress=left_ptr_watch'
+        'row-resize=sb_v_double_arrow'
+        'se-resize=bottom_right_corner'
+        's-resize=bottom_side'
+        'sw-resize=bottom_left_corner'
+        'text=xterm'
+        'vertical-text=xterm'
+        'wait=watch'
+        'w-resize=left_side'
+        'zoom-in=plus'
+        'zoom-out=plus'
+    )
+    for pair in "${cursor_aliases[@]}"; do
+        cursor_name=${pair%%=*}
+        cursor_target=${pair#*=}
+        ln -sfn "/usr/share/icons/Vanilla-DMZ/cursors/$cursor_target" \
+            "$HOME/.local/share/icons/Vanilla-DMZ/cursors/$cursor_name"
+    done
 
     # настройки gnome-screenshot
     # gsettings set org.gnome.gnome-screenshot auto-save-directory "file:///home/$username/Загрузки/"
@@ -569,11 +618,11 @@ if [[ $de == "koljasha_wm" ]]; then
     # исправление ошибки distrobox Resolve
     # cp files/distroboxrc ~/.distroboxrc
 
-    # menu_maker для Openbox
-    ~/.config/openbox/menu_maker.sh
+    # menu-maker для Openbox
+    ~/.config/openbox/menu-maker.sh
 
     # настройка конфигов Polybar
-    ~/.config/polybar/set_configs.sh
+    ~/.config/polybar/set-configs.sh
 elif [[ $de == "xfce" ]]; then
     # ~/.config
     cp -r config/fish ~/.config/fish

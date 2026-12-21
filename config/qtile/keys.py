@@ -1,7 +1,13 @@
+"""Таблица горячих клавиш и мыши Qtile: Key/KeyChord/Drag/Click и биндинги по группам."""
+
 from common import (
     IS_WAYLAND,
     alt,
     decrease_gaps,
+    grow_down_5,
+    grow_left_5,
+    grow_right_5,
+    grow_up_5,
     increase_gaps,
     mod,
     move_next_group,
@@ -37,7 +43,9 @@ keys = [
     # Блокировка экрана (Wayland — swaylock, X11 — i3lock)
     Key([mod], "Pause", lazy.spawn(scripts["lock"]), desc="Блокировка экрана"),
     # Блокировка клавиатуры (только X11)
-    *x11_only(Key([mod, "shift"], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры")),
+    *x11_only(
+        Key([mod, "shift"], "Pause", lazy.spawn(scripts["kblock"]), desc="Блокировка клавиатуры")
+    ),
     # Сменить обои
     Key(
         [mod, "control"],
@@ -194,27 +202,27 @@ keys = [
     Key([mod, "shift"], "l", lazy.layout.shuffle_right(), desc="Переместить окно вправо"),
     # Изменение размера окон. Если окно у края экрана, а направление —
     # к краю, окно будет уменьшаться.
-    Key([mod, "control"], "Left", lazy.layout.grow_left(), desc="Расширить окно влево"),
-    Key([mod, "control"], "h", lazy.layout.grow_left(), desc="Расширить окно влево"),
-    Key([mod, "control"], "Down", lazy.layout.grow_down(), desc="Расширить окно вниз"),
-    Key([mod, "control"], "j", lazy.layout.grow_down(), desc="Расширить окно вниз"),
-    Key([mod, "control"], "Up", lazy.layout.grow_up(), desc="Расширить окно вверх"),
-    Key([mod, "control"], "k", lazy.layout.grow_up(), desc="Расширить окно вверх"),
-    Key([mod, "control"], "Right", lazy.layout.grow_right(), desc="Расширить окно вправо"),
-    Key([mod, "control"], "l", lazy.layout.grow_right(), desc="Расширить окно вправо"),
+    Key([mod, "control"], "Left", grow_left_5(), desc="Расширить окно влево"),
+    Key([mod, "control"], "h", grow_left_5(), desc="Расширить окно влево"),
+    Key([mod, "control"], "Down", grow_down_5(), desc="Расширить окно вниз"),
+    Key([mod, "control"], "j", grow_down_5(), desc="Расширить окно вниз"),
+    Key([mod, "control"], "Up", grow_up_5(), desc="Расширить окно вверх"),
+    Key([mod, "control"], "k", grow_up_5(), desc="Расширить окно вверх"),
+    Key([mod, "control"], "Right", grow_right_5(), desc="Расширить окно вправо"),
+    Key([mod, "control"], "l", grow_right_5(), desc="Расширить окно вправо"),
     # или
     KeyChord(
         [mod, "shift"],
         "space",
         [
-            Key([], "Left", lazy.layout.grow_left(), desc="Расширить окно влево"),
-            Key([], "h", lazy.layout.grow_left(), desc="Расширить окно влево"),
-            Key([], "Down", lazy.layout.grow_down(), desc="Расширить окно вниз"),
-            Key([], "j", lazy.layout.grow_down(), desc="Расширить окно вниз"),
-            Key([], "Up", lazy.layout.grow_up(), desc="Расширить окно вверх"),
-            Key([], "k", lazy.layout.grow_up(), desc="Расширить окно вверх"),
-            Key([], "Right", lazy.layout.grow_right(), desc="Расширить окно вправо"),
-            Key([], "l", lazy.layout.grow_right(), desc="Расширить окно вправо"),
+            Key([], "Left", grow_left_5(), desc="Расширить окно влево"),
+            Key([], "h", grow_left_5(), desc="Расширить окно влево"),
+            Key([], "Down", grow_down_5(), desc="Расширить окно вниз"),
+            Key([], "j", grow_down_5(), desc="Расширить окно вниз"),
+            Key([], "Up", grow_up_5(), desc="Расширить окно вверх"),
+            Key([], "k", grow_up_5(), desc="Расширить окно вверх"),
+            Key([], "Right", grow_right_5(), desc="Расширить окно вправо"),
+            Key([], "l", grow_right_5(), desc="Расширить окно вправо"),
             Key([], "Return", lazy.ungrab_chord()),  # выход из режима аккорда (Esc)
             Key([mod, "shift"], "space", lazy.ungrab_chord()),  # выход из режима аккорда (Esc)
         ],

@@ -2,7 +2,7 @@
 
 #
 # рестарт панели в текущей WM (клавиша W-r)
-# polybar в i3/openbox, waybar в sway/hyprland; в qtile — no-op
+# polybar в i3/openbox, waybar в sway/hyprland/niri; в qtile — no-op
 #
 
 HERE=$(dirname "$(readlink -f "$0")")

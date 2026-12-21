@@ -7,8 +7,8 @@ hl.config({
     general = {
         gaps_in  = 3, -- фолбэк; значения для столов — в workspaces.lua
         gaps_out = 3, -- фолбэк; меняется правилами столов и layout-cycle.sh
-        -- Раскладка и отступы задаются ПЕР СТОЛ в workspaces.lua: 1-3 —
-        -- scrolling (niri), 4-10 — monocle (max). Эти general.* — только
+        -- Раскладка и отступы задаются ПЕР СТОЛ в workspaces.lua: 1-4 —
+        -- scrolling (niri), 5-10 — monocle (max). Эти general.* — только
         -- фолбэк до применения правил. W-w/W-S-w меняют правило текущего
         -- стола через layout-cycle.sh, а не эти поля.
 

@@ -3,7 +3,7 @@
 #
 # Раскладка и пара режимов ДЛЯ ТЕКУЩЕГО СТОЛА: все 10 столов независимы.
 # Пары: niri-max (scrolling <-> monocle) и tiling-max (dwindle <-> monocle).
-# Пара по умолчанию — niri-max; столы 1-3 стартуют в scrolling, 4-10 — в
+# Пара по умолчанию — niri-max; столы 1-4 стартуют в scrolling, 5-10 — в
 # monocle (эти значения заданы в workspaces.lua, здесь только переключения).
 #
 # Команды: cycle | toggle-pair
@@ -37,6 +37,9 @@ if ! install -d -m 700 "$state_dir"; then
     exit 1
 fi
 
+# Читает поле $1 из activeworkspace (`hyprctl -j` + jq): аргумент — имя поля,
+# stdout — значение (пустое поле даёт пустой stdout); код 1 — нет hyprctl/jq
+# или подписи сессии. Побочных эффектов нет.
 # Поля activeworkspace: id и tiledLayout (проверено в исходниках 0.57.2).
 read_field() {
     local out
@@ -47,6 +50,8 @@ read_field() {
     printf '%s\n' "$out" | jq -r --arg f "$1" '.[$f] // empty' 2>/dev/null
 }
 
+# Читает пару стола $1 из $state_dir/ws-$1.pair: stdout — niri или tiling;
+# код 1 — файл нечитаем либо значение неизвестно. Без побочных эффектов.
 read_pair() {
     local file="$state_dir/ws-$1.pair" value
     [[ -r $file ]] || return 1
@@ -57,6 +62,8 @@ read_pair() {
     esac
 }
 
+# Читает раскладку стола $1 из $state_dir/ws-$1.layout: stdout — dwindle,
+# scrolling или monocle; код 1 — файл нечитаем/неизвестен. Без эффектов.
 read_layout() {
     local file="$state_dir/ws-$1.layout" value
     [[ -r $file ]] || return 1
@@ -67,6 +74,8 @@ read_layout() {
     esac
 }
 
+# Атомарно сохраняет пару $2 стола $1 в $state_dir/ws-$1.pair (0600)
+# через временный файл; при ошибке удаляет его и возвращает 1, иначе 0.
 write_pair() {
     local file="$state_dir/ws-$1.pair" tmp="$state_dir/ws-$1.pair.$$"
     printf '%s\n' "$2" >"$tmp" || {
@@ -83,6 +92,8 @@ write_pair() {
     }
 }
 
+# Атомарно сохраняет раскладку $2 стола $1 в $state_dir/ws-$1.layout (0600)
+# через временный файл; при ошибке удаляет его и возвращает 1, иначе 0.
 write_layout() {
     local file="$state_dir/ws-$1.layout" tmp="$state_dir/ws-$1.layout.$$"
     printf '%s\n' "$2" >"$tmp" || {
@@ -99,6 +110,8 @@ write_layout() {
     }
 }
 
+# Шлёт waybar сигнал RTMIN+10 (fallback 44) обновить глиф раскладки;
+# аргументов нет, ошибки подавлены, код возврата 0.
 signal_waybar() {
     local sig
     sig=$(kill -l RTMIN+10 2>/dev/null) || sig=44
@@ -119,7 +132,7 @@ case $layout in
 dwindle | scrolling | monocle) ;;
 *)
     # Селектор пуст/неизвестен — стартовое значение по номеру стола.
-    if ((id >= 4)); then layout=monocle; else layout=scrolling; fi
+    if ((id >= 5)); then layout=monocle; else layout=scrolling; fi
     ;;
 esac
 

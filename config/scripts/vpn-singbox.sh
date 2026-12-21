@@ -22,7 +22,7 @@ if (($# == 0)); then
         fi
         ;;
     waybar)
-        # для Waybar (sway/hyprland): JSON с Pango-текстом и классом состояния;
+        # для Waybar (sway/hyprland/niri): JSON с Pango-текстом и классом состояния;
         # подчёркивание рисует CSS, а не markup (return-type: json).
         if [[ $status != "active" ]]; then
             printf '%s\n' "{\"text\":\"<span foreground='#99d3ff'>  SB</span>\",\"class\":\"inactive\"}"

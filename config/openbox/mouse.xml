@@ -55,16 +55,17 @@
           <to>next</to>
         </action>
       </mousebind>
-      <mousebind button="A-S-Up" action="Click">
+      <!-- Alt+Shift+колесо отключено: конфликт с переключением раскладки -->
+      <!-- <mousebind button="A-S-Up" action="Click">
         <action name="SendToDesktop">
           <to>previous</to>
         </action>
-      </mousebind>
-      <mousebind button="A-S-Down" action="Click">
+      </mousebind> -->
+      <!-- <mousebind button="A-S-Down" action="Click">
         <action name="SendToDesktop">
           <to>next</to>
         </action>
-      </mousebind>
+      </mousebind> -->
     </context>
     <context name="Titlebar">
       <mousebind button="Left" action="Drag">

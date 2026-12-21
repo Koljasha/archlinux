@@ -30,7 +30,7 @@ polybar)
     fi
     ;;
 waybar)
-    # для Waybar (sway/hyprland): JSON с Pango-текстом и классом; underline рисует CSS
+    # для Waybar (sway/hyprland/niri): JSON с Pango-текстом и классом; underline рисует CSS
     if (($# == 0)); then
         yay=$(yay -Qu | wc -l)
 

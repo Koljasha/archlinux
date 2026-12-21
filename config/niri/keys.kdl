@@ -1,0 +1,157 @@
+// ---- Клавиши (только явные бинды, дефолты Niri не наследуются) ----
+// W = Super, A = Alt; --to-code-эквивалент: US — первая раскладка в xkb,
+// поэтому буквенные бинды работают и в русской раскладке (проверить live).
+binds {
+    // ---- Основное (канон §2.1) ----
+    Super+Shift+Q repeat=false { close-window; }
+    Super+R { spawn-sh "~/.config/scripts/bar-restart.sh"; }
+    // W-S-r — ручная перезагрузка конфига (niri msg action load-config-file); Niri также сам reload при изменении файлов.
+    Super+Shift+R repeat=false { spawn-sh "niri msg action load-config-file"; }
+    Super+Space repeat=false { toggle-overview; }
+    // Масштаб обзора (только при открытом W-Space): W+minus сжимает сильнее,
+    // W+equal — слабее; шаг ±0.05, предел 0.00..0.75 (overview-zoom.sh).
+    Super+minus { spawn-sh "~/.config/niri/overview-zoom.sh out"; }
+    Super+equal { spawn-sh "~/.config/niri/overview-zoom.sh in"; }
+    Super+Shift+P { spawn-sh "~/.config/scripts/power.sh"; }
+    Super+Ctrl+P { spawn-sh "~/.config/scripts/power.sh exit"; }
+    Super+Insert repeat=false { spawn-sh "$HOME/.local/opt/gigaam/dictate toggle"; }
+    Super+F1 repeat=false { spawn-sh "$HOME/.local/opt/gigaam/dictate toggle"; }
+    Super+Pause { spawn-sh "~/.config/scripts/utils.sh lock"; }
+    Super+Ctrl+B { spawn-sh "~/.config/scripts/setbg.sh"; }
+    Super+Alt+Ctrl+Delete { spawn "systemctl" "-i" "reboot"; }
+
+    // ---- Меню ----
+    Super+grave { spawn-sh "~/.config/scripts/menu.sh"; }
+    Super+A { spawn "rofi" "-show" "drun"; }
+    Super+Shift+A { spawn "rofi" "-show" "run"; }
+    Super+Tab { spawn "rofi" "-show" "window"; }
+
+    // ---- Управление ----
+    Super+Shift+Z { spawn-sh "~/.config/scripts/brightness.sh change"; }
+    Super+Ctrl+T { spawn-sh "~/.config/scripts/brightness.sh temperature"; }
+    Super+C { spawn-sh "~/.config/scripts/clipboard.sh"; }
+    Super+S { spawn-sh "~/.config/scripts/password.sh"; }
+    Super+Shift+S { spawn-sh "~/.config/scripts/password.sh generate"; }
+    Super+Z { spawn-sh "~/.config/scripts/volume.sh change"; }
+    Super+X { spawn-sh "~/.config/scripts/workspaces.sh change"; }
+    Super+Shift+X { spawn-sh "~/.config/scripts/workspaces.sh move"; }
+
+    // ---- Система: XF86, работают при блокировке ----
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "pactl set-sink-volume @DEFAULT_SINK@ +5%"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "pactl set-sink-volume @DEFAULT_SINK@ -5%"; }
+    XF86AudioMute allow-when-locked=true { spawn-sh "pactl set-sink-mute @DEFAULT_SINK@ toggle"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn-sh "brightnessctl -e4 -n2 set 5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "brightnessctl -e4 -n2 set 5%-"; }
+
+    // ---- Скриншоты / уведомления / сервисы ----
+    Print { spawn-sh "~/.config/scripts/screenshot.sh full"; }
+    Super+Print { spawn-sh "~/.config/scripts/screenshot.sh region"; }
+    Super+Shift+Print { spawn-sh "~/.config/scripts/screenshot.sh edit"; }
+    Super+Shift+N { spawn-sh "dunstctl close-all"; }
+    Super+Ctrl+N { spawn-sh "dunstctl history-pop"; }
+    Super+Shift+V { spawn-sh "~/.config/scripts/vpn-singbox.sh change"; }
+    Super+Shift+U { spawn-sh "~/.config/scripts/updates.sh change"; }
+
+    // ---- Приложения ----
+    Super+Return { spawn-sh "~/.config/scripts/shell.sh alacritty"; }
+    Super+Shift+Return { spawn-sh "~/.config/scripts/shell.sh terminator"; }
+    Super+Ctrl+Return { spawn "alacritty" "--command" "ranger"; }
+    Super+B { spawn "firefox"; }
+    Super+T { spawn-sh "terminator -x htop"; }
+    XF86Explorer { spawn "pcmanfm"; }
+    XF86HomePage { spawn "google-chrome-stable"; }
+    XF86Mail { spawn "obsidian"; }
+    XF86Tools { spawn "Telegram"; }
+    XF86Calculator { spawn "gnome-calculator"; }
+
+    // ---- Окна: фокус и движение ----
+    Super+Left { focus-column-left; }
+    Super+H { focus-column-left; }
+    Super+Right { focus-column-right; }
+    Super+L { focus-column-right; }
+    Super+Down { focus-window-down; }
+    Super+J { focus-window-down; }
+    Super+Up { focus-window-up; }
+    Super+K { focus-window-up; }
+
+    Super+Shift+Left { move-column-left; }
+    Super+Shift+H { move-column-left; }
+    Super+Shift+Right { move-column-right; }
+    Super+Shift+L { move-column-right; }
+    Super+Shift+Down { move-window-down; }
+    Super+Shift+J { move-window-down; }
+    Super+Shift+Up { move-window-up; }
+    Super+Shift+K { move-window-up; }
+
+    // Размер: шаг ±5 (нативные действия Niri, без сабмапов).
+    Super+Ctrl+Left { set-column-width "-5"; }
+    Super+Ctrl+H { set-column-width "-5"; }
+    Super+Ctrl+Right { set-column-width "+5"; }
+    Super+Ctrl+L { set-column-width "+5"; }
+    Super+Ctrl+Down { set-window-height "+5"; }
+    Super+Ctrl+J { set-window-height "+5"; }
+    Super+Ctrl+Up { set-window-height "-5"; }
+    Super+Ctrl+K { set-window-height "-5"; }
+
+    // Alt+Tab — полный цикл по всем окнам активного стола вперёд (1-2-3-4-1).
+    // Нативный focus-window-previous (как в Sway, Hyprland, Qtile) лишь
+    // возвращает к предыдущему окну.
+    Alt+Tab repeat=false { spawn-sh "~/.config/niri/cycle-window.sh next"; }
+
+    // ---- Колонка/табы ----
+    // W-e переключает tabbed-отображение колонки под фокусом: с одним
+    // окном видимых изменений нет. Соберите/вытесните окна биндами W-[ / W-] ниже.
+    // W-w/W-S-w идут через layout.sh (click/preset niri): то же действие Niri
+    // плюс сигнал 10 — иконка custom/layout обновляется сразу же.
+    Super+W { spawn-sh "~/.config/waybar/layout.sh click niri"; }
+    Super+Shift+W { spawn-sh "~/.config/waybar/layout.sh preset niri"; }
+    Super+E { toggle-column-tabbed-display; }
+    Super+Shift+F { toggle-window-floating; }
+    Super+Ctrl+F { fullscreen-window; }
+    Super+BracketLeft { consume-or-expel-window-left; }
+    Super+BracketRight { consume-or-expel-window-right; }
+
+    // ---- Столы 1..10 (метки дословно из settings.sh) ----
+    Super+1 { focus-workspace "1:  "; }
+    Super+2 { focus-workspace "2:  "; }
+    Super+3 { focus-workspace "3:  "; }
+    Super+4 { focus-workspace "4:  "; }
+    Super+5 { focus-workspace "5:  "; }
+    Super+6 { focus-workspace "6:  "; }
+    Super+7 { focus-workspace "7:  "; }
+    Super+8 { focus-workspace "8:  "; }
+    Super+9 { focus-workspace "9:  "; }
+    Super+0 { focus-workspace "10:  "; }
+
+    // move-column-to-workspace: фокус следует за колонкой (как в sway).
+    Super+Shift+1 { move-column-to-workspace "1:  "; }
+    Super+Shift+2 { move-column-to-workspace "2:  "; }
+    Super+Shift+3 { move-column-to-workspace "3:  "; }
+    Super+Shift+4 { move-column-to-workspace "4:  "; }
+    Super+Shift+5 { move-column-to-workspace "5:  "; }
+    Super+Shift+6 { move-column-to-workspace "6:  "; }
+    Super+Shift+7 { move-column-to-workspace "7:  "; }
+    Super+Shift+8 { move-column-to-workspace "8:  "; }
+    Super+Shift+9 { move-column-to-workspace "9:  "; }
+    Super+Shift+0 { move-column-to-workspace "10:  "; }
+
+    // Соседний непустой/активный именованный стол по кругу (focus-workspace.sh):
+    // как Sway prev_on_output/next_on_output, Hyprland m-1/m+1,
+    // Qtile prev/next_group skip_empty=True. Динамический #11 и пустые
+    // именованные столы пропускаются. Alt+Ctrl+Up/Down (move window по всем
+    // 10 с заворотом, workspaces.sh) остаются как есть.
+    Alt+Ctrl+Left { spawn-sh "~/.config/niri/focus-workspace.sh prev"; }
+    Alt+Ctrl+H { spawn-sh "~/.config/niri/focus-workspace.sh prev"; }
+    Alt+Ctrl+Right { spawn-sh "~/.config/niri/focus-workspace.sh next"; }
+    Alt+Ctrl+L { spawn-sh "~/.config/niri/focus-workspace.sh next"; }
+    Alt+Ctrl+Up { spawn-sh "~/.config/scripts/workspaces.sh move-next"; }
+    Alt+Ctrl+K { spawn-sh "~/.config/scripts/workspaces.sh move-next"; }
+    Alt+Ctrl+Down { spawn-sh "~/.config/scripts/workspaces.sh move-prev"; }
+    Alt+Ctrl+J { spawn-sh "~/.config/scripts/workspaces.sh move-prev"; }
+
+    // ---- Не портируются (нет аналога / X11-only) ----
+    // W-space — обзор; W-C-space — сабмапов нет;
+    // W-C-w — нет split orientation; W-m — нет minimize;
+    // W-BackSpace/W-S-BackSpace — нет scratchpad; W-Home — мышь с клавиатуры;
+    // W-p (picom), W-d (dmenu), W-S-Pause (kblock), C-A-Delete (xkill) — X11.
+}

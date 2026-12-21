@@ -9,7 +9,7 @@
 -- иконки в Waybar по id стола.
 
 -- Раскладка И отступы хранятся в правиле каждого стола (десять независимых
--- наборов): 1-3 — scrolling (niri), 4-10 — monocle (max), включая стол 6.
+-- наборов): 1-4 — scrolling (niri), 5-10 — monocle (max).
 -- Пара режимов по умолчанию — niri-max; её переключает layout-cycle.sh.
 -- Геометрия 0.57.2: у dwindle/scrolling внешние поля 3 px и 6 px между
 -- колонками; у monocle внешний отступ 1 px, как у Max в Qtile.
@@ -40,7 +40,7 @@ for i = 1, 10 do
 end
 
 for i = 1, 10 do
-    local is_max = i >= 4
+    local is_max = i >= 5
     hl.workspace_rule({
         workspace    = tostring(i),
         default_name = labels[i],

@@ -1,3 +1,5 @@
+"""Точка входа конфигурации Qtile: хуки autostart/urgent, ввод Wayland, экраны и переменные WM."""
+
 import subprocess
 
 from bar import extension_defaults, my_bar, widget_defaults  # noqa: F401
@@ -12,6 +14,7 @@ from libqtile.config import Screen
 
 @hook.subscribe.startup_once
 def autostart():
+    """Запустить autostart.sh один раз при старте Qtile."""
     subprocess.run([scripts["autostart"]], check=False)
 
 
@@ -26,6 +29,7 @@ def make_urgent(window):
     if qtile.core.name == "wayland":
 
         def mark():
+            """Отложенно пометить окно urgent и уведомить виджеты бара."""
             if window.defunct or qtile.current_window is window:  # ty: ignore[missing-union-attribute]
                 return
             window.urgent = True

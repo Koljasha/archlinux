@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Панель задач Waybar: 10 слотов в одном потребительском модуле.
 
-Слои: константы/модели, чистая логика, SwayBackend/HyprlandBackend, Store,
-CLI watch/render/click. Только стандартная библиотека. Выбор бэкенда —
-TASKBAR_BACKEND или env WM (см. select_backend).
+Слои: константы/модели, чистая логика, SwayBackend/HyprlandBackend/NiriBackend,
+Store, CLI watch/render/click. Только стандартная библиотека. Выбор бэкенда —
+TASKBAR_BACKEND или env (NIRI_SOCKET / HYPRLAND_INSTANCE_SIGNATURE / SWAYSOCK).
 """
 
 import fcntl
@@ -25,6 +25,9 @@ from typing import Any
 SLOT_COUNT, OVERFLOW_SLOT, PLAIN_SLOTS, TITLE_LIMIT = 10, 9, 9, 20
 SCRATCH_WS, GLYPH_FALLBACK = "__i3_scratch", "\uf2d2"
 DEBOUNCE_SECONDS, WAYBAR_SIGNAL = 0.01, int(signal.SIGRTMIN) + 9
+# SIGRTMIN+9 — слоты taskbar; SIGRTMIN+10 — custom/layout у Niri (иконка меняется
+# при смене фокуса внутри стола). Sway/Hyprland получают только +9, как и раньше.
+WAYBAR_LAYOUT_SIGNAL = int(signal.SIGRTMIN) + 10
 SUBSCRIBE_EVENTS = ["window", "workspace", "output"]
 # socket2: только значимые для панели события; layer/keyboard/screencast и шум игнорируем.
 HYPR_EVENTS = frozenset(
@@ -81,6 +84,7 @@ class Mru:
     """История фокуса по рабочим столам, свежие окна впереди."""
 
     def __init__(self) -> None:
+        """Создать пустую историю фокуса по рабочим столам."""
         self._order: dict[str, list[int]] = {}
 
     def get(self, workspace: str) -> list[int]:
@@ -159,6 +163,7 @@ def collect_windows(tree: dict[str, Any], workspace: str) -> list[Window]:
     found: list[Window] = []
 
     def walk(node: dict[str, Any], current: str) -> None:
+        """Рекурсивно собрать окна узла для стола (кроме scratchpad)."""
         if node.get("scratchpad_state") not in (None, "none"):
             return
         if node.get("type") == "workspace":
@@ -183,6 +188,7 @@ def focus_info(tree: Any) -> tuple[str, int | None]:
     workspace = ""
 
     def walk(node: Any, current: str) -> tuple[str, int | None] | None:
+        """Найти фокусные стол и окно за один обход дерева."""
         nonlocal workspace
         if not isinstance(node, dict):
             return None
@@ -265,6 +271,7 @@ def state_payload(
     """Снимок состояния для команды click."""
 
     def kind(s: Slot) -> str:
+        """Классифицировать слот: empty / overflow / window."""
         return (
             "empty"
             if s.classes == ["empty"]
@@ -320,6 +327,7 @@ class SwayBackend:
     """
 
     def __init__(self) -> None:
+        """Инициализировать буфер чтения событий swaymsg."""
         self._buffer = b""
 
     def call(self, *args: str) -> str | None:
@@ -455,6 +463,7 @@ class HyprlandBackend:
     """
 
     def __init__(self) -> None:
+        """Инициализировать буфер событий и карту адресов окон."""
         self._buffer = b""
         self._addresses: dict[int, str] = {}
 
@@ -664,18 +673,111 @@ class HyprlandBackend:
             pass
 
 
-def select_backend() -> SwayBackend | HyprlandBackend:
+# --- NiriBackend --------------------------------------------------------------
+
+
+class NiriBackend(SwayBackend):
+    """Niri через `niri msg --json`; события — `niri msg --json event-stream`.
+
+    Интерфейс тот же, что у SwayBackend/HyprlandBackend. Чтение/debounce/закрытие
+    Popen-потока наследуем от SwayBackend (поведение sway при этом не меняется):
+    каждая строка события просто запускает новый snapshot. Окна берём из
+    `niri msg --json windows`, активный стол — из `workspaces` (is_focused,
+    фолбэк — is_active). Порядок слотов стабилен: позиция в layout, затем id.
+    """
+
+    def call(self, *args: str) -> str | None:
+        """Вызвать niri msg; ошибка/ненулевой код -> None (NIRI_SOCKET из env)."""
+        try:
+            result = subprocess.run(
+                ["niri", "msg", *args], capture_output=True, text=True, timeout=5, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+    def _items(self, command: str) -> list[dict[str, Any]]:
+        """Массив JSON-объектов из `niri msg --json <command>`."""
+        data = self._json([], "--json", command)
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+    def snapshot(self) -> tuple[str, list[Window], int | None]:
+        """Активный стол, его окна (кроме helpers), фокусное окно."""
+        workspaces = self._items("workspaces")
+        active = next((ws for ws in workspaces if ws.get("is_focused")), None)
+        if active is None:
+            active = next((ws for ws in workspaces if ws.get("is_active")), None)
+        if active is None:
+            return "", [], None
+        ws_id = active.get("id")
+        name = str(active.get("name") or "")
+        idx = active.get("idx")
+        workspace = name if name.strip() else str(idx if idx is not None else ws_id or "")
+
+        found: list[tuple[tuple[int, int], int, Window, bool]] = []
+        for win in self._items("windows"):
+            if win.get("workspace_id") != ws_id:
+                continue
+            app_id = str(win.get("app_id") or "")
+            title = str(win.get("title") or "")
+            if is_helper_window(app_id, title):
+                continue
+            cid = int(win.get("id") or 0)
+            if cid <= 0:
+                continue
+            node = {
+                "name": title,
+                "window_properties": {"title": title, "class": app_id, "instance": app_id},
+            }
+            window = Window(cid, extract_title(node), app_id, app_id, app_id)
+            layout = win.get("layout")
+            pos = layout.get("pos_in_scrolling_layout") if isinstance(layout, dict) else None
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                try:
+                    order = (int(pos[0]), int(pos[1]))
+                except (TypeError, ValueError):
+                    order = (10**9, cid)
+            else:
+                order = (10**9, cid)
+            found.append((order, cid, window, bool(win.get("is_focused"))))
+        found.sort(key=lambda item: (item[0], item[1]))
+        focused = next((cid for _, cid, _, flag in found if flag), None)
+        return workspace, [window for _, _, window, _ in found], focused
+
+    def focus(self, con_id: int) -> None:
+        """Фокус окна по id; ошибка niri — no-op."""
+        self.call("action", "focus-window", "--id", str(int(con_id)))
+
+    def open_events(self) -> Events | None:
+        """Подписка на event-stream ДО первого снимка."""
+        try:
+            proc = subprocess.Popen(
+                ["niri", "msg", "--json", "event-stream"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError:
+            return None
+        return proc
+
+
+def select_backend() -> SwayBackend | HyprlandBackend | NiriBackend:
     """Выбор бэкенда: явный TASKBAR_BACKEND (для тестов), затем env WM.
 
-    По умолчанию — как раньше: sway. Наличие HYPRLAND_INSTANCE_SIGNATURE
-    указывает на Hyprland; SWAYSOCK — на sway. Неизвестное значение override
-    отпадает к обычному определению.
+    По умолчанию — как раньше: sway. NIRI_SOCKET указывает на niri,
+    HYPRLAND_INSTANCE_SIGNATURE — на Hyprland; SWAYSOCK — на sway. Неизвестное
+    значение override отпадает к обычному определению.
     """
     override = os.environ.get("TASKBAR_BACKEND", "").strip().lower()
     if override == "sway":
         return SwayBackend()
     if override == "hyprland":
         return HyprlandBackend()
+    if override == "niri":
+        return NiriBackend()
+    if os.environ.get("NIRI_SOCKET"):
+        return NiriBackend()
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return HyprlandBackend()
     if os.environ.get("SWAYSOCK"):
@@ -690,6 +792,7 @@ class Store:
     """Атомарная запись: каталог 0700, файлы 0600, симлинки отвергаются."""
 
     def __init__(self, base: Path) -> None:
+        """Инициализировать хранилище с базовым каталогом base."""
         self.base = base
 
     @classmethod
@@ -841,13 +944,18 @@ def wait_for_handler(pid: int, sig: int, timeout: float = 1.0, step: float = 0.0
 
 
 def signal_waybar() -> None:
-    """Signal SIGRTMIN+9 только waybar (сигнал 8 занят custom/updates).
+    """Signal SIGRTMIN+9 (+10 для Niri) только waybar (сигнал 8 — custom/updates).
 
-    Сигнал шлётся только после установки обработчика: вотчер ждёт SigCgt
-    до ~1 с, чтобы не убить только что стартовавший Waybar.
+    Каждый сигнал шлётся только после установки его обработчика: вотчер ждёт
+    SigCgt до ~1 с, чтобы не убить только что стартовавший Waybar. У Niri оба
+    RT-обработчика (+9/+10) устанавливаются вместе, но ждём каждый перед
+    отправкой. Локальные модули Sway/Hyprland получают только +9, как и раньше.
     """
     if os.environ.get("TASKBAR_NO_SIGNAL"):  # тестовый хук: не трогать Waybar
         return
+    signals = [WAYBAR_SIGNAL]
+    if isinstance(select_backend(), NiriBackend):
+        signals.append(WAYBAR_LAYOUT_SIGNAL)  # иконка custom/layout при фокусе
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
@@ -857,12 +965,13 @@ def signal_waybar() -> None:
         except (OSError, UnicodeError):
             continue
         pid = int(entry.name)
-        if not wait_for_handler(pid, WAYBAR_SIGNAL):
-            continue  # процесс исчез или обработчик так и не появился
-        try:
-            os.kill(pid, WAYBAR_SIGNAL)
-        except (ProcessLookupError, PermissionError):
-            continue
+        for sig in signals:
+            if not wait_for_handler(pid, sig):
+                break  # процесс исчез или обработчик так и не появился
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                break  # процесс исчез: следующий сигнал уже не нужен
 
 
 # --- Наблюдатель и CLI -------------------------------------------------------
@@ -870,7 +979,7 @@ def signal_waybar() -> None:
 
 def refresh_once(
     store: Store,
-    backend: SwayBackend | HyprlandBackend,
+    backend: SwayBackend | HyprlandBackend | NiriBackend,
     mru: Mru,
     initialized: set[str],
     notify: Callable[[], None] = signal_waybar,
@@ -894,7 +1003,7 @@ def refresh_once(
 
 def watch_session(
     store: Store,
-    backend: SwayBackend | HyprlandBackend,
+    backend: SwayBackend | HyprlandBackend | NiriBackend,
     events: Iterable[str],
     should_stop: Callable[[], bool] = lambda: False,
     debounce: Callable[[], None] = lambda: None,
@@ -982,7 +1091,9 @@ def cmd_render(index: int, store: Store | None = None) -> dict[str, Any]:
 
 
 def cmd_click(
-    index: int, store: Store | None = None, backend: SwayBackend | HyprlandBackend | None = None
+    index: int,
+    store: Store | None = None,
+    backend: SwayBackend | HyprlandBackend | NiriBackend | None = None,
 ) -> None:
     """Левый клик: фокус цели, если она ещё есть в живом дереве."""
     store = store or Store.default()

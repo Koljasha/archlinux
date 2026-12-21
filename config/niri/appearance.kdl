@@ -1,0 +1,83 @@
+// ---- Раскладка и стиль (паритет sway/hyprland; iGPU HD 610) ----
+layout {
+    gaps 3
+    center-focused-column "never"
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+    default-column-width { proportion 0.5; }
+
+    focus-ring {
+        width 1
+        active-color "#757575"
+        inactive-color "#222222"
+        urgent-color "#bd2c40"
+    }
+    border { off; }
+
+    // Индикатор вкладок (W-e): жёлтая полоса-заголовок сверху, во всю ширину колонки.
+    // position "top" + length total-proportion=1.0 — как groupbar в Hyprland
+    // (палитра #ffff00/#ffff0080); заголовки вкладок нативно tab-indicator Niri
+    // не поддерживает, только цветная полоса. place-within-column:true —
+    // иначе у левого края экрана полоса уходит за экран и W-e не виден.
+    tab-indicator {
+        place-within-column true
+        position "top"
+        length total-proportion=1.0
+        gap 0
+        gaps-between-tabs 2
+        width 5
+        corner-radius 2
+        active-color "#ffff00"
+        inactive-color "#ffff0080"
+        urgent-color "#bd2c40"
+    }
+}
+
+// Скругление окон как decoration.rounding=5 в Hyprland (правило без match).
+window-rule {
+    geometry-corner-radius 5
+    clip-to-geometry true
+    // Глобальный коэффициент прокрутки (аналог scroll_factor в Sway/Hyprland,
+    // 0.4). Действует на все события прокрутки, отправляемые окну, включая
+    // кнопочную настройку AxisSource::Continuous (on-button-down трекбола),
+    // которую mouse.scroll_factor в Niri не затрагивает. При желании замедлить
+    // ещё сильнее — уменьшить значение (например, 0.3 / 0.2).
+    scroll-factor 0.4
+    // Клиентский maximize-to-edges игнорируется (иначе Alacritty при
+    // startup_mode Maximized открывается без гапов).
+    // Новые окна — default 1/2 с гапами (default-column-width 0.5).
+    // W-w разворачивает активную колонку в Max с гапами;
+    // W-S-w циклит 1/3→1/2→2/3 только активную колонку.
+    open-maximized-to-edges false
+}
+
+// Анимации и blur выключены (слабый iGPU, паритет с Hyprland).
+animations { off; }
+blur { off; }
+
+// Фон режима обзора (W-Space), сплошной цвет; Niri не умеет
+// картинку/прозрачность (alpha принудительно 1), можно поменять оттенок.
+overview {
+    backdrop-color "#1a1d24"
+}
+
+// Масштаб обзора вынесен в отдельный файл: W+minus / W+equal правят его на лету.
+// Include на верхнем уровне; backdrop-color выше сохраняется (свойства mergeятся).
+include "overview-zoom.kdl"
+
+cursor {
+    xcursor-theme "Vanilla-DMZ"
+    xcursor-size 24
+}
+
+// Hot corners Niri (верхний левый угол по умолчанию) пока отключены.
+// Включить позже: заменить off на top-left / другой угол из top-right,
+// bottom-left, bottom-right (можно несколько).
+gestures {
+    hot-corners {
+        off
+    }
+}

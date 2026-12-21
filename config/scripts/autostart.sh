@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
 #
-# Общий autostart для qtile, i3, openbox, sway и hyprland
+# Общий autostart для qtile, i3, openbox, sway, hyprland и niri
 #
-# Использование: autostart.sh qtile|i3|openbox|sway|hyprland
+# Использование: autostart.sh qtile|i3|openbox|sway|hyprland|niri
 #
 # WM-специфичное (панель, док) выбирается по аргументу, остальное одинаково:
-# X11 — polybar i3/openbox, встроенный бар qtile, Wayland — waybar для sway/hyprland.
+# X11 — polybar i3/openbox, встроенный бар qtile, Wayland — waybar для sway/hyprland/niri.
 #
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -21,6 +21,8 @@ if ! wm_supported "$wm"; then
 fi
 export WM_NAME="$wm"
 
+# Возвращает 0 при XDG_SESSION_TYPE=x11 (по умолчанию x11), иначе 1;
+# аргументов и побочных эффектов нет.
 is_x11() { [ "${XDG_SESSION_TYPE:-x11}" = "x11" ]; }
 
 # Общие апплеты — в обеих сессиях
@@ -105,6 +107,6 @@ else
     # Апплет NetworkManager
     nm-applet --indicator &
 
-    # Панель WM (waybar для sway/hyprland, у qtile встроенная — no-op)
+    # Панель WM (waybar для sway/hyprland/niri, у qtile встроенная — no-op)
     wm_bar_start
 fi

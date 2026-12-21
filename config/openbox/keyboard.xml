@@ -67,7 +67,7 @@
     </keybind>
     <keybind key="W-C-m">
       <action name="Execute">
-        <command>~/.config/scripts/mouse_utils.sh left_right</command>
+        <command>~/.config/scripts/mouse-utils.sh left_right</command>
       </action>
     </keybind>
     <!-- Menu -->
@@ -203,7 +203,7 @@
     <!-- </keybind> -->
     <keybind key="W-S-v">
       <action name="Execute">
-        <command>~/.config/scripts/vpn_singbox.sh change</command>
+        <command>~/.config/scripts/vpn-singbox.sh change</command>
       </action>
     </keybind>
     <!-- System updates -->
@@ -422,15 +422,6 @@
     <!-- Keybindings for window switching -->
     <keybind key="A-Tab">
       <action name="NextWindow">
-        <finalactions>
-          <action name="Focus"/>
-          <action name="Raise"/>
-          <action name="Unshade"/>
-        </finalactions>
-      </action>
-    </keybind>
-    <keybind key="A-S-Tab">
-      <action name="PreviousWindow">
         <finalactions>
           <action name="Focus"/>
           <action name="Raise"/>

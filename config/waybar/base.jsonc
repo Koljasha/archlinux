@@ -236,9 +236,9 @@
 
   // VPN: статус каждые 5 с, JSON с Pango-текстом и классом состояния.
   "custom/singbox": {
-    "exec": "~/.config/scripts/vpn_singbox.sh",
+    "exec": "~/.config/scripts/vpn-singbox.sh",
     "interval": 5,
-    "on-click": "~/.config/scripts/vpn_singbox.sh change",
+    "on-click": "~/.config/scripts/vpn-singbox.sh change",
     "return-type": "json",
     "escape": false,
     "tooltip": false

@@ -56,7 +56,7 @@ hl.bind(mod .. " + Print", hl.dsp.exec_cmd(S .. "/screenshot.sh region"))
 hl.bind(mod .. " + SHIFT + Print", hl.dsp.exec_cmd(S .. "/screenshot.sh edit"))
 hl.bind(mod .. " + SHIFT + N", hl.dsp.exec_cmd("dunstctl close-all"))
 hl.bind(mod .. " + CONTROL + N", hl.dsp.exec_cmd("dunstctl history-pop"))
-hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd(S .. "/vpn_singbox.sh change"))
+hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd(S .. "/vpn-singbox.sh change"))
 hl.bind(mod .. " + SHIFT + U", hl.dsp.exec_cmd(S .. "/updates.sh change"))
 
 ---------- Приложения ----------
@@ -83,7 +83,7 @@ local keys_dir = {
 --     layoutMessage);
 --   иначе (dwindle/scrolling) — обычный направленный фокус.
 -- Движок берём из tiled_layout текущего стола, а не из general.layout —
--- тот лишь фолбэк; реальные раскладки заданы правилами столов (ws 4-10 monocle/max).
+-- тот лишь фолбэк; реальные раскладки заданы правилами столов (ws 5-10 monocle/max).
 -- Повтор клавиши не включаем (repeating по умолчанию false).
 local function vertical_focus(dir)
     return function()
@@ -126,8 +126,8 @@ local resize = {
 }
 for _, r in ipairs(resize) do
     local d = { x = r[3], y = r[4], relative = true }
-    hl.bind(mod .. " + CONTROL + " .. r[1], hl.dsp.window.resize(d))
-    hl.bind(mod .. " + CONTROL + " .. r[2], hl.dsp.window.resize(d))
+    hl.bind(mod .. " + CONTROL + " .. r[1], hl.dsp.window.resize(d), { repeating = true })
+    hl.bind(mod .. " + CONTROL + " .. r[2], hl.dsp.window.resize(d), { repeating = true })
 end
 
 -- Следующее окно (A-Tab): cycle_next({tiled=true}) обходит только тайловые окна.

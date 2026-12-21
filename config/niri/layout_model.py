@@ -1,0 +1,615 @@
+"""Детерминированная модель раскладки: колонки, режимы, reconcile, toggle."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+from layout_proto import (
+    FULL,
+    HALF,
+    MODE_MAX,
+    MODE_NIRI,
+    PENDING,
+    PRIORITY,
+    as_dict,
+    as_float,
+    as_int,
+    as_list,
+    default_mode,
+    is_full,
+    near,
+    parse_changes,
+    parse_modes,
+    parse_outputs,
+    parse_overview,
+    parse_window,
+    parse_workspace,
+    set_width_action,
+    stable_key,
+)
+
+__all__ = [
+    "Column",
+    "LayoutModel",
+    "parse_modes",
+    "parse_outputs",
+]
+
+
+@dataclass
+class Column:
+    """Состояние колонки: режим, наблюдаемая и управляемая доля."""
+
+    state: str
+    observed: float | None
+    managed: float
+    pending: tuple[int, float, frozenset[float], float] | None = None
+    epoch: int = 0
+
+    def dump(self) -> dict[str, Any]:
+        """Словарь состояния колонки для state.json."""
+        return {
+            "state": self.state,
+            "observed": round(self.observed, 4) if self.observed is not None else None,
+            "managed": round(self.managed, 4),
+        }
+
+
+@dataclass
+class LayoutModel:
+    """Без I/O: outbox = [(token, action, ws)], события применяются батчем."""
+
+    modes: dict[int, str] = field(default_factory=dict)
+    persisted_modes: dict[str, str] = field(default_factory=dict)
+    windows: dict[int, dict[str, Any]] = field(default_factory=dict)
+    workspaces: dict[int, dict[str, Any]] = field(default_factory=dict)
+    outputs: dict[str, tuple[float, float]] = field(default_factory=dict)
+    columns: dict[tuple[int, frozenset[int]], Column] = field(default_factory=dict)
+    win_meta: dict[int, Column] = field(default_factory=dict)
+    seen: set[int] = field(default_factory=set)
+    sent_targets: dict[int, float] = field(default_factory=dict)
+    outbox: list[tuple[int, dict[str, Any], int]] = field(default_factory=list)
+    logs: list[str] = field(default_factory=list)
+    active_ws: int | None = None
+    overview_open: bool = False
+    ready: bool = False
+    bootstrapped: bool = False
+    outputs_dirty: bool = True
+    snap_ws: bool = False
+    snap_win: bool = False
+    token: int = 0
+    epoch: dict[int, int] = field(default_factory=dict)
+
+    def mode(self, ws: int | None = None) -> str:
+        """Режим стола: override, персистентный или дефолт по номеру."""
+        ws = self.active_ws if ws is None else ws
+        if ws is None:
+            return MODE_NIRI
+        return self.modes.get(ws) or default_mode(self.workspaces.get(ws))
+
+    def active_mode(self) -> str:
+        """Режим активного стола."""
+        return self.mode()
+
+    def mark_outputs_dirty(self) -> None:
+        """Пометить Outputs устаревшими и сбросить ready."""
+        self.outputs_dirty = True
+        self.ready = False
+
+    def set_outputs(self, outputs: dict[str, tuple[float, float]], now: float) -> None:
+        """Принять Outputs, обновить доли и пересобрать колонки."""
+        bootstrap = not self.bootstrapped and self.snap_ws and self.snap_win
+        self.outputs = outputs
+        if not self.bootstrapped and not bootstrap:
+            # Outputs пришли между WorkspacesChanged и WindowsChanged: ждём
+            # оба снапшота, затем запросим Outputs заново (иначе readiness встане).
+            self.outputs_dirty = True
+            return
+        self.outputs_dirty = False
+        self.refresh_observed()
+        if bootstrap:
+            self.bootstrapped = True
+            self.ready = True
+            for col in self.columns.values():
+                col.state = "adopted"
+                col.pending = None
+            self.outbox.clear()
+            self.sent_targets.clear()
+            self.logs.append("snapshot adopted; outputs fresh")
+            return
+        if self.workspaces and self.active_ws not in self.workspaces:
+            self.active_ws = next(
+                (w["id"] for w in self.workspaces.values() if w["is_focused"]),
+                None,
+            )
+        self.ready = bool(self.bootstrapped and self.workspaces is not None)
+        self.reconcile(now)
+
+    def assign_modes(self) -> bool:
+        """Явные override по стабильному ключу; иначе дефолт по номеру стола.
+
+        Возвращает True, если набор персистентных ключей изменился (нужна запись).
+        """
+        self.modes = {ws: m for ws, m in self.modes.items() if ws in self.workspaces}
+        for wid, ws in self.workspaces.items():
+            key = stable_key(ws)
+            if key is not None and key in self.persisted_modes:
+                self.modes[wid] = self.persisted_modes[key]
+            elif wid not in self.modes:
+                self.modes[wid] = default_mode(ws)
+        if not (self.snap_ws and self.snap_win):
+            return False
+        live = {stable_key(ws) for ws in self.workspaces.values()}
+        live.discard(None)
+        trimmed = {k: m for k, m in self.persisted_modes.items() if k in live}
+        changed = trimmed != self.persisted_modes
+        self.persisted_modes = trimmed
+        return changed
+
+    def persistent_modes(self) -> dict[str, str]:
+        """Копия персистентных режимов (ключ -> режим)."""
+        return dict(self.persisted_modes)
+
+    def _dim(self, ws: int, idx: int) -> float | None:
+        """Размер стола по индексу 0/1 из его output или None."""
+        ws_data = self.workspaces.get(ws)
+        if ws_data is None:
+            return None
+        output = ws_data.get("output")
+        if not isinstance(output, str):
+            return None
+        out = self.outputs.get(output)
+        return float(out[idx]) if out is not None else None
+
+    def _observed(self, ws: int, ids: list[int]) -> float | None:
+        """Наблюдаемая доля ширины колонки по первому окну."""
+        width = self._dim(ws, 0)
+        if width is None or width <= 0:
+            return None
+        for wid in ids:
+            tile = as_list((self.windows.get(wid) or {}).get("_tile"))
+            if len(tile) >= 2:
+                return as_float(tile[0])
+        return None
+
+    def _group(self) -> dict[tuple[int, frozenset[int]], list[int]]:
+        """Сгруппировать окна по (стол, колонка) в отсортированные id."""
+        groups: dict[tuple[int, int], list[int]] = defaultdict(list)
+        for wid, win in self.windows.items():
+            if win.get("is_floating") or win["workspace_id"] not in self.workspaces:
+                continue
+            pos = as_list(win["layout"].get("pos_in_scrolling_layout"))
+            col = as_int(pos[0]) if len(pos) >= 2 else None
+            if col is None:
+                continue
+            groups[(win["workspace_id"], col)].append(wid)
+        return {(ws, frozenset(ids)): sorted(ids) for (ws, _), ids in groups.items()}
+
+    def _fullscreen(self, ws: int, ids: list[int]) -> bool:
+        """Проверить, занимает ли колонку полноэкранное окно."""
+        height = self._dim(ws, 1)
+        if height is None:
+            return False
+        for wid in ids:
+            tile = as_list((self.windows.get(wid) or {}).get("_tile"))
+            if len(tile) >= 2:
+                return tile[1] >= height - 1
+        return False
+
+    def _recalc_tiles(self) -> None:
+        """Пересчитать _tile окон как доли ширины стола."""
+        for win in self.windows.values():
+            width = self._dim(win["workspace_id"], 0)
+            tile = as_list(win["layout"].get("tile_size"))
+            if width is None or width <= 0 or len(tile) < 2:
+                win["_tile"] = []
+                continue
+            win["_tile"] = [tile[0] / width, tile[1]]
+
+    def refresh_observed(self) -> None:
+        """Обновить наблюдаемую долю каждой колонки."""
+        self._recalc_tiles()
+        for key, col in self.columns.items():
+            col.observed = self._observed(key[0], sorted(key[1]))
+
+    def feed(self, events: list[Any], now: float) -> int:
+        """Применить батч; вернуть число отклонённых событий."""
+        bad = 0
+        old = self.columns
+        for ev in events:
+            if not isinstance(ev, dict) or len(ev) != 1:
+                bad += 1
+                continue
+            name, payload = next(iter(ev.items()))
+            body = as_dict(payload)
+            if name == "WorkspacesChanged":
+                raw = body.get("workspaces")
+                if not isinstance(raw, list):
+                    bad += 1
+                    continue
+                parsed = [p for p in (parse_workspace(w) for w in raw) if p]
+                if len(parsed) != len(raw):
+                    bad += 1
+                    continue
+                self.workspaces = {w["id"]: w for w in parsed}
+                self.snap_ws = True
+                self.mark_outputs_dirty()
+                self.assign_modes()
+                focused = [w for w in parsed if w["is_focused"]]
+                self.active_ws = focused[0]["id"] if focused else None
+            elif name == "WindowsChanged":
+                raw = body.get("windows")
+                if not isinstance(raw, list):
+                    bad += 1
+                    continue
+                parsed = [p for p in (parse_window(w) for w in raw) if p]
+                if len(parsed) != len(raw):
+                    bad += 1
+                    continue
+                self.windows = {w["id"]: w for w in parsed}
+                self.snap_win = True
+                self.win_meta = {
+                    wid: meta for wid, meta in self.win_meta.items() if wid in self.windows
+                }
+            elif name == "WindowOpenedOrChanged":
+                parsed = parse_window(body.get("window"))
+                if parsed is None:
+                    bad += 1
+                    continue
+                self.windows[parsed["id"]] = parsed
+                if parsed["is_focused"]:
+                    self._only_focus(parsed["id"])
+            elif name == "WindowClosed":
+                wid = as_int(body.get("id"))
+                if wid is None or wid <= 0:
+                    bad += 1
+                    continue
+                self.windows.pop(wid, None)
+                self.win_meta.pop(wid, None)
+            elif name == "WindowLayoutsChanged":
+                changes = parse_changes(body.get("changes"))
+                if changes is None:
+                    bad += 1
+                    continue
+                for wid, layout in changes:
+                    if wid in self.windows:
+                        self.windows[wid]["layout"] = layout
+            elif name == "WindowFocusChanged":
+                fid = body.get("id")
+                self._only_focus(as_int(fid) if fid is not None else None)
+            elif name == "WorkspaceActivated":
+                wid = as_int(body.get("id"))
+                if wid is None or wid <= 0:
+                    bad += 1
+                    continue
+                focused = body.get("focused") is True
+                for ws_id, ws in self.workspaces.items():
+                    ws["is_active"] = ws_id == wid
+                    ws["is_focused"] = (ws_id == wid) and focused
+                if focused:
+                    self.active_ws = wid
+                elif not any(w["is_focused"] for w in self.workspaces.values()):
+                    self.active_ws = None
+            elif name == "WorkspaceActiveWindowChanged":
+                wid = as_int(body.get("workspace_id"))
+                if wid is None or wid <= 0 or wid not in self.workspaces:
+                    bad += 1
+                    continue
+                self.workspaces[wid]["active_window_id"] = as_int(body.get("active_window_id"))
+            elif name == "OverviewOpenedOrClosed":
+                opened = parse_overview(body)
+                if opened is None:
+                    bad += 1
+                    continue
+                self.overview_open = opened
+            elif name == "ConfigLoaded":
+                self.mark_outputs_dirty()
+            elif name in (
+                "KeyboardLayoutsChanged",
+                "CastsChanged",
+                "WindowFocusTimestampChanged",
+                "WindowUrgencyChanged",
+                "WorkspaceUrgencyChanged",
+            ):
+                continue
+            else:
+                bad += 1
+        if self.snap_ws and self.snap_win and self.assign_modes():
+            self.logs.append("modes pruned")
+        self._rebuild(old, now)
+        return bad
+
+    def _only_focus(self, wid: int | None) -> None:
+        """Пометить фокусным только wid; при None снять фокус со всех."""
+        for other, win in self.windows.items():
+            win["is_focused"] = wid is not None and other == wid
+
+    def _rebuild(self, old: dict[tuple[int, frozenset[int]], Column], now: float) -> None:
+        """Пересобрать колонки из old с учётом фокуса и времени now."""
+        grouped = self._group()
+        if self.outputs_dirty:
+            # Пока нет свежих Outputs: проект колонок без детекции manual.
+            self.columns = {key: old[key] for key in grouped if key in old}
+            for key, ids in grouped.items():
+                if key not in self.columns:
+                    self.columns[key] = Column("normal", None, 0.0)
+            return
+        self._recalc_tiles()
+        present = {wid for ids in grouped.values() for wid in ids}
+        for key, col in old.items():
+            for wid in key[1]:
+                if wid in self.windows and wid not in present:
+                    self.win_meta[wid] = self._park(col)
+        fresh: dict[tuple[int, frozenset[int]], Column] = {}
+        for key, ids in grouped.items():
+            ws = key[0]
+            ratio = self._observed(ws, ids)
+            prev = old.get(key)
+            if prev is None:
+                candidates = [self.win_meta[wid] for wid in ids if wid in self.win_meta]
+                candidates.extend(c for k, c in old.items() if k[0] == ws and k[1] & key[1])
+                prev = self._merge(candidates, ratio) if candidates else None
+            for wid in ids:
+                self.win_meta.pop(wid, None)
+            if prev is not None:
+                if self._fullscreen(ws, ids) and prev.observed is not None:
+                    fresh[key] = prev
+                else:
+                    fresh[key] = self._detect(prev, ratio, ids)
+                    if ratio is not None:
+                        fresh[key].observed = ratio
+                continue
+            # В max новые окна — обычные управляемые колонки (даже если уже
+            # полные); exempt — только запасной случай для niri.
+            if (
+                self.mode(ws) == MODE_NIRI
+                and is_full(ratio)
+                and all(wid not in self.seen for wid in ids)
+            ):
+                fresh[key] = Column("exempt_full", ratio, ratio or 0.0)
+            else:
+                fresh[key] = Column("normal", ratio, ratio or 0.0)
+        self.seen.update(present)
+        self.columns = fresh
+        if self.snap_ws and self.snap_win and not self.bootstrapped:
+            self.ready = False  # ждём свежие Outputs (set_outputs)
+            return
+        if self.ready and not self.outputs_dirty:
+            self.reconcile(now)
+
+    def actions_clear(self) -> None:
+        """Очистить outbox и sent_targets."""
+        self.outbox.clear()
+        self.sent_targets.clear()
+
+    def _park(self, col: Column) -> Column:
+        """Сохранить состояние колонки для окна, ушедшего из раскладки."""
+        state = "normal" if col.state == "auto_full" else col.state
+        return Column(state, col.observed, col.observed or 0.0)
+
+    def _merge(self, cols: list[Column], ratio: float | None) -> Column | None:
+        """Объединить колонки по приоритету состояния в одну."""
+        if not cols:
+            return None
+        state = max((c.state for c in cols), key=lambda s: PRIORITY.get(s, 0))
+        return Column(
+            "normal" if state == "auto_full" else state,
+            ratio,
+            ratio or 0.0,
+            epoch=max(c.epoch for c in cols),
+        )
+
+    def _confirm(self, col: Column) -> None:
+        """Подтвердить pending: убрать токен из sent_targets."""
+        if col.pending is not None:
+            self.sent_targets.pop(col.pending[0], None)
+            col.pending = None
+
+    def _detect(self, col: Column, ratio: float | None, ids: list[int]) -> Column:
+        """Определить manual по доле, подтвердив или сняв pending."""
+        if ratio is None:
+            return col
+        if col.pending is not None:
+            target, tolerated = col.pending[1], col.pending[2]
+            if near(ratio, target):
+                self._confirm(col)
+                col.managed = target
+                return col
+            if any(near(ratio, value) for value in tolerated):
+                return col
+        if near(ratio, col.managed):
+            return col
+        col.state = "manual"
+        col.managed = ratio
+        self._confirm(col)
+        self.logs.append(f"manual ids={sorted(ids)} ratio={ratio:.3f}")
+        return col
+
+    def expire_pending(self, now: float) -> bool:
+        """Закрыть просроченные pending в manual; вернуть флаг изменений."""
+        changed = False
+        for col in self.columns.values():
+            if col.pending is None or now < col.pending[3]:
+                continue
+            self._confirm(col)
+            col.state = "manual"
+            col.managed = col.observed if col.observed is not None else col.managed
+            self.logs.append(f"pending timeout ids -> manual ratio={col.observed}")
+            changed = True
+        return changed
+
+    def fail_action(self, token: int) -> bool:
+        """Отметить manual при ошибке действия с токеном token."""
+        for col in self.columns.values():
+            if col.pending is None or col.pending[0] != token:
+                continue
+            self._confirm(col)
+            col.state = "manual"
+            col.managed = col.observed if col.observed is not None else col.managed
+            self.logs.append(f"action error token={token} -> manual")
+            return True
+        return False
+
+    def supersede(
+        self,
+        ws: int,
+        inflight: set[int] | None = None,
+    ) -> frozenset[float]:
+        """Снять actions/pending стола; вернуть старые цели в tolerated."""
+        ratios: set[float] = set()
+        for item in list(self.outbox):
+            if item[2] != ws:
+                continue
+            change = item[1]["Action"]["SetWindowWidth"]["change"]
+            ratios.add(float(change["SetProportion"]) / 100.0)
+            self.sent_targets.pop(item[0], None)
+        self.outbox = [item for item in self.outbox if item[2] != ws]
+        for token in inflight or set():
+            if token in self.sent_targets:
+                ratios.add(self.sent_targets.pop(token))
+        for key, col in list(self.columns.items()):
+            if key[0] != ws:
+                continue
+            if col.pending is not None:
+                ratios.add(col.pending[1])
+                ratios.update(col.pending[2])
+                self._confirm(col)
+            col.epoch = self.epoch.get(ws, 0) + 1
+        return frozenset(ratios)
+
+    def _rep_id(self, key: tuple[int, frozenset[int]]) -> int:
+        """Представитель колонки: фокусное окно или минимальный id."""
+        for wid in key[1]:
+            win = self.windows.get(wid)
+            if win is not None and win.get("is_focused"):
+                return wid
+        return min(key[1])
+
+    def _aim(
+        self,
+        key: tuple[int, frozenset[int]],
+        col: Column,
+        target: float,
+        state: str,
+        now: float,
+        tolerated: frozenset[float] | None = None,
+    ) -> None:
+        """Нацелить колонку на target: outbox, sent_targets и pending."""
+        col.state = state
+        if near(col.observed, target):
+            self._confirm(col)
+            col.managed = target
+            return
+        old = col.managed
+        self.token += 1
+        token = self.token
+        action = set_width_action(self._rep_id(key), target * 100.0)
+        self.outbox.append((token, action, key[0]))
+        self.sent_targets[token] = target
+        values = {old}
+        if col.pending is not None:
+            values.add(col.pending[1])
+            values.update(col.pending[2])
+        if tolerated:
+            values.update(tolerated)
+        self._confirm(col)
+        col.pending = (token, target, frozenset(values), now + PENDING)
+        col.managed = target
+        self.logs.append(f"set {target} ids={sorted(key[1])}")
+
+    def reconcile(self, now: float) -> None:
+        """Привести колонки к режиму стола (полная/половинная доля)."""
+        if not self.ready or self.outputs_dirty:
+            return
+        by_ws: dict[int, list[tuple[int, frozenset[int]]]] = defaultdict(list)
+        for key in self.columns:
+            by_ws[key[0]].append(key)
+        for ws, keys in by_ws.items():
+            mode = self.mode(ws)
+            usable = [k for k in keys if self.columns[k].state != "exempt_full"]
+            if mode == MODE_MAX:
+                for key in usable:
+                    col = self.columns[key]
+                    if col.state == "normal" and not is_full(col.observed):
+                        self._aim(key, col, FULL, "normal", now)
+                continue
+            if len(keys) == 1 and usable:
+                key = usable[0]
+                col = self.columns[key]
+                if col.state == "normal":
+                    self._aim(key, col, FULL, "auto_full", now)
+            elif len(usable) >= 2:
+                for key in usable:
+                    col = self.columns[key]
+                    if col.state == "auto_full":
+                        self._aim(key, col, HALF, "normal", now)
+
+    def toggle_error(self) -> str | None:
+        """Проверка перед снятием очередных действий (не мутирует состояние)."""
+        if not self.ready or self.outputs_dirty or self.active_ws is None:
+            return "watcher not ready"
+        if self.active_ws not in self.workspaces:
+            return f"workspace {self.active_ws} not present"
+        return None
+
+    def toggle(
+        self,
+        now: float,
+        inflight: set[int] | None = None,
+        queued: set[int] | None = None,
+    ) -> tuple[dict[str, Any], str | None]:
+        """Переключить режим активного стола; вернуть (результат, ошибка)."""
+        error = self.toggle_error()
+        if error:
+            return {}, error
+        ws = self.active_ws
+        assert ws is not None
+        new_mode = MODE_NIRI if self.mode(ws) == MODE_MAX else MODE_MAX
+        tokens = self.supersede(ws, (inflight or set()) | (queued or set()))
+        self.epoch[ws] = self.epoch.get(ws, 0) + 1
+        self.modes[ws] = new_mode
+        key = stable_key(self.workspaces.get(ws))
+        if key:
+            self.persisted_modes[key] = new_mode
+        for col_key, col in list(self.columns.items()):
+            if col_key[0] != ws or col.state == "exempt_full":
+                continue
+            col.state = "normal"
+            col.managed = col.observed if col.observed is not None else 0.0
+            col.epoch = self.epoch[ws]
+        keys = [k for k in self.columns if k[0] == ws]
+        usable = [k for k in keys if self.columns[k].state != "exempt_full"]
+        if new_mode == MODE_MAX:
+            for col_key in usable:
+                self._aim(col_key, self.columns[col_key], FULL, "normal", now, tokens)
+        elif len(keys) == 1 and usable:
+            col_key = usable[0]
+            self._aim(col_key, self.columns[col_key], FULL, "auto_full", now, tokens)
+        elif len(usable) >= 2:
+            for col_key in usable:
+                self._aim(col_key, self.columns[col_key], HALF, "normal", now, tokens)
+        return {"mode": new_mode, "ws": ws}, None
+
+    def deadline(self) -> float | None:
+        """Ближайший срок pending или None."""
+        times = [col.pending[3] for col in self.columns.values() if col.pending]
+        return min(times) if times else None
+
+    def dump(self) -> dict[str, Any]:
+        """Снимок модели для state.json."""
+        columns = [
+            {"ws": k[0], "ids": sorted(k[1]), **self.columns[k].dump()}
+            for k in sorted(self.columns, key=lambda x: (x[0], sorted(x[1])))
+        ]
+        return {
+            "version": 2,
+            "ready": bool(self.ready and not self.outputs_dirty),
+            "pid": None,
+            "active_ws": self.active_ws,
+            "overview_open": self.overview_open,
+            "active_mode": self.active_mode(),
+            "modes": {str(ws): m for ws, m in sorted(self.modes.items())},
+            "columns": columns,
+        }
