@@ -32,9 +32,9 @@
     * `./chroot` *(запускается из ./installer)* — установка системы в режиме arch-root, как в [Руководстве](https://wiki.archlinux.org/index.php/Installation_guide#Chroot)
 #### NafmanOs требует установленного [Git](https://wiki.archlinux.org/title/Git)
 * `./packages` — установка рабочих столов, пакетов и их настройка
-    * Openbox, i3wm, Qtile, Sway + Waybar → мои настройки
+    * Openbox, i3wm, Qtile, Sway, Hyprland, Niri + Waybar → мои настройки
     * остальные → настройки по умолчанию
-        * **Qtile**, **i3wm**, **Openbox**, **Sway**
+        * **Qtile**, **i3wm**, **Openbox**, **Sway**, **Hyprland**, **Niri**
         * **Xfce**
         * **Lxde**
         * **Lxqt**

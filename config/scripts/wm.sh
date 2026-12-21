@@ -348,7 +348,7 @@ wm_set_wallpaper() {
 }
 
 # Переключает «показать рабочий стол» (свернуть все окна); только openbox.
-# sway/hyprland не имеют прямого аналога — rc1 (см. проверку ниже).
+# только openbox; qtile/sway/hyprland/niri — rc1 (см. проверку ниже).
 wm_show_desktop() {
     local wm
     local status

@@ -12,7 +12,8 @@
 }
 
 /* Высота задана в base.jsonc ("height": 25); GTK CSS не поддерживает height.
-   Скругление 5px одинаково в sway и hyprland (как decoration.rounding Hyprland);
+   Скругление 5px одинаково в sway, hyprland и niri (у niri — geometry-corner-radius 5;
+   как decoration.rounding Hyprland);
    layer-surface Waybar композитором не скругляется — задаём это в CSS. */
 window#waybar {
   border-radius: 5px;

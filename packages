@@ -130,7 +130,7 @@ while [[ $de != "1" ]] && [[ $de != "2" ]] && [[ $de != "3" ]] && [[ $de != "4" 
     echo; echo
     echo "####################"
     echo "What Desktop Environment install?"
-    echo "1) Qtile, i3wm, Openbox: WM settings by Koljasha"
+    echo "1) Qtile, i3wm, Openbox, Sway, Hyprland, Niri: WM settings by Koljasha"
     echo "2) Xfce default settings"
     echo "3) Lxde default settings"
     echo "4) Lxqt default settings"

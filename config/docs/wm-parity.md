@@ -228,7 +228,7 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `mouse-utils.sh` | `left_right\|scroll_button` |
 | `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` / `swaylock`; desktop — openbox |
 | `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
-| `keyboard.sh` | `change` — смена раскладки по клику; индикатор в sway/hyprland — нативные модули (канон — §2.5), в qtile — свой виджет; sway: `swaymsg input type:keyboard xkb_switch_layout next`, hyprland: `hyprctl switchxkblayout <main> next`, X11: `xkb-switch --next`; qtile Wayland: `qtile cmd-obj -o core -f set_keymap` (оба ключа `layout` и `options` — в одном `-k`: два `-k` перезаписывают kwargs в qtile 0.37.1) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, только `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; `Alt+Shift` — через XKB; Wayland-ветка `autostart.sh` при `wm=qtile` удаляет файл порядка на старте сессии (сброс к `us,ru` из конфига) |
+| `keyboard.sh` | `change` — смена раскладки по клику; индикатор в sway/hyprland/niri — нативные модули (канон — §2.5), в qtile — свой виджет; sway: `swaymsg input type:keyboard xkb_switch_layout next`, hyprland: `hyprctl switchxkblayout <main> next`, X11: `xkb-switch --next`; qtile Wayland: `qtile cmd-obj -o core -f set_keymap` (оба ключа `layout` и `options` — в одном `-k`: два `-k` перезаписывают kwargs в qtile 0.37.1) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, только `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; `Alt+Shift` — через XKB; Wayland-ветка `autostart.sh` при `wm=qtile` удаляет файл порядка на старте сессии (сброс к `us,ru` из конфига) |
 | `clipboard.sh` | только Wayland (sway/hyprland/niri/qtile Wayland, `W-c`): `cliphist list` → rofi → `wl-copy`; в X11 (`i3`/qtile X11/openbox) `W-c` → `clipmenu` напрямую, `clipboard.sh` не используется (выходит rc0) |
 | `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip` (без изменений); Wayland — `wl-paste --watch` → mirror: MIME — первая строка `timeout 1 wl-paste --list-types` (фолбэк `text/plain;charset=utf-8`) в `wl-copy --primary --type`, не `xdg-mime` (тот висит на xprop из-за stale `/tmp/.X11-unix/X0`); stale `WAYLAND_DISPLAY` → самый свежий живой сокет `wayland-*` (проба `timeout 0.3 wl-paste --watch true`, rc=124); env импортирует autostart.sh в обеих ветвях |
 | `setbg.sh` | обои: случайные (старт X11/sway/hyprland/niri, `W-C-b`; старт qtile Wayland — `config.py`) или `default` из `settings.sh` (парсер, не source); X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
@@ -289,7 +289,7 @@ taskbar (§2.4/§2.5), `#ffff00`/`#ffff0080` рамок групп hyprland
 `#ffb52a`, статус — жёлтый `#ffb52a`, разделители/подчёркивания — как в §2.5),
 без «своего стиля» в новой WM.
 Пример синхронизации: красная иконка клавиатуры `U+F11C` в waybar — нативные
-`sway/language`/`hyprland/language` (CSS-селектор `#language`), в polybar —
+`sway/language`/`hyprland/language`/`niri/language` (CSS-селектор `#language`), в polybar —
 `[module/xkeyboard]`, в qtile — `bar.py`; глиф `custom/layout` (waybar) и
 polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора — §2.5.
 
@@ -334,7 +334,7 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     `"height": 25`, `"spacing": 0`, `"fixed-center": false` — центр taskbar
     в свободном промежутке между левой и правой группами, не по центру экрана;
     если ширина не влезает — эвристика Gtk; `margin-top/left/right: 1` в
-    `base.jsonc` — одинаково для sway и hyprland (как margin 1 у qtile bar);
+    `base.jsonc` — одинаково для sway, hyprland и niri (как margin 1 у qtile bar);
     слоты taskbar — `custom/taskbar-0..9`;
   - порядок: слева `custom/menu` → `custom/layout` → `custom/workspaces` →
     `sway/mode` (у hyprland — `hyprland/submap`, у niri — `custom/zoom`) →
@@ -486,9 +486,9 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     неактивному слоту — фокус его окна, по активному — предыдущее MRU окно
     того же стола (если >1, иначе no-op); по неактивному overflow — новейшее
     скрытое MRU, по активному — предыдущее. MRU — в памяти вотчера по столам.
-  - живая приёмка sway — §7.1, hyprland — §7.2.
+  - живая приёмка sway — §7.1, hyprland — §7.2, niri — §7.3.
 
-  Кастомные столы (sway и hyprland) — детали:
+  Кастомные столы (sway, hyprland и niri) — детали:
 
   - файлы `~/.config/waybar/wsbar.py` (watcher + `render N`/`click N`) и тот же
     `slot-cat.sh wsbar N` в `exec` слотов `custom/ws-0..9`; слоты 0..9 →
@@ -601,7 +601,7 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 Окружение в systemd/D-Bus импортирует общий `autostart.sh` в обеих ветвях —
 канон §2.6 (защита от stale `DISPLAY`/`WAYLAND_DISPLAY`); sway дополнительно
 импортирует `DISPLAY`/`SWAYSOCK`/`WAYLAND_DISPLAY` через
-`/etc/sway/config.d/50-systemd-user.conf` (у hyprland и qtile W — только
+`/etc/sway/config.d/50-systemd-user.conf` (у hyprland, niri и qtile W — только
 autostart). Проверить `systemctl --user show-environment`.
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
@@ -1246,8 +1246,7 @@ WM, не постфактум-отметки. Статус: Sway, Hyprland и Ni
 детали конфига — §3.5, канон клавиш — §2.1, скрипты — §2.3, §4.3; панель и
 вотчеры — §2.5; сервисы/окружение/буфер — §2.6, §2.8. Ограничения панели —
 §2.5; iGPU HD 610: blur/glow выключены, анимации/fade отключены (§3.5, §8.2).
-Незатронутые окружения (qtile X11/Wayland, i3, openbox, sway) проверены
-статическим паритетом и живой регрессией без изменений.
+Остальные WM проверены статическим паритетом и живой регрессией без изменений.
 
 ### 7.3 niri: итоги живой приёмки
 
@@ -1260,9 +1259,8 @@ WM, не постфактум-отметки. Статус: Sway, Hyprland и Ni
 входами, сигналы 12 (zoom) и 10 (layout), `wsbar.py`/`taskbar.py` с прямым
 бэкендом `NIRI_SOCKET` через `niri_ipc.py` (фолбэк `niri msg`), скрытый
 #11, карта приложений §2.2 без `open-maximized`, трекбол и русская раскладка,
-XWayland-приложения через `xwayland-satellite`. Незатронутые окружения
-(qtile X11/Wayland, i3, openbox, sway, hyprland) — статический паритет
-и живая регрессия без изменений.
+XWayland-приложения через `xwayland-satellite`. Остальные WM проверены
+статическим паритетом и живой регрессией без изменений.
 
 ## 8. Уроки: добавление WM
 
