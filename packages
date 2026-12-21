@@ -498,11 +498,13 @@ if [[ $de == "koljasha_wm" ]]; then
     sudo cp files/rules.d/55-arch.rules /etc/polkit-1/rules.d/55-arch.rules
 
     # сессии рабочих столов: стандарт Name, Comment, Exec, TryExec,
-    # Type=Application, DesktopNames=<wm>; debug-сессию i3 скрыть
+    # Type=Application, DesktopNames=<wm>; debug-сессию i3 и qtile-wayland скрыть
+    # (Qtile Wayland скрыт, файл остаётся в files/sessions/)
     sudo cp files/sessions/i3.desktop /usr/share/xsessions/i3.desktop
     sudo cp files/sessions/openbox.desktop /usr/share/xsessions/openbox.desktop
     sudo cp files/sessions/qtile.desktop /usr/share/xsessions/qtile.desktop
-    sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop
+    sudo rm -f /usr/share/wayland-sessions/qtile-wayland.desktop
+    sudo cp files/sessions/qtile-wayland.desktop /usr/share/wayland-sessions/qtile-wayland.desktop.hide
     sudo cp files/sessions/sway.desktop /usr/share/wayland-sessions/sway.desktop
     sudo cp files/sessions/hyprland.desktop /usr/share/wayland-sessions/hyprland.desktop
     sudo cp files/sessions/niri.desktop /usr/share/wayland-sessions/niri.desktop

@@ -38,9 +38,10 @@
   версионные ограничения зафиксированы там, где важны: §2.1, §2.5, §2.9,
   §3.4–§3.6, §6.1.
 - Сессии — живые имена: `X11 • I3 • Polybar`, `X11 • Openbox • Polybar`,
-  `X11 • Qtile`, `Wayland • Hyprland • Waybar`, `Wayland • Sway • Waybar`,
-  `Wayland • Qtile`, `Wayland • Niri • Waybar` (I3 — заглавными, у Qtile
-  суффикса нет). Наши session-файлы — из `files/sessions/` слепка
+  `X11 • Qtile • QtileBar`, `Wayland • Hyprland • Waybar`,
+  `Wayland • Sway • Waybar`, `Wayland • Qtile • QtileBar` (скрыта),
+  `Wayland • Niri • Waybar` (I3 — заглавными; у Qtile суффикс QtileBar).
+  Наши session-файлы — из `files/sessions/` слепка
   `~/tmp/archlinux`, копируются `packages` в `/usr/share/xsessions/` и
   `/usr/share/wayland-sessions/`; в репо только ветка `master`. У niri наш
   `files/sessions/niri.desktop` совпадает по полям с пакетным: `packages`
@@ -49,6 +50,9 @@
   `DesktopNames=niri`).
   Стандарт полей:
   `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`, `DesktopNames=<wm>`;
+  `qtile-wayland.desktop` в `files/sessions/` остаётся, но `packages` копирует
+  его сразу как `/usr/share/wayland-sessions/qtile-wayland.desktop.hide`
+  (Qtile Wayland скрыт; видимый старый файл `packages` удаляет).
   `i3-with-shmlog.desktop`, если его поставил пакет, `packages` переименовывает
   в `.hide`. `/usr/share/wayland-sessions/hyprland.desktop`:
   `Exec`/`TryExec=start-hyprland`,

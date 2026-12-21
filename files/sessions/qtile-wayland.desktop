@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Wayland • Qtile
+Name=Wayland • Qtile • QtileBar
 Comment=Тайловый композитор Qtile (Wayland)
 Exec=qtile start -b wayland
 TryExec=qtile
