@@ -182,29 +182,37 @@ echo "Ok"
 # Пакеты
 
 packages="
-$drivers $headers reflector pacman-contrib pkgfile man-db man-pages tldr arch-install-scripts cmake
-android-tools dosfstools mtools net-tools xdg-user-dirs ntfs-3g gvfs gvfs-mtp gvfs-smb
-wmctrl brightnessctl redshift xclip xdotool xbindkeys bash-completion lesspipe ctags
-cryptsetup upower udisks2 smartmontools dmidecode btrfs-progs earlyoom timeshift
-git pass pwgen trash-cli numlockx wget curl httpie bind knot
+$drivers $headers reflector pacman-contrib pkgfile man-db man-pages tldr arch-install-scripts
+
+android-tools dosfstools mtools ntfs-3g btrfs-progs cryptsetup udisks2 smartmontools dmidecode upower earlyoom timeshift
+gvfs gvfs-mtp gvfs-smb
+
+net-tools wget curl httpie bind knot
+openssh freerdp rsync rclone gufw
+openvpn networkmanager-openvpn wireguard-tools systemd-resolvconf sshuttle sing-box
+
+git pass pwgen trash-cli bash-completion lesspipe ctags
 fzf fd ripgrep jq tree highlight eza bat bat-extras git-delta gitleaks git-filter-repo ncdu
 screenfetch htop inxi lm_sensors lsof strace
 atool p7zip unrar unzip zip
-openssh freerdp gufw rsync rclone
-openvpn networkmanager-openvpn wireguard-tools systemd-resolvconf sshuttle sing-box
-xorg xorg-xinit accountsservice libinput-tools
-pipewire wireplumber pipewire-alsa pipewire-pulse
+
 vim fish tmux screen
+cmake python-pip python-setuptools uv ruff ty shellcheck shfmt
+
 imagemagick ffmpeg ghostscript
-python-pip python-setuptools uv ruff ty shellcheck shfmt
+
+xorg xorg-xinit accountsservice libinput-tools wmctrl brightnessctl redshift xclip xdotool xbindkeys numlockx
+xdg-user-dirs xdg-desktop-portal-gtk flatpak
+firefox
+
+pipewire wireplumber pipewire-alsa pipewire-pulse
+
 gsfonts ttf-droid ttf-dejavu ttf-liberation awesome-terminal-fonts
 ttf-nerd-fonts-symbols noto-fonts-emoji ttf-hack-nerd
 xcursor-vanilla-dmz xcursor-vanilla-dmz-aa
 adapta-gtk-theme breeze-gtk
-breeze-icons obsidian-icon-theme 
+breeze-icons obsidian-icon-theme
 archlinux-wallpaper
-firefox
-xdg-desktop-portal-gtk flatpak
 "
 
 if [[ $de == "koljasha_wm" ]]; then
@@ -219,18 +227,20 @@ if [[ $de == "koljasha_wm" ]]; then
     hyprland xdg-desktop-portal-hyprland
     niri xwayland-satellite xdg-desktop-portal-gnome
     obconf-qt menumaker
+
     wl-clipboard gammastep cliphist
-    python-pyxdg python-dbus-next python-xlib
     bluez blueman bluez-utils
     polkit-gnome lxappearance picom
     terminator alacritty
     feh ffmpegthumbnailer ranger ueberzugpp
     dmenu rofi i3lock swaylock dunst clipmenu
+    pcmanfm
+    maim grim slurp swappy
+
     gvim
     neovim python-pynvim nodejs npm
-    maim grim slurp swappy
+    python-pyxdg python-dbus-next python-xlib
     python-requests python-beautifulsoup4
-    pcmanfm
     file-roller gnome-calculator gnome-terminal
     gtk-vnc samba x11vnc
     vlc vlc-plugins-all
@@ -254,6 +264,7 @@ elif [[ $de == "lxde" ]]; then
     qt5ct qt6ct kvantum
 
     lxde obconf-qt picom
+
     l3afpad galculator gnome-screenshot xarchiver gpicview mpv
     "
 elif [[ $de == "lxqt" ]]; then
@@ -264,6 +275,7 @@ elif [[ $de == "lxqt" ]]; then
     qt5ct qt6ct kvantum
 
     lxqt picom xsettingsd
+
     transmission-qt featherpad galculator vlc
     "
 elif [[ $de == "efl" ]]; then
@@ -274,6 +286,7 @@ elif [[ $de == "efl" ]]; then
     qt5ct qt6ct kvantum
 
     enlightenment terminology connman
+
     l3afpad galculator xarchiver gpicview mpv
     "
 elif [[ $de == "mate" ]]; then
@@ -293,39 +306,47 @@ elif [[ $de == "cinnamon" ]]; then
     qt5ct qt6ct kvantum
 
     cinnamon cinnamon-translations x-apps
+
     gnome-terminal gnome-calculator gnome-screenshot file-roller gthumb celluloid
     "
 elif [[ $de == "gnome" ]]; then
     packages="
     $packages
+
     gnome gnome-circle gnome-extra
     "
 elif [[ $de == "budgie" ]]; then
     packages="
     $packages
+
     budgie
     gnome network-manager-applet
     "
 elif [[ $de == "pantheon" ]]; then
     packages="
     $packages
-    pantheon gdm
+    gdm
+
+    pantheon
     "
 elif [[ $de == "kde" ]]; then
     packages="
     $packages
+
     plasma-meta kde-applications-meta plasma-x11-session
     "
 elif [[ $de == "deepin" ]]; then
     packages="
     $packages
     lightdm lightdm-gtk-greeter lightdm-gtk-greeter-settings
+
     deepin deepin-kwin deepin-extra
     "
 elif [[ $de == "cosmic" ]]; then
     packages="
     $packages
     lightdm lightdm-gtk-greeter lightdm-gtk-greeter-settings
+
     cosmic
     "
 fi
