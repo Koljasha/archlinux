@@ -194,7 +194,7 @@ openvpn networkmanager-openvpn wireguard-tools systemd-resolvconf sshuttle sing-
 git pass pwgen trash-cli bash-completion lesspipe ctags
 fzf fd ripgrep jq tree highlight eza bat bat-extras git-delta gitleaks git-filter-repo ncdu
 screenfetch htop inxi lm_sensors lsof strace
-atool p7zip unrar unzip zip
+atool 7zip unrar unzip zip
 
 vim fish tmux screen
 cmake python-pip python-setuptools uv ruff ty shellcheck shfmt
@@ -333,7 +333,7 @@ elif [[ $de == "kde" ]]; then
     packages="
     $packages
 
-    plasma-meta kde-applications-meta plasma-x11-session
+    plasma-meta kde-applications-meta
     "
 elif [[ $de == "deepin" ]]; then
     packages="
