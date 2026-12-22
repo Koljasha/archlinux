@@ -10,7 +10,7 @@
 
 ***
 #### Загрузитесь с [archlinux.iso](https://archlinux.org/download/), затем:
-* ждём несколько минут, пока обновятся репозитории (`cat /etc/pacman.d/mirrorlist` — обновление reflector.service)
+* зеркала: `./packages` устанавливает статический `files/pacman/mirrorlist` → `/etc/pacman.d/mirrorlist` (`reflector` не используется)
 * `pacman -Sy pacman`; если ошибка, попробуйте:
     * `pacman -Scc`
     * `pacman-key --init`
@@ -32,6 +32,12 @@
     * `./chroot` *(запускается из ./installer)* — установка системы в режиме arch-root, как в [Руководстве](https://wiki.archlinux.org/index.php/Installation_guide#Chroot)
 #### NafmanOs требует установленного [Git](https://wiki.archlinux.org/title/Git)
 * `./packages` — установка рабочих столов, пакетов и их настройка
+    * без флагов безопасно для свежей и уже рабочей системы: отличающиеся конфиги
+      не перезаписываются молча (запрос K/R/A/S, по умолчанию K), симлинки
+      пропускаются с WARN, перезагрузка не выполняется
+    * флаги: `--dry-run`, `--config-policy=ask|keep|replace`,
+      `--symlink-policy=skip|replace|follow`, `--upgrade|--no-upgrade`,
+      `--de=...`, `--driver=...`, `--reboot`, `--help`
     * Openbox, i3wm, Qtile, Sway, Hyprland, Niri + Waybar → мои настройки
     * остальные → настройки по умолчанию
         * **Qtile**, **i3wm**, **Openbox**, **Sway**, **Hyprland**, **Niri**
@@ -46,6 +52,9 @@
         * **Pantheon**
         * **Kde Plasma**
         * **Deepin**
+        * **Cosmic**
+    * VNC: `wayvnc` / `x11vnc` (5900/tcp только из LAN); в VM добавляются
+      гостевые агенты (Oracle / KVM / QEMU)
 * `./swapfile` — создать swap-файл в рабочей системе
 * `./links` — создать систему симлинков (для меня: система на диске Koljasha)
 
@@ -114,10 +123,10 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 
 Отдельные правила:
 
-- файлы, которые установщик патчит после копирования, держатся в исходном
-  виде: `config/vim/colors.vim` — `colorscheme desert` (установщик меняет
-  на PaperColor), `config/plank/.../terminator.dockitem` — плейсхолдер
-  `username` (установщик подставляет имя);
+- файлы с подстановками держатся в исходном виде и рендерятся во временные
+  копии до сравнения с живым конфигом: `config/vim/colors.vim` —
+  `colorscheme desert` → `PaperColor`, `config/plank/.../terminator.dockitem`,
+  `files/sudo/sudo_*`, `files/username` — `username` → имя пользователя;
 - `config/qt5ct/`, `config/qt6ct/` — позиция окон (`geometry`) не слепкуется.
 
 Проверка перед коммитом: для приватных путей
