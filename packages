@@ -231,25 +231,120 @@ handle_root_symlink() {
 # shellcheck disable=SC2034  # результат возвращается через глобальную BACKUP_PATH
 make_backup_name() {
     local dst=$1 n=0 base
-    base="$dst.bak.$(date +%Y%m%d-%H%M%S)"
+    base="$dst.bak.$(date +%Y%m%d-%H%M%S)-$$-$RANDOM"
     BACKUP_PATH=$base
-    while [[ -e $BACKUP_PATH || -L $BACKUP_PATH ]]; do
+    while [[ -e $BACKUP_PATH || -L $BACKUP_PATH ]] \
+       || sudo test -e "$BACKUP_PATH" 2>/dev/null || sudo test -L "$BACKUP_PATH" 2>/dev/null; do
         n=$((n + 1))
         BACKUP_PATH="$base.$n"
     done
 }
 
-# Запрос при расхождении файлов. Возврат 0 = заменить, 1 = оставить.
-# Вызывается ТОЛЬКО после того, как файлы гарантированно различаются.
-prompt_replace() {
-    local dst=$1 src=$2 root=${3:-}
-    local answer=""
-    info "[DIFF] $dst"
-    if [[ $root == root ]]; then
-        sudo diff -u -- "$dst" "$src" 2>/dev/null | head -n 40 || true
-    else
-        diff -u -- "$dst" "$src" 2>/dev/null | head -n 40 || true
+# Сравнение восьмеричных масок (stat %a выдаёт без ведущих нулей).
+mode_matches() {
+    local actual=$1 want=$2
+    [[ $actual =~ ^[0-7]+$ && $want =~ ^[0-7]+$ ]] || return 1
+    (( 8#$actual == 8#$want ))
+}
+
+# Проверка/исправление прав пользовательского пути без перезаписи содержимого.
+check_user_mode() {
+    local dst=$1 want=$2 cur
+    cur=$(stat -c %a -- "$dst" 2>/dev/null) || return 0
+    if ! mode_matches "$cur" "$want"; then
+        if (( DRY_RUN )); then
+            info "[DRY] [MODE] $dst ($cur -> $want)"
+        else
+            chmod "$want" -- "$dst" || die "не удалось поправить права: $dst"
+            info "[MODE] $dst ($cur -> $want)"
+        fi
     fi
+}
+
+# Проверка/исправление прав и владельца root-пути без перезаписи содержимого.
+check_root_mode() {
+    local dst=$1 want=$2 owner=$3 cur_mode cur_owner
+    cur_mode=$(sudo stat -c %a -- "$dst" 2>/dev/null) || return 0
+    cur_owner=$(sudo stat -c %U:%G -- "$dst" 2>/dev/null) || return 0
+    if ! mode_matches "$cur_mode" "$want"; then
+        if (( DRY_RUN )); then
+            info "[DRY] [MODE] $dst ($cur_mode -> $want)"
+        else
+            sudo_run_soft chmod "$want" -- "$dst" && info "[MODE] $dst ($cur_mode -> $want)"
+        fi
+    fi
+    if [[ $cur_owner != "$owner" ]]; then
+        if (( DRY_RUN )); then
+            info "[DRY] [MODE] $dst ($cur_owner -> $owner)"
+        else
+            sudo_run_soft chown "$owner" -- "$dst" && info "[MODE] $dst ($cur_owner -> $owner)"
+        fi
+    fi
+}
+
+# Безопасное создание пользовательского каталога с учётом SYMLINK_POLICY.
+# Возврат 0 = каталог готов, 1 = пропустить (симлинк при политике skip/replace).
+ensure_user_dir() {
+    local dir=$1 mode=${2:-755} real_dir
+    SYMLINK_MODE=normal
+    if check_user_symlinks "$dir"; then
+        if ! handle_user_symlink "$dir"; then
+            SYMLINK_MODE=normal
+            return 1
+        fi
+        case "$SYMLINK_MODE" in
+            follow)
+                if (( ! DRY_RUN )); then
+                    if [[ -d $dir ]]; then
+                        real_dir=$(readlink -f -- "$dir") || real_dir=$dir
+                        check_user_mode "$real_dir" "$mode"
+                    elif [[ -L $dir ]]; then
+                        real_dir=$(readlink -f -- "$dir") \
+                            || { warn "не удалось разрешить симлинк: $dir"; SYMLINK_MODE=normal; return 1; }
+                        if [[ -e $real_dir && ! -d $real_dir ]]; then
+                            warn "цель симлинка не каталог: $dir -> $real_dir"
+                            SYMLINK_MODE=normal
+                            return 1
+                        fi
+                        mkdir -p -- "$(dirname -- "$real_dir")" || die "не удалось создать каталог: $real_dir"
+                        install -d -m "$mode" -- "$real_dir" || die "не удалось создать каталог: $real_dir"
+                    else
+                        install -d -m "$mode" -- "$dir" || die "не удалось создать каталог: $dir"
+                    fi
+                fi
+                SYMLINK_MODE=normal
+                return 0 ;;
+            replace_target)
+                if (( DRY_RUN )); then
+                    info "[DRY] [COPY] $dir (замена симлинка каталогом, mode $mode)"
+                else
+                    make_backup_name "$dir"
+                    run cp -a -- "$dir" "$BACKUP_PATH"
+                    run rm -f -- "$dir"
+                    run install -d -m "$mode" -- "$dir"
+                fi
+                SYMLINK_MODE=normal
+                return 0 ;;
+        esac
+        SYMLINK_MODE=normal
+    fi
+    if (( ! DRY_RUN )); then
+        if [[ ! -e $dir && ! -L $dir ]]; then
+            run install -d -m "$mode" -- "$dir"
+        elif [[ -d $dir ]]; then
+            check_user_mode "$dir" "$mode"
+        else
+            warn "не каталог: $dir"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+# Запрос при расхождении (без вывода diff). Возврат 0 = заменить, 1 = оставить.
+# K / пустой ввод / таймаут не меняют глобальную CONFIG_POLICY; S задаёт keep, A — replace.
+confirm_diff() {
+    local dst=$1 answer=""
     case "$CONFIG_POLICY" in
         replace) info "[REPLACE] по политике replace: $dst"; return 0 ;;
         keep) info "[KEEP] по политике keep: $dst"; return 1 ;;
@@ -289,6 +384,19 @@ prompt_replace() {
     esac
 }
 
+# Запрос при расхождении файлов. Возврат 0 = заменить, 1 = оставить.
+# Вызывается ТОЛЬКО после того, как файлы гарантированно различаются.
+prompt_replace() {
+    local dst=$1 src=$2 root=${3:-}
+    info "[DIFF] $dst"
+    if [[ $root == root ]]; then
+        sudo diff -u -- "$dst" "$src" 2>/dev/null | head -n 40 || true
+    else
+        diff -u -- "$dst" "$src" 2>/dev/null | head -n 40 || true
+    fi
+    confirm_diff "$dst"
+}
+
 # Рендеринг шаблонов перед сравнением/установкой.
 # Результат: RENDERED_SRC (путь к исходнику или временному файлу), RENDER_MODE.
 render_source() {
@@ -312,14 +420,15 @@ render_source() {
             tmp="$WORK_DIR/render.$RENDER_COUNTER"
             sed 's/desert/PaperColor/' -- "$src" > "$tmp"
             RENDERED_SRC=$tmp ;;
-        # files/smoke, files/sdbm и остальные файлы шаблонизации не требуют
     esac
 }
 
 # Установка пользовательского файла.
 # install_user_file src dst [mode]
 install_user_file() {
-    local src=$1 dst=$2 mode=${3:-} rendered tmp parent
+    local src=$1 dst=$2 mode=${3:-} rendered tmp parent real_dst target_parent
+    SYMLINK_MODE=normal
+    BACKUP_PATH=""
     LAST_ACTION="NONE"
     [[ -f $src ]] || { warn "нет исходного файла: $src"; LAST_ACTION="SKIP"; return 0; }
     render_source "$src"
@@ -328,6 +437,7 @@ install_user_file() {
 
     if check_user_symlinks "$dst"; then
         if ! handle_user_symlink "$dst"; then
+            SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
         fi
@@ -337,6 +447,7 @@ install_user_file() {
         if [[ $SYMLINK_MODE == replace_target ]]; then
             info "[COPY] $dst (замена симлинка реальным файлом, mode $mode)"
             LAST_ACTION="DIFF"
+            SYMLINK_MODE=normal
             return 0
         fi
         if [[ ! -e $dst && ! -L $dst ]]; then
@@ -344,11 +455,13 @@ install_user_file() {
             LAST_ACTION="COPY"
         elif cmp -s -- "$rendered" "$dst" 2>/dev/null; then
             info "[SAME] $dst"
+            check_user_mode "$dst" "$mode"
             LAST_ACTION="SAME"
         else
             info "[DIFF] $dst (нужна замена или K, mode $mode)"
             LAST_ACTION="DIFF"
         fi
+        SYMLINK_MODE=normal
         return 0
     fi
 
@@ -357,8 +470,10 @@ install_user_file() {
 
     if [[ $SYMLINK_MODE == replace_target ]]; then
         if ! cmp -s -- "$rendered" "$dst" 2>/dev/null; then
-            if ! prompt_replace "$dst" "$rendered"; then
+            info "[DIFF] $dst (симлинк, нужно: реальный файл)"
+            if ! confirm_diff "$dst"; then
                 info "[KEEP] $dst (симлинк не заменён)"
+                SYMLINK_MODE=normal
                 LAST_ACTION="SAME"
                 return 0
             fi
@@ -370,24 +485,48 @@ install_user_file() {
     fi
 
     if [[ $SYMLINK_MODE == follow && -L $dst ]]; then
-        # Пишем через симлинк, не заменяя его
-        if cmp -s -- "$rendered" "$dst" 2>/dev/null; then
+        # Пишем через симлинк в его реальную цель, сохраняя сам симлинк
+        if ! real_dst=$(readlink -f -- "$dst" 2>/dev/null) || [[ -z $real_dst ]]; then
+            warn "не удалось разрешить симлинк: $dst"
+            SYMLINK_MODE=normal
+            LAST_ACTION="SKIP"
+            return 0
+        fi
+        if [[ -f $real_dst ]] && cmp -s -- "$rendered" "$real_dst"; then
             info "[SAME] $dst (через симлинк)"
+            check_user_mode "$real_dst" "$mode"
+            SYMLINK_MODE=normal
             LAST_ACTION="SAME"
             return 0
         fi
-        if ! prompt_replace "$dst" "$rendered"; then
+        info "[DIFF] $dst (через симлинк -> $real_dst)"
+        if ! confirm_diff "$dst"; then
             info "[KEEP] $dst (через симлинк)"
+            SYMLINK_MODE=normal
             LAST_ACTION="SAME"
             return 0
         fi
-        make_backup_name "$dst"
-        run cp -a -- "$dst" "$BACKUP_PATH"
-        cat -- "$rendered" > "$dst" || die "не удалось записать через симлинк: $dst"
-        info "[REPLACE] $dst (через симлинк, бэкап: $BACKUP_PATH)"
+        target_parent=$(dirname -- "$real_dst")
+        if [[ ! -d $target_parent ]]; then
+            mkdir -p -- "$target_parent" || die "не удалось создать каталог: $target_parent"
+        fi
+        if [[ -f $real_dst ]]; then
+            make_backup_name "$real_dst"
+            run cp -L -p -- "$real_dst" "$BACKUP_PATH"
+        fi
+        tmp=$(mktemp "$target_parent/.tmp.XXXXXX") \
+            || die "не удалось создать временный файл в $target_parent"
+        if ! install -m "$mode" -- "$rendered" "$tmp"; then
+            rm -f -- "$tmp"
+            die "не удалось подготовить замену: $dst"
+        fi
+        run mv -f -- "$tmp" "$real_dst"
+        info "[REPLACE] $dst (через симлинк -> $real_dst, бэкап: ${BACKUP_PATH:-нет})"
+        SYMLINK_MODE=normal
         LAST_ACTION="REPLACE"
         return 0
     fi
+    SYMLINK_MODE=normal
 
     if [[ -L $dst || -e $dst ]]; then
         if ! [[ -f $dst ]]; then
@@ -397,6 +536,7 @@ install_user_file() {
         fi
         if cmp -s -- "$rendered" "$dst"; then
             info "[SAME] $dst"
+            check_user_mode "$dst" "$mode"
             LAST_ACTION="SAME"
             return 0
         fi
@@ -426,8 +566,10 @@ install_user_file() {
 # Установка root-файла.
 # install_root_file src dst mode [owner:group]
 install_root_file() {
-    local src=$1 dst=$2 mode=${3:-} owner=${4:-root:root} rendered tmp parent
+    local src=$1 dst=$2 mode=${3:-} owner=${4:-root:root} rendered tmp parent real_dst target_parent
     local user group
+    SYMLINK_MODE=normal
+    BACKUP_PATH=""
     LAST_ACTION="NONE"
     [[ -f $src ]] || { warn "нет исходного файла: $src"; LAST_ACTION="SKIP"; return 0; }
     render_source "$src"
@@ -445,6 +587,7 @@ install_root_file() {
 
     if check_root_symlinks "$dst"; then
         if ! handle_root_symlink "$dst"; then
+            SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
         fi
@@ -454,6 +597,7 @@ install_root_file() {
         if [[ $SYMLINK_MODE == replace_target ]]; then
             info "[ROOT COPY] $dst (замена симлинка реальным файлом, mode $mode, $owner)"
             LAST_ACTION="DIFF"
+            SYMLINK_MODE=normal
             return 0
         fi
         if ! sudo test -e "$dst" && ! sudo test -L "$dst"; then
@@ -461,21 +605,27 @@ install_root_file() {
             LAST_ACTION="COPY"
         elif sudo cmp -s -- "$rendered" "$dst" 2>/dev/null; then
             info "[ROOT SAME] $dst"
+            check_root_mode "$dst" "$mode" "$owner"
             LAST_ACTION="SAME"
         else
             info "[ROOT DIFF] $dst (нужна замена или K, mode $mode, $owner)"
             LAST_ACTION="DIFF"
         fi
+        SYMLINK_MODE=normal
         return 0
     fi
 
     parent=$(dirname -- "$dst")
-    sudo install -d -m 755 -- "$parent" || die "не удалось создать каталог: $parent"
+    # Не меняем права уже существующих каталогов (/etc/sudoers.d, AccountsService и т.п.)
+    if ! sudo test -d "$parent"; then
+        sudo_run install -d -m 755 -- "$parent"
+    fi
 
     if [[ $SYMLINK_MODE == replace_target ]]; then
         if ! sudo cmp -s -- "$rendered" "$dst" 2>/dev/null; then
             if ! prompt_replace "$dst" "$rendered" root; then
                 info "[ROOT KEEP] $dst (симлинк не заменён)"
+                SYMLINK_MODE=normal
                 LAST_ACTION="SAME"
                 return 0
             fi
@@ -492,25 +642,49 @@ install_root_file() {
         return 0
     fi
 
-    if [[ $SYMLINK_MODE == follow && $(sudo readlink -- "$dst" 2>/dev/null) ]]; then
-        if sudo cmp -s -- "$rendered" "$dst" 2>/dev/null; then
+    if [[ $SYMLINK_MODE == follow && -L $dst ]]; then
+        # Пишем через симлинк в его реальную цель, сохраняя сам симлинк
+        if ! real_dst=$(sudo readlink -f -- "$dst" 2>/dev/null) || [[ -z $real_dst ]]; then
+            warn "не удалось разрешить root-симлинк: $dst"
+            SYMLINK_MODE=normal
+            LAST_ACTION="SKIP"
+            return 0
+        fi
+        if sudo test -f "$real_dst" && sudo cmp -s -- "$rendered" "$real_dst" 2>/dev/null; then
             info "[ROOT SAME] $dst (через симлинк)"
+            check_root_mode "$real_dst" "$mode" "$owner"
+            SYMLINK_MODE=normal
             LAST_ACTION="SAME"
             return 0
         fi
-        if ! prompt_replace "$dst" "$rendered" root; then
+        info "[ROOT DIFF] $dst (через симлинк -> $real_dst)"
+        if ! confirm_diff "$dst"; then
             info "[ROOT KEEP] $dst (через симлинк)"
+            SYMLINK_MODE=normal
             LAST_ACTION="SAME"
             return 0
         fi
-        make_backup_name "$dst"
-        sudo_run cp -a -- "$dst" "$BACKUP_PATH"
-        # shellcheck disable=SC2024  # tee выполняется от root, перенаправление только в /dev/null
-        sudo tee -- "$dst" < "$rendered" >/dev/null || die "не удалось записать через симлинк: $dst"
-        info "[ROOT REPLACE] $dst (через симлинк, бэкап: $BACKUP_PATH)"
+        target_parent=$(dirname -- "$real_dst")
+        if ! sudo test -d "$target_parent"; then
+            sudo_run install -d -m 755 -- "$target_parent"
+        fi
+        if sudo test -f "$real_dst"; then
+            make_backup_name "$real_dst"
+            sudo_run cp -L -p -- "$real_dst" "$BACKUP_PATH"
+        fi
+        tmp=$(sudo mktemp "$target_parent/.tmp.XXXXXX") \
+            || die "не удалось создать временный файл в $target_parent"
+        if ! sudo install -m "$mode" -o "$user" -g "$group" -- "$rendered" "$tmp"; then
+            sudo rm -f -- "$tmp"
+            die "не удалось подготовить замену: $dst"
+        fi
+        sudo_run mv -f -- "$tmp" "$real_dst"
+        info "[ROOT REPLACE] $dst (через симлинк -> $real_dst, бэкап: ${BACKUP_PATH:-нет})"
+        SYMLINK_MODE=normal
         LAST_ACTION="REPLACE"
         return 0
     fi
+    SYMLINK_MODE=normal
 
     if sudo test -e "$dst" || sudo test -L "$dst"; then
         if sudo test -d "$dst"; then
@@ -520,6 +694,7 @@ install_root_file() {
         fi
         if sudo cmp -s -- "$rendered" "$dst"; then
             info "[ROOT SAME] $dst"
+            check_root_mode "$dst" "$mode" "$owner"
             LAST_ACTION="SAME"
             return 0
         fi
@@ -550,10 +725,14 @@ install_root_file() {
 # Рекурсивная установка каталога конфигов без удаления лишних файлов.
 install_config_tree() {
     local src=$1 dst=$2 file rel
+    local -a files
+    SYMLINK_MODE=normal
+    BACKUP_PATH=""
     LAST_ACTION="NONE"
     [[ -d $src ]] || { warn "нет каталога конфигов: $src"; return 0; }
     if check_user_symlinks "$dst"; then
         if ! handle_user_symlink "$dst"; then
+            SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
         fi
@@ -561,19 +740,26 @@ install_config_tree() {
             if (( DRY_RUN )); then
                 info "[COPY] $dst (замена симлинка каталогом)"
             else
+                make_backup_name "$dst"
+                run cp -a -- "$dst" "$BACKUP_PATH"
                 run rm -f -- "$dst"
-                run mkdir -p -- "$dst"
+                run install -d -m 755 -- "$dst"
             fi
-            SYMLINK_MODE=normal
         fi
+        SYMLINK_MODE=normal
     fi
     if (( ! DRY_RUN )); then
-        mkdir -p -- "$dst" || die "не удалось создать каталог: $dst"
+        if [[ ! -e $dst && ! -L $dst ]]; then
+            run install -d -m 755 -- "$dst"
+        elif [[ -d $dst ]]; then
+            check_user_mode "$dst" 755
+        fi
     fi
-    while IFS= read -r -d '' file; do
+    mapfile -d '' -t files < <(find "$src" -type f -print0 | sort -z)
+    for file in "${files[@]}"; do
         rel=${file#"$src"/}
         install_user_file "$file" "$dst/$rel"
-    done < <(find "$src" -type f -print0 | sort -z)
+    done
 }
 
 # Патч существующего root-файла через sed; если результат тот же — ничего не делаем.
@@ -600,51 +786,45 @@ edit_root_with_sed() {
 # Симлинк пользователя.
 # link_user target link   (target — текст ссылки, например .config/vim/vimrc)
 link_user() {
-    local target=$1 link=$2 cur answer=""
+    local target=$1 link=$2 cur link_dir want_real cur_real
+    SYMLINK_MODE=normal
+    BACKUP_PATH=""
     LAST_ACTION="NONE"
-    # Проверяем только родительский путь: сам link может быть управляемым симлинком
-    if check_user_symlinks "$(dirname -- "$link")"; then
+    link_dir=$(dirname -- "$link")
+    # Проверяем родительский путь: сам link может быть управляемым симлинком
+    if check_user_symlinks "$link_dir"; then
         if ! handle_user_symlink "$link"; then
+            SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
         fi
-        if [[ $SYMLINK_MODE != normal ]]; then
-            warn "пропуск создания симлинка при симлинк-политике $SYMLINK_POLICY: $link"
-            LAST_ACTION="SKIP"
-            return 0
-        fi
+        # follow разрешает создание ссылки через родительский симлинк
+    fi
+    SYMLINK_MODE=normal
+    if [[ $target == /* ]]; then
+        want_real=$(readlink -m -- "$target" 2>/dev/null) || want_real=""
+    else
+        want_real=$(readlink -m -- "$link_dir/$target" 2>/dev/null) || want_real=""
     fi
     if [[ -L $link ]]; then
         cur=$(readlink -- "$link")
-        if [[ $cur == "$target" ]]; then
+        cur_real=$(readlink -m -- "$link" 2>/dev/null) || cur_real=""
+        # Сравниваем по нормализованному реальному пути: абсолютный и относительный
+        # симлинк на один и тот же файл не считаются расхождением.
+        if [[ $cur == "$target" ]] \
+           || { [[ -n $want_real && -n $cur_real ]] && [[ $cur_real == "$want_real" ]]; }; then
             info "[SAME] $link -> $target"
             LAST_ACTION="SAME"
             return 0
         fi
         info "[DIFF] $link -> $cur (нужно: $target)"
-        if (( DRY_RUN )); then
-            warn "без --dry-run был бы запрос K/R/A/S для $link"
-            LAST_ACTION="DIFF"
-            return 0
-        fi
-        if [[ -t 0 ]]; then
-            echo "  K) оставить ссылку (по умолчанию)"
-            echo "  R) заменить ссылку"
-            echo "  A) заменить все"
-            echo "  S) оставить все"
-            if read -rt 30 -rn1 -p "Выбор [K/R/A/S]: " answer; then
-                :
+        if ! confirm_diff "$link"; then
+            if (( DRY_RUN )); then
+                LAST_ACTION="DIFF"
+            else
+                info "[KEEP] $link -> $cur"
+                LAST_ACTION="SAME"
             fi
-            echo
-        fi
-        case "${answer,,}" in
-            r) : ;;
-            a) CONFIG_POLICY=replace ;;
-            *) CONFIG_POLICY=keep ;;
-        esac
-        if [[ $CONFIG_POLICY != replace ]]; then
-            info "[KEEP] $link -> $cur"
-            LAST_ACTION="SAME"
             return 0
         fi
         make_backup_name "$link"
@@ -657,18 +837,13 @@ link_user() {
     fi
     if [[ -e $link ]]; then
         info "[DIFF] $link — обычный файл, нужно: $target"
-        if (( DRY_RUN )); then
-            warn "без --dry-run был бы запрос K/R/A/S для $link"
-            LAST_ACTION="DIFF"
-            return 0
-        fi
-        local target_tmp
-        RENDER_COUNTER=$((RENDER_COUNTER + 1))
-        target_tmp="$WORK_DIR/link-target.$RENDER_COUNTER"
-        printf '%s\n' "$target" > "$target_tmp"
-        if ! prompt_replace "$link" "$target_tmp"; then
-            info "[KEEP] $link"
-            LAST_ACTION="SAME"
+        if ! confirm_diff "$link"; then
+            if (( DRY_RUN )); then
+                LAST_ACTION="DIFF"
+            else
+                info "[KEEP] $link"
+                LAST_ACTION="SAME"
+            fi
             return 0
         fi
         make_backup_name "$link"
@@ -679,7 +854,7 @@ link_user() {
         LAST_ACTION="REPLACE"
         return 0
     fi
-    run mkdir -p -- "$(dirname -- "$link")"
+    run mkdir -p -- "$link_dir"
     run ln -s -- "$target" "$link"
     info "[LINK] $link -> $target"
     LAST_ACTION="COPY"
@@ -690,31 +865,52 @@ link_user() {
 CLONE_CREATED=0
 ensure_git_clone() {
     local url=$1 dest=$2 tmp
+    SYMLINK_MODE=normal
+    BACKUP_PATH=""
     CLONE_CREATED=0
     if [[ -d $dest/.git ]]; then
         info "[SAME] уже клонирован: $dest"
         return 0
     fi
-    if [[ -e $dest || -L $dest ]]; then
-        warn "каталог существует, но не Git-репозиторий — не трогаю: $dest"
-        return 0
-    fi
     if check_user_symlinks "$dest"; then
         if ! handle_user_symlink "$dest"; then
+            SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
         fi
-        if [[ $SYMLINK_MODE != normal ]]; then
-            warn "пропуск клонирования при симлинк-политике $SYMLINK_POLICY: $dest"
-            return 0
-        fi
+        case "$SYMLINK_MODE" in
+            follow)
+                info "[FOLLOW] клонирование через симлинк: $dest" ;;
+            replace_target)
+                if (( LINK_IS_TARGET )); then
+                    if (( DRY_RUN )); then
+                        info "[CLONE] $url -> $dest (замена симлинка каталогом)"
+                    else
+                        make_backup_name "$dest"
+                        run cp -a -- "$dest" "$BACKUP_PATH"
+                        run rm -f -- "$dest"
+                    fi
+                else
+                    warn "пропуск клонирования (родительский симлинк не заменяю): $LINK_HIT"
+                    SYMLINK_MODE=normal
+                    LAST_ACTION="SKIP"
+                    return 0
+                fi
+                ;;
+        esac
+        SYMLINK_MODE=normal
+    fi
+    if [[ -e $dest || -L $dest ]]; then
+        warn "каталог существует, но не Git-репозиторий — не трогаю: $dest"
+        LAST_ACTION="SKIP"
+        return 0
     fi
     if (( DRY_RUN )); then
         info "[CLONE] $url -> $dest"
         return 0
     fi
     tmp=$(mktemp -d "$WORK_DIR/clone.XXXXXX") || die "не удалось создать временный каталог"
-    run git clone --depth 1 -- "$url" "$tmp/repo"
+    run_soft git clone --depth 1 -- "$url" "$tmp/repo" || return 0
     run mkdir -p -- "$(dirname -- "$dest")"
     run mv -- "$tmp/repo" "$dest"
     info "[CLONE] $dest"
@@ -753,18 +949,7 @@ set_kv() {
 # Безопасное создание каталога в $HOME с заданной маской (если его нет)
 ensure_home_dir() {
     local dir=$1 mode=$2
-    if check_user_symlinks "$dir"; then
-        if ! handle_user_symlink "$dir"; then
-            return 0
-        fi
-        if [[ $SYMLINK_MODE != normal ]]; then
-            warn "симлинк-политика $SYMLINK_POLICY не позволяет создать каталог: $dir"
-            return 0
-        fi
-    fi
-    if [[ ! -e $dir && ! -L $dir ]]; then
-        run mkdir -m "$mode" -p -- "$dir"
-    fi
+    ensure_user_dir "$dir" "$mode" || warn "пропуск каталога: $dir"
 }
 
 # Добавление строки в /etc/hosts только если её ещё нет
@@ -772,9 +957,12 @@ ensure_hosts_line() {
     local pattern=$1 line=$2
     if sudo grep -Eq "$pattern" /etc/hosts 2>/dev/null; then
         info "[ROOT SAME] /etc/hosts: $line"
+    elif (( DRY_RUN )); then
+        info "[DRY] [ROOT APPEND] /etc/hosts: $line"
     else
-        printf '%s\n' "$line" | sudo_run tee -a /etc/hosts >/dev/null
-        (( DRY_RUN )) || info "[ROOT APPEND] /etc/hosts: $line"
+        printf '%s\n' "$line" | sudo tee -a /etc/hosts >/dev/null \
+            || die "не удалось добавить строку в /etc/hosts: $line"
+        info "[ROOT APPEND] /etc/hosts: $line"
     fi
 }
 
@@ -838,7 +1026,7 @@ main() {
     echo
 
     local confirm=""
-    if (( DRY_RUN )) && [[ ! -t 0 ]]; then
+    if (( DRY_RUN )); then
         info "[DRY] неинтерактивный режим: подтверждение пропущено"
     elif [[ ! -t 0 ]]; then
         die "для подтверждения нужен TTY (или запустите с --dry-run)"
@@ -867,7 +1055,8 @@ main() {
     # /etc/vconsole.conf: сохраняем остальные строки (например, XKB/*)
     if sudo test -f /etc/vconsole.conf; then
         # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
-        sudo cat -- /etc/vconsole.conf > "$WORK_DIR/vconsole.conf"
+        sudo cat -- /etc/vconsole.conf > "$WORK_DIR/vconsole.conf" \
+            || die "не удалось прочитать /etc/vconsole.conf"
     else
         : > "$WORK_DIR/vconsole.conf"
     fi
@@ -878,7 +1067,7 @@ main() {
     # /etc/hosts: только добавление недостающих строк, без обрезки файла
     ensure_hosts_line '^[[:space:]]*127\.0\.0\.1[[:space:]].*localhost' '127.0.0.1 localhost'
     ensure_hosts_line '^[[:space:]]*::1[[:space:]].*localhost' '::1 localhost'
-    ensure_hosts_line '^[[:space:]]*127\.0\.0\.1[[:space:]].*archlinux\.localdomain' \
+    ensure_hosts_line '^[[:space:]]*127\.0\.0\.1[[:space:]].*archlinux\.localdomain[[:space:]]+archlinux([[:space:]]|$)' \
         '127.0.0.1 archlinux.localdomain archlinux'
 
     # Настройки pacman
@@ -888,8 +1077,13 @@ main() {
 
     # Таймаут sudo (без дублирования)
     if ! sudo grep -Eq '^Defaults[[:space:]]+timestamp_timeout=30([[:space:]]|$)' /etc/sudoers 2>/dev/null; then
-        printf 'Defaults timestamp_timeout=30\n' | sudo_run tee -a /etc/sudoers >/dev/null
-        (( DRY_RUN )) || info "[ROOT APPEND] /etc/sudoers: Defaults timestamp_timeout=30"
+        if (( DRY_RUN )); then
+            info "[DRY] [ROOT APPEND] /etc/sudoers: Defaults timestamp_timeout=30"
+        else
+            printf 'Defaults timestamp_timeout=30\n' | sudo tee -a /etc/sudoers >/dev/null \
+                || die "не удалось добавить timestamp_timeout в /etc/sudoers"
+            info "[ROOT APPEND] /etc/sudoers: Defaults timestamp_timeout=30"
+        fi
     else
         info "[ROOT SAME] /etc/sudoers: timestamp_timeout=30"
     fi
@@ -906,7 +1100,7 @@ main() {
     if pacman -Qe grub >/dev/null 2>&1; then
         sudo_run pacman -S --needed --noconfirm os-prober grub-theme-vimix
         edit_root_with_sed /etc/default/grub 0644 \
-            '/^GRUB_TIMEOUT/s/=./=3/' \
+            's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' \
             's|#GRUB_THEME="/path/to/gfxtheme"|GRUB_THEME="/usr/share/grub/themes/Vimix/theme.txt"|'
         if [[ $filesystem == btrfs ]]; then
             sudo_run pacman -S --needed --noconfirm grub-btrfs inotify-tools
@@ -928,6 +1122,10 @@ main() {
     local drivers="" drivers_choice=""
     if [[ -n $DRIVERS_ARG ]]; then
         drivers_choice=$DRIVERS_ARG
+    elif (( DRY_RUN )); then
+        info "[DRY] выбор видеодрайвера пропущен"
+        warn "нет интерактивного выбора драйвера при --dry-run: использую xf86-video-fbdev"
+        drivers_choice="other"
     elif [[ -t 0 ]]; then
         echo "####################"
         echo "What video drivers install?"
@@ -964,6 +1162,10 @@ main() {
     local de="" de_choice=""
     if [[ -n $DE_ARG ]]; then
         de_choice=$DE_ARG
+    elif (( DRY_RUN )); then
+        info "[DRY] выбор DE пропущен"
+        warn "нет интерактивного выбора DE при --dry-run: использую koljasha_wm"
+        de_choice="1"
     elif [[ -t 0 ]]; then
         while [[ $de_choice != "1" ]] && [[ $de_choice != "2" ]] && [[ $de_choice != "3" ]] \
            && [[ $de_choice != "4" ]] && [[ $de_choice != "5" ]] && [[ $de_choice != "6" ]] \
@@ -1061,7 +1263,7 @@ main() {
         obconf-qt menumaker
 
         wl-clipboard gammastep cliphist wayvnc
-        bluez blueman bluez-utils bluetooth
+        bluez blueman bluez-utils
         polkit-gnome lxappearance picom
         terminator alacritty
         feh ffmpegthumbnailer ranger ueberzugpp
@@ -1172,7 +1374,7 @@ main() {
         packages="
         $packages
 
-        plasma-meta kde-applications-meta
+        plasma-meta kde-applications-meta sddm
         "
     elif [[ $de == "deepin" ]]; then
         packages="
@@ -1305,8 +1507,12 @@ main() {
         yay_dir=$(mktemp -d "$WORK_DIR/yay.XXXXXX") || die "не удалось создать временный каталог"
         run git clone https://aur.archlinux.org/yay-bin.git "$yay_dir/yay-bin" \
             || die "не удалось клонировать yay-bin (AUR недоступен)"
-        ( cd "$yay_dir/yay-bin" && run makepkg -sirc --noconfirm ) \
-            || die "yay-bin не собрался — прерываю установку"
+        if (( DRY_RUN )); then
+            info "[DRY] (cd $yay_dir/yay-bin && makepkg -sirc --noconfirm)"
+        else
+            ( cd "$yay_dir/yay-bin" && run makepkg -sirc --noconfirm ) \
+                || die "yay-bin не собрался — прерываю установку"
+        fi
     else
         info "[SAME] yay уже установлен"
     fi
@@ -1327,7 +1533,8 @@ main() {
     ensure_home_dir "$HOME/.gnupg" 700
     install_user_file files/gpg.conf "$HOME/.gnupg/gpg.conf" 600
 
-    run mkdir -p -- "$HOME/.config" "$HOME/.local/share/applications"
+    ensure_user_dir "$HOME/.config" 755 || warn "каталог ~/.config не создан"
+    ensure_user_dir "$HOME/.local/share/applications" 755 || warn "каталог ~/.local/share/applications не создан"
 
     if [[ $de == "koljasha_wm" ]]; then
         # ~/.config — явный манифест каталогов (кроме неиспользуемых:
@@ -1383,16 +1590,15 @@ main() {
 
         # тема GTK и значки Wayland
         if command -v gsettings >/dev/null 2>&1; then
-            run gsettings set org.gnome.desktop.interface gtk-theme Arc-Dark
-            run gsettings set org.gnome.desktop.interface icon-theme Obsidian-Aqua
+            run_soft gsettings set org.gnome.desktop.interface gtk-theme Arc-Dark
+            run_soft gsettings set org.gnome.desktop.interface icon-theme Obsidian-Aqua
         else
             warn "gsettings не найден, настройки GTK пропущены"
         fi
 
         # оверлей курсоров для Niri: index.theme без Inherits
         local icon_dir="$HOME/.local/share/icons/Vanilla-DMZ"
-        if ! check_user_symlinks "$icon_dir" || handle_user_symlink "$icon_dir"; then
-            run mkdir -p -- "$icon_dir/cursors"
+        if ensure_user_dir "$icon_dir" 755 && ensure_user_dir "$icon_dir/cursors" 755; then
             printf '[Icon Theme]\nName=DMZ (White)\n' > "$WORK_DIR/index.theme"
             install_user_file "$WORK_DIR/index.theme" "$icon_dir/index.theme" 644
             local cursor_aliases=(
@@ -1447,14 +1653,18 @@ main() {
         ensure_git_clone https://github.com/tmux-plugins/tpm \
             "$HOME/.config/tmux/plugins/tpm"
         if (( CLONE_CREATED )) && [[ -x "$HOME/.config/tmux/plugins/tpm/bin/install_plugins" ]]; then
-            run "$HOME/.config/tmux/plugins/tpm/bin/install_plugins"
+            run_soft "$HOME/.config/tmux/plugins/tpm/bin/install_plugins"
         fi
 
-        # включение clipmenu
+        # включение clipmenu (только если патч ещё не применён)
         local clipmenu_mode
         clipmenu_mode=$(sudo stat -c %a /usr/bin/clipmenu 2>/dev/null || echo 755)
-        edit_root_with_sed /usr/bin/clipmenu "$clipmenu_mode" \
-            's/set -- -dmenu/set -- -dmenu -i -p Clipboard/'
+        if ! sudo grep -Fq -- '-i -p Clipboard' /usr/bin/clipmenu 2>/dev/null; then
+            edit_root_with_sed /usr/bin/clipmenu "$clipmenu_mode" \
+                's/set -- -dmenu/set -- -dmenu -i -p Clipboard/'
+        else
+            info "[ROOT SAME] /usr/bin/clipmenu уже с -i -p Clipboard"
+        fi
         run_soft systemctl --user enable clipmenud.service
         run_soft systemctl --user enable clip-mirror.service
 
@@ -1466,7 +1676,7 @@ main() {
         if check_user_symlinks "$polybar_script"; then
             warn "пропуск set-configs.sh из-за симлинка: $LINK_HIT"
         elif [[ -x $polybar_script ]]; then
-            run "$polybar_script"
+            run_soft "$polybar_script"
         fi
     elif [[ $de == "xfce" ]]; then
         install_de_configs 1
@@ -1479,7 +1689,7 @@ main() {
     elif [[ $de == "lxqt" ]]; then
         remove_if_same "$HOME/.profile" files/profile
         install_de_configs 1
-        run mkdir -p -- "$HOME/.config/lxqt"
+        ensure_user_dir "$HOME/.config/lxqt" 755 || warn "каталог ~/.config/lxqt не создан"
         install_user_file files/lxqt_session.conf "$HOME/.config/lxqt/session.conf"
         install_root_file /usr/share/applications/picom.desktop /etc/xdg/autostart/picom.desktop 0644
         install_badge lxqt
@@ -1510,7 +1720,9 @@ main() {
         remove_if_same "$HOME/.profile" files/profile
         install_de_configs 0
         if [[ $de == "kde" ]]; then
-            sudo_run install -d -m 755 /etc/sddm.conf.d
+            if ! sudo test -d /etc/sddm.conf.d; then
+                sudo_run install -d -m 755 /etc/sddm.conf.d
+            fi
             install_root_file files/sddm_avatar.conf /etc/sddm.conf.d/avatar.conf 0644
             install_root_file files/images/username.png "/var/lib/AccountsService/icons/$username" 0644
         elif [[ $de == "deepin" ]]; then
@@ -1543,7 +1755,7 @@ main() {
 
     # включение смены локали
     if command -v localectl >/dev/null 2>&1; then
-        sudo_run localectl --no-convert set-x11-keymap us,ru "" "" grp:alt_shift_toggle
+        sudo_run_soft localectl --no-convert set-x11-keymap us,ru "" "" grp:alt_shift_toggle
     fi
 
     ###############
@@ -1556,8 +1768,8 @@ main() {
         if check_user_symlinks "$HOME/.vim"; then
             warn "пропуск установки vim-plug из-за симлинка: $LINK_HIT"
         else
-            run curl -fLo "$HOME/.vim/autoload/plug.vim" --create-dirs \
-                https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
+            run_soft curl --connect-timeout 15 --max-time 60 -fLo "$HOME/.vim/autoload/plug.vim" \
+                --create-dirs https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
         fi
     else
         info "[SAME] vim-plug уже установлен"
@@ -1573,7 +1785,7 @@ main() {
             echo "####################"
             echo "After install Vim plugins: для выхода из Vim — :qa"
             echo "####################"
-            run vim -c PlugInstall
+            run_soft vim -c PlugInstall
         fi
     fi
 
@@ -1582,7 +1794,8 @@ main() {
         link_user ".config/vim/gvimrc" "$HOME/.gvimrc"
         if sudo test -f /usr/share/applications/gvim.desktop; then
             # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
-            sudo cat -- /usr/share/applications/gvim.desktop > "$WORK_DIR/evim.desktop"
+            sudo cat -- /usr/share/applications/gvim.desktop > "$WORK_DIR/evim.desktop" \
+                || die "не удалось прочитать /usr/share/applications/gvim.desktop"
             sed -i -e 's/GVim/eVim/' -e 's/gvim -f/gvim -y -f/' -- "$WORK_DIR/evim.desktop"
             install_root_file "$WORK_DIR/evim.desktop" /usr/share/applications/evim.desktop 0644
         fi
@@ -1603,64 +1816,81 @@ main() {
 
     ###############
 
-    # установка oh-my-fish
+    # установка oh-my-fish: без явного --symlink-policy=follow не пишем через симлинки
     local omf_dir="$HOME/.local/share/omf"
-    local omf_installed=0
-    if [[ -d $omf_dir ]]; then
-        omf_installed=1
-        info "[SAME] oh-my-fish уже установлен"
-    elif check_user_symlinks "$omf_dir"; then
-        warn "пропуск установки oh-my-fish из-за симлинка: $LINK_HIT"
-    else
-        local omf_tmp
-        omf_tmp=$(mktemp -d "$WORK_DIR/omf.XXXXXX") || die "не удалось создать временный каталог"
-        run git clone https://github.com/oh-my-fish/oh-my-fish "$omf_tmp/oh-my-fish"
-        run "$omf_tmp/oh-my-fish/bin/install" --noninteractive --offline
-        omf_installed=1
+    local omf_installed=0 omf_blocked=0 p
+    for p in "$omf_dir" "$HOME/.config/fish"; do
+        if check_user_symlinks "$p"; then
+            if [[ $SYMLINK_POLICY == follow ]]; then
+                info "[FOLLOW] OMF/fish: работа через симлинк $LINK_HIT"
+            else
+                warn "пропуск OMF/fish из-за симлинка: $LINK_HIT (для записи через симлинк: --symlink-policy=follow)"
+                omf_blocked=1
+                break
+            fi
+        fi
+    done
+    SYMLINK_MODE=normal
+
+    if (( ! omf_blocked )); then
+        if [[ -d $omf_dir ]]; then
+            omf_installed=1
+            info "[SAME] oh-my-fish уже установлен"
+        else
+            local omf_tmp
+            omf_tmp=$(mktemp -d "$WORK_DIR/omf.XXXXXX") || die "не удалось создать временный каталог"
+            if run_soft git clone https://github.com/oh-my-fish/oh-my-fish "$omf_tmp/oh-my-fish" \
+               && run_soft "$omf_tmp/oh-my-fish/bin/install" --noninteractive --offline; then
+                omf_installed=1
+            else
+                warn "oh-my-fish не установлен — блок fish пропущен"
+            fi
+        fi
+
+        if (( omf_installed )); then
+            if [[ ! -d "$omf_dir/themes/agnoster" ]]; then
+                run_soft fish -c 'omf install agnoster'
+            fi
+            if [[ ! -d "$omf_dir/pkg/fzf" ]]; then
+                run_soft fish -c 'omf install fzf'
+            fi
+
+            # универсальные переменные fish — только если не заданы
+            run_soft fish -c 'set -q FZF_LEGACY_KEYBINDINGS; or set -U FZF_LEGACY_KEYBINDINGS 0; set -q FZF_PREVIEW_DIR_CMD; or set -U FZF_PREVIEW_DIR_CMD "ls -lah"; set -q FZF_PREVIEW_FILE_CMD; or set -U FZF_PREVIEW_FILE_CMD "head -n 20"; set -q FZF_COMPLETE; or set -U FZF_COMPLETE 2; set -q EDITOR; or set -U EDITOR vim'
+
+            if [[ -d "$omf_dir/pkg/fzf" ]]; then
+                install_user_file files/fish/fzf.fish "$omf_dir/pkg/fzf/conf.d/fzf.fish"
+                install_user_file files/fish/fzf_complete.fish \
+                    "$omf_dir/pkg/fzf/functions/__fzf_complete.fish"
+                install_user_file files/fish/fzf_complete_preview.fish \
+                    "$omf_dir/pkg/fzf/functions/__fzf_complete_preview.fish"
+            fi
+
+            # код возврата в теме fish agnoster (без sed -i по живому файлу)
+            local prompt_file="$omf_dir/themes/agnoster/functions/fish_prompt.fish"
+            # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
+            if [[ -f $prompt_file ]] && ! grep -Fq '$RETVAL' -- "$prompt_file"; then
+                # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
+                sed 's/✘/✘ $RETVAL/' -- "$prompt_file" > "$WORK_DIR/fish_prompt.fish"
+                install_user_file "$WORK_DIR/fish_prompt.fish" "$prompt_file"
+            fi
+
+            if (( is_fresh )); then
+                run_soft fish -c 'fish_vi_key_bindings'
+            fi
+            if (( is_fresh )) || [[ ! -d "$HOME/.config/fish/completions" ]]; then
+                run_soft fish -c 'fish_update_completions'
+            fi
+        fi
     fi
 
-    if (( omf_installed )); then
-        if [[ ! -d "$omf_dir/themes/agnoster" ]]; then
-            run fish -c 'omf install agnoster'
-        fi
-        if [[ ! -d "$omf_dir/pkg/fzf" ]]; then
-            run fish -c 'omf install fzf'
-        fi
-
-        # универсальные переменные fish — только если не заданы
-        run fish -c 'set -q FZF_LEGACY_KEYBINDINGS; or set -U FZF_LEGACY_KEYBINDINGS 0; set -q FZF_PREVIEW_DIR_CMD; or set -U FZF_PREVIEW_DIR_CMD "ls -lah"; set -q FZF_PREVIEW_FILE_CMD; or set -U FZF_PREVIEW_FILE_CMD "head -n 20"; set -q FZF_COMPLETE; or set -U FZF_COMPLETE 2; set -q EDITOR; or set -U EDITOR vim'
-
-        if [[ -d "$omf_dir/pkg/fzf" ]]; then
-            install_user_file files/fish/fzf.fish "$omf_dir/pkg/fzf/conf.d/fzf.fish"
-            install_user_file files/fish/fzf_complete.fish \
-                "$omf_dir/pkg/fzf/functions/__fzf_complete.fish"
-            install_user_file files/fish/fzf_complete_preview.fish \
-                "$omf_dir/pkg/fzf/functions/__fzf_complete_preview.fish"
-        fi
-
-        # код возврата в теме fish agnoster (без sed -i по живому файлу)
-        local prompt_file="$omf_dir/themes/agnoster/functions/fish_prompt.fish"
-        # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
-        if [[ -f $prompt_file ]] && ! grep -Fq '$RETVAL' -- "$prompt_file"; then
-            # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
-            sed 's/✘/✘ $RETVAL/' -- "$prompt_file" > "$WORK_DIR/fish_prompt.fish"
-            install_user_file "$WORK_DIR/fish_prompt.fish" "$prompt_file"
-        fi
-
-        local cur_shell
-        cur_shell=$(getent passwd "$username" | cut -d: -f7)
-        if [[ $cur_shell != /usr/bin/fish ]]; then
-            sudo_run chsh -s /usr/bin/fish "$username"
-        else
-            info "[SAME] оболочка пользователя уже /usr/bin/fish"
-        fi
-
-        if (( is_fresh )); then
-            run fish -c 'fish_vi_key_bindings'
-        fi
-        if (( is_fresh )) || [[ ! -d "$HOME/.config/fish/completions" ]]; then
-            run fish -c 'fish_update_completions'
-        fi
+    # смена оболочки не затрагивает конфиги и допустима при любых симлинк-политиках
+    local cur_shell
+    cur_shell=$(getent passwd "$username" | cut -d: -f7)
+    if [[ $cur_shell != /usr/bin/fish ]]; then
+        sudo_run_soft chsh -s /usr/bin/fish "$username"
+    else
+        info "[SAME] оболочка пользователя уже /usr/bin/fish"
     fi
 
     # [Привязки клавиш для командной строки](https://github.com/junegunn/fzf?ysclid=lqj7hv2gh7236490784#key-bindings-for-command-line)
@@ -1683,7 +1913,7 @@ main() {
     sudo_run systemctl enable upower.service
     sudo_run systemctl enable udisks2.service
     sudo_run systemctl enable pkgfile-update.timer
-    sudo_run systemctl start pkgfile-update.service
+    sudo_run_soft systemctl start pkgfile-update.service
     sudo_run systemctl enable fstrim.timer
 
     # менеджер входа
@@ -1712,7 +1942,8 @@ main() {
         # сервисы для Timeshift — Grub-Btrfs
         if [[ $filesystem == btrfs ]] && sudo test -f /usr/lib/systemd/system/grub-btrfsd.service; then
             # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
-            sudo cat -- /usr/lib/systemd/system/grub-btrfsd.service > "$WORK_DIR/grub-btrfsd.service"
+            sudo cat -- /usr/lib/systemd/system/grub-btrfsd.service > "$WORK_DIR/grub-btrfsd.service" \
+                || die "не удалось прочитать /usr/lib/systemd/system/grub-btrfsd.service"
             sed -i -E '/ExecStart/s/(btrfsd --syslog).*/\1 --timeshift-auto/' \
                 "$WORK_DIR/grub-btrfsd.service"
             install_root_file "$WORK_DIR/grub-btrfsd.service" \
@@ -1722,6 +1953,14 @@ main() {
 
         # сервис разрешения DNS для OpenVPN
         sudo_run systemctl enable systemd-resolved.service
+
+        # наследие прежней схемы: x11vnc теперь не управляется отдельным юнитом
+        if sudo test -f /etc/systemd/system/x11vnc.service.d/override.conf \
+           || sudo_run_status systemctl is-enabled --quiet x11vnc.service; then
+            sudo_run_soft systemctl disable --now x11vnc.service
+            sudo_run_soft rm -f /etc/systemd/system/x11vnc.service.d/override.conf
+            sudo_run_soft systemctl daemon-reload
+        fi
     fi
 
     # Брандмауэр: всегда включён, VNC (5900/tcp) — только из локальной сети

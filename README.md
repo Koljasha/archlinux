@@ -10,7 +10,7 @@
 
 ***
 #### Загрузитесь с [archlinux.iso](https://archlinux.org/download/), затем:
-* зеркала: `./packages` устанавливает статический `files/pacman/mirrorlist` → `/etc/pacman.d/mirrorlist` (`reflector` не используется)
+* зеркала: `./packages` устанавливает статический `files/pacman/mirrorlist` → `/etc/pacman.d/mirrorlist` (`reflector` не ставится и не используется)
 * `pacman -Sy pacman`; если ошибка, попробуйте:
     * `pacman -Scc`
     * `pacman-key --init`
@@ -53,8 +53,8 @@
         * **Kde Plasma**
         * **Deepin**
         * **Cosmic**
-    * VNC: `wayvnc` / `x11vnc` (5900/tcp только из LAN); в VM добавляются
-      гостевые агенты (Oracle / KVM / QEMU)
+    * для `koljasha_wm`: VNC — `wayvnc` / `x11vnc` (5900/tcp только из LAN);
+      в VM добавляются гостевые агенты (Oracle / KVM / QEMU)
 * `./swapfile` — создать swap-файл в рабочей системе
 * `./links` — создать систему симлинков (для меня: система на диске Koljasha)
 
@@ -118,8 +118,9 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
   рантайм и резервные копии;
 - `config/systemd/user/*.wants/`, `config/systemd/user/gigaam-dictate.service`
   — симлинки включения;
-- `config/tmux/plugins/`, `config/ranger/plugins/` — сторонний код
-  (внутри свои `.git`, ставится `packages`).
+- `config/tmux/plugins/`, `config/ranger/plugins/devicons2/` — сторонний код
+  (внутри свои `.git`, ставится `packages`); `config/ranger/plugins/clear_preview.py`
+  отслеживается в репозитории.
 
 Отдельные правила:
 
@@ -127,7 +128,7 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
   копии до сравнения с живым конфигом: `config/vim/colors.vim` —
   `colorscheme desert` → `PaperColor`, `config/plank/.../terminator.dockitem`,
   `files/sudo/sudo_*`, `files/username` — `username` → имя пользователя;
-- `config/qt5ct/`, `config/qt6ct/` — позиция окон (`geometry`) не слепкуется.
+- `config/qt5ct/`, `config/qt6ct/` — в слепке, включая `geometry` в `[SettingsWindow]`.
 
 Проверка перед коммитом: для приватных путей
 `git log --all --oneline -- <путь>` должен быть пуст.

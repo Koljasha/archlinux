@@ -768,8 +768,8 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
 - Нет `W-m`, `W-S-m`, скретчпада и resize-режима — нормально для плавающего WM.
 - Терминалы: `W-Return` = alacritty, `W-S-Return` = `terminator -m`.
 - `~/.config/openbox/menu-maker.sh` генерирует `~/.config/openbox/menu.xml`
-  (`mmaker` + добавления через `sed`), вызывается `packages`; ручные правки
-  `menu.xml` перетираются.
+  (`mmaker` + добавления через `sed`), вызывается вручную; ручные правки
+  `menu.xml` перетираются при запуске скрипта.
 - Автозапуск: `openbox-autostart` умеет `autostart.sh`; XDG-autostart
   (`/etc/xdg/autostart`) тоже срабатывает, дубли гасятся приложениями.
 - Проверка: `xmllint --noout --xinclude rc.xml`; `openbox --reconfigure`.
