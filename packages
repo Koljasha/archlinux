@@ -187,8 +187,8 @@ android-tools dosfstools mtools net-tools xdg-user-dirs ntfs-3g gvfs gvfs-mtp gv
 wmctrl brightnessctl redshift xclip xdotool xbindkeys bash-completion lesspipe ctags
 cryptsetup upower udisks2 smartmontools dmidecode btrfs-progs earlyoom timeshift
 git pass pwgen trash-cli numlockx wget curl httpie bind knot
-fzf fd ripgrep jq tree highlight eza bat bat-extras git-delta gitleaks git-filter-repo ncdu mc
-screenfetch htop btop inxi lm_sensors lsof strace
+fzf fd ripgrep jq tree highlight eza bat bat-extras git-delta gitleaks git-filter-repo ncdu
+screenfetch htop inxi lm_sensors lsof strace
 atool p7zip unrar unzip zip
 openssh freerdp gufw rsync rclone
 openvpn networkmanager-openvpn wireguard-tools systemd-resolvconf sshuttle sing-box
@@ -229,7 +229,7 @@ if [[ $de == "koljasha_wm" ]]; then
     gvim
     neovim python-pynvim nodejs npm
     maim grim slurp swappy
-    qutebrowser python-requests python-beautifulsoup4
+    python-requests python-beautifulsoup4
     pcmanfm
     file-roller gnome-calculator gnome-terminal
     gtk-vnc samba x11vnc
@@ -376,8 +376,14 @@ fi
 
 # openvpn3 - новая версия OpenVpn (2025-05-05 требует gcc14)
 
-# zellij - аналог tmux
+# zellij - аналог tmux (не используется; конфиг в config/zellij)
 # herdr-bin - аналог tmux для AI-агентов
+
+# gsimplecal - календарь (не используется; конфиг в config/gsimplecal)
+# jgmenu - меню Openbox (не используется; конфиг в config/jgmenu)
+# btop - монитор ресурсов (не используется)
+# mc - файловый менеджер (не используется; конфиг в config/mc)
+# qutebrowser - браузер (не используется; конфиг в config/qutebrowser)
 
 #
 # дополнительные приложения для Flatpak:
