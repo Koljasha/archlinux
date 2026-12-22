@@ -492,6 +492,12 @@ install_user_file() {
             LAST_ACTION="SKIP"
             return 0
         fi
+        if [[ -e $real_dst && ! -f $real_dst ]]; then
+            warn "пропуск (цель симлинка не обычный файл): $dst -> $real_dst"
+            SYMLINK_MODE=normal
+            LAST_ACTION="SKIP"
+            return 0
+        fi
         if [[ -f $real_dst ]] && cmp -s -- "$rendered" "$real_dst"; then
             info "[SAME] $dst (через симлинк)"
             check_user_mode "$real_dst" "$mode"
@@ -880,7 +886,13 @@ ensure_git_clone() {
         fi
         case "$SYMLINK_MODE" in
             follow)
-                info "[FOLLOW] клонирование через симлинк: $dest" ;;
+                if (( LINK_IS_TARGET )); then
+                    warn "пропуск клонирования (конечный симлинк при follow): $dest"
+                    SYMLINK_MODE=normal
+                    LAST_ACTION="SKIP"
+                    return 0
+                fi
+                info "[FOLLOW] клонирование через родительский симлинк: $dest" ;;
             replace_target)
                 if (( LINK_IS_TARGET )); then
                     if (( DRY_RUN )); then
@@ -1955,8 +1967,13 @@ main() {
         sudo_run systemctl enable systemd-resolved.service
 
         # наследие прежней схемы: x11vnc теперь не управляется отдельным юнитом
-        if sudo test -f /etc/systemd/system/x11vnc.service.d/override.conf \
-           || sudo_run_status systemctl is-enabled --quiet x11vnc.service; then
+        local old_x11vnc=0
+        if sudo test -f /etc/systemd/system/x11vnc.service.d/override.conf; then
+            old_x11vnc=1
+        elif (( ! DRY_RUN )) && sudo systemctl is-enabled --quiet x11vnc.service 2>/dev/null; then
+            old_x11vnc=1
+        fi
+        if (( old_x11vnc )); then
             sudo_run_soft systemctl disable --now x11vnc.service
             sudo_run_soft rm -f /etc/systemd/system/x11vnc.service.d/override.conf
             sudo_run_soft systemctl daemon-reload

@@ -10,13 +10,12 @@ set -u
 
 HERE=$(dirname "$(readlink -f "$0")")
 
-# Не поднимаем второй экземпляр при повторном autostart
-if pgrep -x wayvnc >/dev/null 2>&1 || pgrep -x x11vnc >/dev/null 2>&1; then
-    exit 0
-fi
-
 if "$HERE/session-type.sh" wayland; then
+    # Wayland: только wayvnc; x11vnc в этой сессии не запускаем
+    pgrep -x wayvnc >/dev/null 2>&1 && exit 0
     exec wayvnc 0.0.0.0:5900
 else
+    # X11: только x11vnc; wayvnc в этой сессии не запускаем
+    pgrep -x x11vnc >/dev/null 2>&1 && exit 0
     exec x11vnc -auth guess -loop -forever -shared -rfbport 5900 -o "${XDG_CACHE_HOME:-$HOME/.cache}/x11vnc.log"
 fi
