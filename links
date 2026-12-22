@@ -15,12 +15,28 @@ STORAGE_LABEL="${STORAGE_LABEL:-Storage}"
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKUP_STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 
-# Безопасное создание симлинка: не трогает реальные файлы и непустые каталоги.
+# Резервная копия существующего реального пути перед заменой на симлинк.
+backup_path() {
+    local path="$1"
+    local dst="${path}.bak.${BACKUP_STAMP}"
+    local n=1
+    while [[ -e "$dst" || -L "$dst" ]]; do
+        dst="${path}.bak.${BACKUP_STAMP}.${n}"
+        n=$((n + 1))
+    done
+    mv -- "$path" "$dst" || return 1
+    echo "  бэкап: $dst"
+}
+
+# Симлинк на цель. kind: dir|file. Реальные каталоги/файлы не удаляются:
+# переносятся в отсутствующую цель на Storage или в .bak.<timestamp>.
 link_item() {
     local target="$1"
     local link="$2"
-    local check_path
+    local kind="${3:-}"
+    local check_path cur cur_abs exp_abs
 
     if [[ "$target" = /* ]]; then
         check_path="$target"
@@ -28,24 +44,116 @@ link_item() {
         check_path="$(dirname "$link")/$target"
     fi
 
-    if [[ ! -e "$check_path" ]]; then
-        echo "WARN: target not found: $check_path" >&2
-        return 1
-    fi
-
+    # Уже симлинк: проверить, туда ли ведёт (в т.ч. абсолютный vs относительный).
     if [[ -L "$link" ]]; then
-        ln -sfn "$target" "$link"
-    elif [[ -e "$link" ]]; then
-        if [[ -d "$link" && -z "$(ls -A "$link")" ]]; then
-            rmdir "$link" && ln -s "$target" "$link"
-        else
-            echo "WARN: $link exists and is not a symlink; skipped" >&2
+        cur="$(readlink -- "$link")"
+        if [[ "$cur" == "$target" ]]; then
+            if [[ ! -e "$check_path" && "$kind" == "dir" ]]; then
+                mkdir -p -- "$check_path"
+                echo "  создана цель: $check_path"
+            fi
+            if [[ -e "$check_path" ]]; then
+                echo "SAME: $link -> $target"
+                return 0
+            fi
+            echo "WARN: target not found: $check_path" >&2
             return 1
         fi
-    else
-        ln -s "$target" "$link"
+        cur_abs="$cur"
+        [[ "$cur_abs" != /* ]] && cur_abs="$(dirname "$link")/$cur_abs"
+        exp_abs="$target"
+        [[ "$exp_abs" != /* ]] && exp_abs="$(dirname "$link")/$exp_abs"
+        if [[ -e "$cur_abs" && -e "$exp_abs" ]] \
+           && [[ "$(readlink -f -- "$cur_abs")" == "$(readlink -f -- "$exp_abs")" ]]; then
+            echo "SAME: $link -> $target"
+            return 0
+        fi
+        if [[ ! -e "$check_path" && "$kind" == "dir" ]]; then
+            mkdir -p -- "$check_path"
+        fi
+        if [[ ! -e "$check_path" ]]; then
+            echo "WARN: target not found для $link: $check_path (симлинк оставлен как есть)" >&2
+            return 1
+        fi
+        ln -sfn -- "$target" "$link" || return 1
+        echo "LINK: $link -> $target (было: $cur)"
+        return 0
     fi
+
+    if [[ -e "$check_path" ]]; then
+        if [[ -e "$link" ]]; then
+            if [[ -d "$link" && -d "$check_path" ]]; then
+                if [[ -z "$(ls -A -- "$link" 2>/dev/null)" ]]; then
+                    rmdir -- "$link" || return 1
+                    ln -s -- "$target" "$link" || return 1
+                    echo "LINK: $link -> $target (пустой каталог)"
+                elif diff -rq -- "$link" "$check_path" >/dev/null 2>&1; then
+                    rm -rf -- "$link" || return 1
+                    ln -s -- "$target" "$link" || return 1
+                    echo "REPLACE: $link -> $target (содержимое совпадало)"
+                else
+                    backup_path "$link" || return 1
+                    ln -s -- "$target" "$link" || return 1
+                    echo "REPLACE: $link -> $target (локальные данные в бэкапе)"
+                fi
+            elif [[ -f "$link" && -f "$check_path" ]]; then
+                if cmp -s -- "$link" "$check_path"; then
+                    rm -f -- "$link" || return 1
+                    ln -s -- "$target" "$link" || return 1
+                    echo "REPLACE: $link -> $target (содержимое совпадало)"
+                else
+                    backup_path "$link" || return 1
+                    ln -s -- "$target" "$link" || return 1
+                    echo "REPLACE: $link -> $target (локальный файл в бэкапе)"
+                fi
+            else
+                echo "WARN: типы не совпадают: $link и $check_path" >&2
+                return 1
+            fi
+        else
+            ln -s -- "$target" "$link" || return 1
+            echo "LINK: $link -> $target"
+        fi
+        return 0
+    fi
+
+    # Цели на Storage ещё нет.
+    if [[ -e "$link" ]]; then
+        mkdir -p -- "$(dirname "$check_path")" || return 1
+        mv -- "$link" "$check_path" || return 1
+        ln -s -- "$target" "$link" || return 1
+        echo "MOVE+LINK: $link -> $check_path"
+        return 0
+    fi
+
+    if [[ "$kind" == "dir" ]]; then
+        mkdir -p -- "$check_path" || return 1
+        ln -s -- "$target" "$link" || return 1
+        echo "CREATE+LINK: $link -> $target"
+        return 0
+    fi
+
+    echo "WARN: target not found: $check_path (ссылка $link не создана)" >&2
+    return 1
 }
+
+# --- Подтверждение ---
+
+confirm=""
+echo
+echo "####################"
+echo "Создание/обновление системы симлинков"
+echo "Реальные каталоги/файлы в ~/.config и ~ будут заменены ссылками:"
+echo "при отсутствии цели данные переносятся на Storage, иначе — в .bak.<дата>."
+echo "1) yes"
+echo "2) no"
+echo "####################"
+read -rn1 -p">" confirm
+echo
+if [[ "${confirm:-}" != "1" ]]; then
+    echo "Отменено, изменения не вносились."
+    exit 0
+fi
 
 # --- fstab ---
 
@@ -53,7 +161,7 @@ rec=""
 if grep -q "$STORAGE_UUID" /etc/fstab 2>/dev/null; then
     echo "fstab уже содержит $STORAGE_UUID; пропуск"
 else
-    while [[ $rec != "1" ]] && [[ $rec != "2" ]]; do
+    while [[ ${rec:-} != "1" ]] && [[ ${rec:-} != "2" ]]; do
         echo
         echo
         echo "####################"
@@ -66,7 +174,7 @@ else
     echo
     echo
 
-    if [[ $rec == "1" ]]; then
+    if [[ "$rec" == "1" ]]; then
         # folder | fstab | mount
         sudo mkdir -p "$STORAGE_MOUNT"
         sudo chown "$USER:$USER" "$STORAGE_MOUNT"
@@ -83,52 +191,67 @@ else
     echo "Ok"
 fi
 
+if [[ ! -d "$STORAGE_MOUNT" ]]; then
+    echo "ОШИБКА: точка монтирования не найдена: $STORAGE_MOUNT" >&2
+    exit 1
+fi
+
 # --- Домашние каталоги ---
 
 for name in Downloads Share Video Work tmp; do
-    link_item "$STORAGE_MOUNT/home/$name" "$HOME/$name"
+    link_item "$STORAGE_MOUNT/home/$name" "$HOME/$name" dir
 done
 
 # --- Git и ключи ---
 
-link_item "$STORAGE_MOUNT/local/settings/gitconfig" "$HOME/.gitconfig"
-link_item "$STORAGE_MOUNT/local/settings/gnupg" "$HOME/.gnupg"
-link_item "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store"
-link_item "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh"
+link_item "$STORAGE_MOUNT/local/settings/gitconfig" "$HOME/.gitconfig" file
+link_item "$STORAGE_MOUNT/local/settings/gnupg" "$HOME/.gnupg" dir
+link_item "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store" dir
+link_item "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh" dir
 
 # --- Общие конфиги ~/.config (Arch + Mint) ---
 
 for name in fish htop mozilla google-chrome chromium ranger screen terminator tmux vim; do
-    link_item "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name"
+    link_item "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name" dir
 done
 
 # --- Vim / screen / shellcheck / editorconfig ---
 
-link_item "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim"
-link_item ".config/vim/vimrc" "$HOME/.vimrc"
-link_item ".config/vim/gvimrc" "$HOME/.gvimrc"
-link_item ".config/screen/screenrc" "$HOME/.screenrc"
+link_item "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim" dir
+link_item ".config/vim/vimrc" "$HOME/.vimrc" file
+link_item ".config/vim/gvimrc" "$HOME/.gvimrc" file
+link_item ".config/screen/screenrc" "$HOME/.screenrc" file
 
 # конфиг shellcheck (файл ~/.config/shellcheck/shellcheckrc кладёт packages)
 if [[ -f "$HOME/.config/shellcheck/shellcheckrc" ]]; then
-    link_item ".config/shellcheck/shellcheckrc" "$HOME/.shellcheckrc"
+    link_item ".config/shellcheck/shellcheckrc" "$HOME/.shellcheckrc" file
 fi
 
 # конфиг shfmt / EditorConfig (файл ~/.config/shfmt/editorconfig кладёт packages)
 if [[ -f "$HOME/.config/shfmt/editorconfig" ]]; then
-    link_item ".config/shfmt/editorconfig" "$HOME/.editorconfig"
+    link_item ".config/shfmt/editorconfig" "$HOME/.editorconfig" file
 fi
 
 # --- X11 ---
 
 # копируем дополнительные настройки X11 из репозитория
 if [[ -d "$SCRIPT_DIR/files/xorg.conf.d" ]]; then
-    xorg_files=("$SCRIPT_DIR"/files/xorg.conf.d/*)
-    if [[ -e "${xorg_files[0]}" ]]; then
-        sudo cp "${xorg_files[@]}" /etc/X11/xorg.conf.d/
-    else
-        echo "WARN: нет файлов в $SCRIPT_DIR/files/xorg.conf.d" >&2
-    fi
+    sudo mkdir -p /etc/X11/xorg.conf.d
+    for src in "$SCRIPT_DIR"/files/xorg.conf.d/*; do
+        [[ -e "$src" ]] || continue
+        base="$(basename "$src")"
+        dst="/etc/X11/xorg.conf.d/$base"
+        if sudo test -f "$dst" && sudo cmp -s -- "$src" "$dst"; then
+            echo "SAME: $dst"
+        else
+            if sudo test -e "$dst" && ! sudo test -L "$dst"; then
+                sudo cp -a -- "$dst" "${dst}.bak.${BACKUP_STAMP}"
+                echo "  бэкап: ${dst}.bak.${BACKUP_STAMP}"
+            fi
+            sudo cp -p -- "$src" "$dst"
+            echo "COPY: $dst"
+        fi
+    done
 else
     echo "WARN: каталог не найден: $SCRIPT_DIR/files/xorg.conf.d" >&2
 fi
@@ -136,8 +259,13 @@ fi
 # альтернативный вариант: симлинк на 70-trackball.conf с диска
 TRACKBALL_CONF="$STORAGE_MOUNT/local/settings/xorg.conf.d/70-trackball.conf"
 if [[ -f "$TRACKBALL_CONF" ]]; then
-    sudo rm -f /etc/X11/xorg.conf.d/70-trackball.conf
-    sudo ln -sfn "$TRACKBALL_CONF" /etc/X11/xorg.conf.d/70-trackball.conf
+    if sudo test -e /etc/X11/xorg.conf.d/70-trackball.conf \
+       && ! sudo test -L /etc/X11/xorg.conf.d/70-trackball.conf; then
+        sudo cp -a -- /etc/X11/xorg.conf.d/70-trackball.conf \
+            "/etc/X11/xorg.conf.d/70-trackball.conf.bak.${BACKUP_STAMP}"
+    fi
+    sudo ln -sfn -- "$TRACKBALL_CONF" /etc/X11/xorg.conf.d/70-trackball.conf
+    echo "LINK: /etc/X11/xorg.conf.d/70-trackball.conf -> $TRACKBALL_CONF"
 else
     echo "WARN: target not found: $TRACKBALL_CONF" >&2
 fi
