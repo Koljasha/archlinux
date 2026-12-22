@@ -12,233 +12,132 @@ STORAGE_MOUNT="${STORAGE_MOUNT:-/run/mount/storage}"
 STORAGE_UUID="${STORAGE_UUID:-c6ab23b5-1b6d-4c3f-8488-6efee0144e54}"
 # Метка раздела (для комментария в fstab).
 STORAGE_LABEL="${STORAGE_LABEL:-Storage}"
-# Каталог с личным архивом (zip) на диске.
-ZIP_DIR="${ZIP_DIR:-Koljasha}"
 
-# create fstab record
-while [[ $rec != "1" ]] && [[ $rec != "2" ]]; do
-    echo; echo
-    echo "####################"
-    echo "Create 'storage' folder and fstab record"
-    echo "1) yes"
-    echo "2) no"
-    echo "####################"
-    read -rn1 -p">" rec
-done
-echo; echo
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ $rec == "1" ]]; then
-    # folder | fstab | mount
+# Безопасное создание симлинка: не трогает реальные файлы и непустые каталоги.
+link_item() {
+    local target="$1"
+    local link="$2"
+    local check_path
 
-    sudo mkdir "$STORAGE_MOUNT"
-    sudo chown "$USER:$USER" "$STORAGE_MOUNT"
+    if [[ "$target" = /* ]]; then
+        check_path="$target"
+    else
+        check_path="$(dirname "$link")/$target"
+    fi
 
-    echo | sudo tee --append /etc/fstab
-    echo "# /dev/sda4 LABEL=$STORAGE_LABEL" | sudo tee --append /etc/fstab
-    echo "UUID=$STORAGE_UUID	$STORAGE_MOUNT/	ext4	rw,relatime	0 2" | sudo tee --append /etc/fstab
-    echo | sudo tee --append /etc/fstab
+    if [[ ! -e "$check_path" ]]; then
+        echo "WARN: target not found: $check_path" >&2
+        return 1
+    fi
 
-    sudo systemctl daemon-reload
-    sudo mount --all
+    if [[ -L "$link" ]]; then
+        ln -sfn "$target" "$link"
+    elif [[ -e "$link" ]]; then
+        if [[ -d "$link" && -z "$(ls -A "$link")" ]]; then
+            rmdir "$link" && ln -s "$target" "$link"
+        else
+            echo "WARN: $link exists and is not a symlink; skipped" >&2
+            return 1
+        fi
+    else
+        ln -s "$target" "$link"
+    fi
+}
+
+# --- fstab ---
+
+rec=""
+if grep -q "$STORAGE_UUID" /etc/fstab 2>/dev/null; then
+    echo "fstab уже содержит $STORAGE_UUID; пропуск"
+else
+    while [[ $rec != "1" ]] && [[ $rec != "2" ]]; do
+        echo
+        echo
+        echo "####################"
+        echo "Create 'storage' folder and fstab record"
+        echo "1) yes"
+        echo "2) no"
+        echo "####################"
+        read -rn1 -p">" rec
+    done
+    echo
+    echo
+
+    if [[ $rec == "1" ]]; then
+        # folder | fstab | mount
+        sudo mkdir -p "$STORAGE_MOUNT"
+        sudo chown "$USER:$USER" "$STORAGE_MOUNT"
+
+        echo | sudo tee --append /etc/fstab
+        echo "# /dev/sda4 LABEL=$STORAGE_LABEL" | sudo tee --append /etc/fstab
+        echo "UUID=$STORAGE_UUID	$STORAGE_MOUNT/	ext4	rw,relatime	0 2" |
+            sudo tee --append /etc/fstab
+        echo | sudo tee --append /etc/fstab
+
+        sudo systemctl daemon-reload
+        sudo mount --all
+    fi
+    echo "Ok"
 fi
-echo "Ok"
 
+# --- Домашние каталоги ---
 
-# home dirs
-rm -rf ~/Downloads
-ln -s "$STORAGE_MOUNT/home/Downloads" ~/Downloads
-rm -rf ~/Share
-ln -s "$STORAGE_MOUNT/home/Share" ~/Share
-rm -rf ~/Video
-ln -s "$STORAGE_MOUNT/home/Video" ~/Video
-rm -rf ~/Work
-ln -s "$STORAGE_MOUNT/home/Work" ~/Work
-rm -rf ~/tmp
-ln -s "$STORAGE_MOUNT/home/tmp" ~/tmp
+for name in Downloads Share Video Work tmp; do
+    link_item "$STORAGE_MOUNT/home/$name" "$HOME/$name"
+done
 
-# gitconfig
-rm -rf ~/.gitconfig
-ln -s "$STORAGE_MOUNT/local/settings/gitconfig" ~/.gitconfig
+# --- Git и ключи ---
 
-# key dirs
-rm -rf ~/.gnupg
-ln -s "$STORAGE_MOUNT/local/settings/gnupg" ~/.gnupg
-rm -rf ~/.password-store
-ln -s "$STORAGE_MOUNT/local/settings/password-store" ~/.password-store
-rm -rf ~/.ssh
-ln -s "$STORAGE_MOUNT/local/settings/ssh" ~/.ssh
+link_item "$STORAGE_MOUNT/local/settings/gitconfig" "$HOME/.gitconfig"
+link_item "$STORAGE_MOUNT/local/settings/gnupg" "$HOME/.gnupg"
+link_item "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store"
+link_item "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh"
 
-# gnome-boxes dirs
-rm -rf ~/.local/share/gnome-boxes
-ln -s "$STORAGE_MOUNT/local/gnome-boxes" ~/.local/share/gnome-boxes
+# --- Общие конфиги ~/.config (Arch + Mint) ---
 
-# distrobox, podman dirs; use in distrobox create:
-# --volume $STORAGE_MOUNT:$STORAGE_MOUNT:rw
-rm -rf ~/.local/share/containers
-ln -s "$STORAGE_MOUNT/local/containers" ~/.local/share/containers
+for name in fish htop mozilla google-chrome chromium ranger screen terminator tmux vim; do
+    link_item "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name"
+done
 
-#
-# ~/.config
-#
+# --- Vim / screen / shellcheck / editorconfig ---
 
-# Kvantum
-rm -rf ~/.config/Kvantum
-ln -s "$STORAGE_MOUNT/local/config/Kvantum" ~/.config/Kvantum
-
-# alacritty
-rm -rf ~/.config/alacritty
-ln -s "$STORAGE_MOUNT/local/config/alacritty" ~/.config/alacritty
-
-# chromium
-rm -rf ~/.config/chromium
-ln -s "$STORAGE_MOUNT/local/config/chromium" ~/.config/chromium
-
-# colorschemes
-rm -rf ~/.config/colorschemes
-ln -s "$STORAGE_MOUNT/local/config/colorschemes" ~/.config/colorschemes
-
-# dunst
-rm -rf ~/.config/dunst
-ln -s "$STORAGE_MOUNT/local/config/dunst" ~/.config/dunst
-
-# fish
-rm -rf ~/.config/fish
-ln -s "$STORAGE_MOUNT/local/config/fish" ~/.config/fish
-
-# google-chrome
-rm -rf ~/.config/google-chrome
-ln -s "$STORAGE_MOUNT/local/config/google-chrome" ~/.config/google-chrome
-
-# gsimplecal
-rm -rf ~/.config/gsimplecal
-ln -s "$STORAGE_MOUNT/local/config/gsimplecal" ~/.config/gsimplecal
-
-# gtk-3.0
-rm -rf ~/.config/gtk-3.0
-ln -s "$STORAGE_MOUNT/local/config/gtk-3.0" ~/.config/gtk-3.0
-
-# gtk-4.0
-rm -rf ~/.config/gtk-4.0
-ln -s "$STORAGE_MOUNT/local/config/gtk-4.0" ~/.config/gtk-4.0
-
-# htop
-rm -rf ~/.config/htop
-ln -s "$STORAGE_MOUNT/local/config/htop" ~/.config/htop
-
-# i3
-rm -rf ~/.config/i3
-ln -s "$STORAGE_MOUNT/local/config/i3" ~/.config/i3
-
-# jgmenu
-rm -rf ~/.config/jgmenu
-ln -s "$STORAGE_MOUNT/local/config/jgmenu" ~/.config/jgmenu
-
-# mc
-rm -rf ~/.config/mc
-ln -s "$STORAGE_MOUNT/local/config/mc" ~/.config/mc
-
-# mozilla
-rm -rf ~/.config/mozilla
-ln -s "$STORAGE_MOUNT/local/config/mozilla" ~/.config/mozilla
-
-# nvim
-rm -rf ~/.config/nvim
-ln -s "$STORAGE_MOUNT/local/config/nvim" ~/.config/nvim
-
-# openbox
-rm -rf ~/.config/openbox
-ln -s "$STORAGE_MOUNT/local/config/openbox" ~/.config/openbox
-
-# picom
-rm -rf ~/.config/picom
-ln -s "$STORAGE_MOUNT/local/config/picom" ~/.config/picom
-
-# polybar
-rm -rf ~/.config/polybar
-ln -s "$STORAGE_MOUNT/local/config/polybar" ~/.config/polybar
-
-# qt5ct
-rm -rf ~/.config/qt5ct
-ln -s "$STORAGE_MOUNT/local/config/qt5ct" ~/.config/qt5ct
-
-# qt6ct
-rm -rf ~/.config/qt6ct
-ln -s "$STORAGE_MOUNT/local/config/qt6ct" ~/.config/qt6ct
-
-# qtile
-rm -rf ~/.config/qtile
-ln -s "$STORAGE_MOUNT/local/config/qtile" ~/.config/qtile
-
-# qutebrowser
-rm -rf ~/.config/qutebrowser
-ln -s "$STORAGE_MOUNT/local/config/qutebrowser" ~/.config/qutebrowser
-
-# ranger
-rm -rf ~/.config/ranger
-ln -s "$STORAGE_MOUNT/local/config/ranger" ~/.config/ranger
-
-# remmina
-# rm -rf ~/.config/remmina ~/.local/share/remmina
-# ln -s $STORAGE_MOUNT/local/config/remmina ~/.config/remmina
-# ln -s $STORAGE_MOUNT/local/settings/remmina_local ~/.local/share/remmina
-
-# rofi
-rm -rf ~/.config/rofi
-ln -s "$STORAGE_MOUNT/local/config/rofi" ~/.config/rofi
-
-# screen
-rm -rf ~/.config/screen
-ln -s "$STORAGE_MOUNT/local/config/screen" ~/.config/screen
-
-# scripts
-rm -rf ~/.config/scripts
-ln -s "$STORAGE_MOUNT/local/config/scripts" ~/.config/scripts
-
-# swappy
-rm -rf ~/.config/swappy
-ln -s "$STORAGE_MOUNT/local/config/swappy" ~/.config/swappy
-
-# terminator
-rm -rf ~/.config/terminator
-ln -s "$STORAGE_MOUNT/local/config/terminator" ~/.config/terminator
-
-# tmux
-rm -rf ~/.config/tmux
-ln -s "$STORAGE_MOUNT/local/config/tmux" ~/.config/tmux
-
-# vim
-rm -rf ~/.config/vim
-ln -s "$STORAGE_MOUNT/local/config/vim" ~/.config/vim
-rm -rf ~/.vimrc ~/.gvimrc
-ln -s ~/.config/vim/vimrc ~/.vimrc
-ln -s ~/.config/vim/gvimrc ~/.gvimrc
-rm -rf ~/.vim
-ln -s "$STORAGE_MOUNT/local/settings/vim" ~/.vim
-
-# vlc
-rm -rf ~/.config/vlc
-ln -s "$STORAGE_MOUNT/local/config/vlc" ~/.config/vlc
-
-# xbindkeys
-rm -rf ~/.config/xbindkeys
-ln -s "$STORAGE_MOUNT/local/config/xbindkeys" ~/.config/xbindkeys
+link_item "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim"
+link_item ".config/vim/vimrc" "$HOME/.vimrc"
+link_item ".config/vim/gvimrc" "$HOME/.gvimrc"
+link_item ".config/screen/screenrc" "$HOME/.screenrc"
 
 # конфиг shellcheck (файл ~/.config/shellcheck/shellcheckrc кладёт packages)
-rm -f ~/.shellcheckrc
-ln -s ~/.config/shellcheck/shellcheckrc ~/.shellcheckrc
+if [[ -f "$HOME/.config/shellcheck/shellcheckrc" ]]; then
+    link_item ".config/shellcheck/shellcheckrc" "$HOME/.shellcheckrc"
+fi
 
 # конфиг shfmt / EditorConfig (файл ~/.config/shfmt/editorconfig кладёт packages)
-rm -f ~/.editorconfig
-ln -s ~/.config/shfmt/editorconfig ~/.editorconfig
+if [[ -f "$HOME/.config/shfmt/editorconfig" ]]; then
+    link_item ".config/shfmt/editorconfig" "$HOME/.editorconfig"
+fi
 
-#
-# other actions
-#
+# --- X11 ---
 
-# copy trackball and other settings
-sudo cp files/xorg.conf.d/* /etc/X11/xorg.conf.d/
+# копируем дополнительные настройки X11 из репозитория
+if [[ -d "$SCRIPT_DIR/files/xorg.conf.d" ]]; then
+    xorg_files=("$SCRIPT_DIR"/files/xorg.conf.d/*)
+    if [[ -e "${xorg_files[0]}" ]]; then
+        sudo cp "${xorg_files[@]}" /etc/X11/xorg.conf.d/
+    else
+        echo "WARN: нет файлов в $SCRIPT_DIR/files/xorg.conf.d" >&2
+    fi
+else
+    echo "WARN: каталог не найден: $SCRIPT_DIR/files/xorg.conf.d" >&2
+fi
 
-# other way trackball
-sudo rm /etc/X11/xorg.conf.d/70-trackball.conf
-sudo ln -s "$STORAGE_MOUNT/local/settings/xorg.conf.d/70-trackball.conf" /etc/X11/xorg.conf.d/70-trackball.conf
-
+# альтернативный вариант: симлинк на 70-trackball.conf с диска
+TRACKBALL_CONF="$STORAGE_MOUNT/local/settings/xorg.conf.d/70-trackball.conf"
+if [[ -f "$TRACKBALL_CONF" ]]; then
+    sudo rm -f /etc/X11/xorg.conf.d/70-trackball.conf
+    sudo ln -sfn "$TRACKBALL_CONF" /etc/X11/xorg.conf.d/70-trackball.conf
+else
+    echo "WARN: target not found: $TRACKBALL_CONF" >&2
+fi
