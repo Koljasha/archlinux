@@ -75,9 +75,6 @@
             <item label="FireFox"> <action name="Execute">
                 <execute>firefox</execute>
             </action> </item>
-            <item label="qutebrowser"> <action name="Execute">
-                <execute>qutebrowser</execute>
-            </action> </item>
             <item label="Remmina"> <action name="Execute">
                 <execute>remmina-file-wrapper</execute>
             </action> </item>
