@@ -332,8 +332,12 @@ fi
 
 # Другие пакеты:
 
+# Оформление и рабочий стол:
 # mint-x-icons - тема значков Linux Mint
+# jgmenu - меню Openbox (не используется; конфиг в config/jgmenu)
+# gsimplecal - календарь (не используется; конфиг в config/gsimplecal)
 
+# Windows-приложения и игры (Wine):
 # wine|wine-staging winetricks - для windows-приложений
 # драйверы и библиотеки: https://github.com/lutris/docs/blob/master/InstallingDrivers.md
 # для pipewire: lib32-pipewire
@@ -343,47 +347,47 @@ fi
 # bottles - для windows-приложений
 # lutris gamemode lib32-gamemode - фронтенд для windows-игр
 
+# Виртуализация и контейнеры:
 # gnome-boxes - виртуальные машины
 # virtualbox - виртуальные машины
 # (выбрать virtualbox-host-modules-arch для ядра linux)
 # (выбрать virtualbox-host-dkms для ядер linux-lts, linux-zen, linux-hardened)
-
-# sublime-text-4 - текстовый редактор
-# telegram-desktop - мессенджер Telegram
-# handy-bin - речь в текст
-
-# onlyoffice-bin - офис
-# libreoffice-still libreoffice-still-ru - офис
-# libreoffice-fresh libreoffice-fresh-ru - офис
-
-# thunderbird thunderbird-i18n-ru - почта
-
-# xreader, atril - простой просмотрщик документов
-# xournalpp - просмотрщик документов с заметками
-
-# rustdesk-bin - удалённый доступ к рабочему столу
-# scrcpy - подключение к удалённому Android-устройству
-
-# mintstick - запись Iso на Usb
-# ventoy-bin - запись нескольких Iso на Usb
-
-# os-prober-btrfs - поиск Grub систем на других btrfs-дисках
-
 # docker docker-buildx docker-compose | podman - контейнеры
 # lazydocker-bin - tui для docker
 # firejail - запуск приложения в песочнице
 # distrobox - разные дистрибутивы через контейнеры
 
+# Офис и документы:
+# onlyoffice-bin - офис
+# libreoffice-still libreoffice-still-ru - офис
+# libreoffice-fresh libreoffice-fresh-ru - офис
+# xreader, atril - простой просмотрщик документов
+# xournalpp - просмотрщик документов с заметками
+
+# Интернет, почта и мессенджеры:
+# telegram-desktop - мессенджер Telegram
+# thunderbird thunderbird-i18n-ru - почта
+# qutebrowser - браузер (не используется; конфиг в config/qutebrowser)
 # openvpn3 - новая версия OpenVpn (2025-05-05 требует gcc14)
 
+# Удалённый доступ:
+# rustdesk-bin - удалённый доступ к рабочему столу
+# scrcpy - подключение к удалённому Android-устройству
+
+# Редакторы и утилиты:
+# sublime-text-4 - текстовый редактор
+# handy-bin - речь в текст
+# mc - файловый менеджер (не используется; конфиг в config/mc)
+
+# Запись ISO и системные утилиты:
+# mintstick - запись Iso на Usb
+# ventoy-bin - запись нескольких Iso на Usb
+# os-prober-btrfs - поиск Grub систем на других btrfs-дисках
+# btop - монитор ресурсов (не используется)
+
+# Терминальные мультиплексоры:
 # zellij - аналог tmux (не используется; конфиг в config/zellij)
 # herdr-bin - аналог tmux для AI-агентов
-
-# gsimplecal - календарь (не используется; конфиг в config/gsimplecal)
-# jgmenu - меню Openbox (не используется; конфиг в config/jgmenu)
-# btop - монитор ресурсов (не используется)
-# mc - файловый менеджер (не используется; конфиг в config/mc)
-# qutebrowser - браузер (не используется; конфиг в config/qutebrowser)
 
 #
 # дополнительные приложения для Flatpak:
