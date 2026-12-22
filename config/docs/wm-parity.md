@@ -925,9 +925,11 @@ activeworkspace` + jq, без создания каталога состояни
   левый край), цвета §2.4.1.
 - `workspaces.kdl` — 10 именованных persistent-столов из `settings.sh`;
   генерируется вотчером атомарно на первой публикации/реконнекте и toggle,
-  только при изменении; 1–4 `gaps 3`, 5–10 `gaps 1`. По одному объявлению на
-  имя: Niri не объединяет multipart-секции из разных include, дубли дают
-  неверный layout. Безымянный #11 обязателен для overview и скрыт в wsbar.
+  только при изменении; 1–4 `gaps 3`, 5–10 `gaps 1`. Файл — рантайм-состояние
+  (как `overview-zoom.kdl`): gaps зависят от режима стола/раскладки, каждый
+  раз со слепком не синхронизируется. По одному объявлению на имя: Niri не
+  объединяет multipart-секции из разных include, дубли дают неверный layout.
+  Безымянный #11 обязателен для overview и скрыт в wsbar.
 - `apps.kdl` — `open-on-workspace` + `open-focused false` по карте §2.2;
   плавающие terminator/скриншот/калькулятор; `ueberzugpp` — float, no-focus,
   radius 0, focus-ring off (позиция окна не настраивается). `open-maximized`
@@ -935,7 +937,9 @@ activeworkspace` + jq, без создания каталога состояни
   становится exempt и выпадает из режимов стола.
 - `keys.kdl` — только явные бинды, дефолты Niri не наследуются (§2.1,
   `wm-keys.md`).
-- `overview-zoom.kdl` + `overview-zoom.sh` — сохранение масштаба обзора.
+- `overview-zoom.kdl` + `overview-zoom.sh` — сохранение масштаба обзора;
+  значение — рантайм-предпочтение (меняется горячими клавишами), каждый раз
+  со слепком не синхронизируется.
 - `autostart.sh` — тонкая обёртка `scripts/autostart.sh niri`.
 
 Скрипты Niri: в `~/.config/niri/` — `cycle-window.sh` (`A-Tab`),
