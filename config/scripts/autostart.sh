@@ -25,6 +25,9 @@ export WM_NAME="$wm"
 # аргументов и побочных эффектов нет.
 is_x11() { [ "${XDG_SESSION_TYPE:-x11}" = "x11" ]; }
 
+# В VM (oracle/kvm/qemu/vmware/...) compositing не нужен — picom мешает.
+is_vm() { systemd-detect-virt --vm --quiet 2>/dev/null; }
+
 # Общие апплеты — в обеих сессиях
 #
 # Агент аутентификации PolicyKit — Gnome
@@ -53,8 +56,8 @@ if is_x11; then
     # Дополнительные привязки
     ~/.config/scripts/xbindkeys.sh &
 
-    # Прозрачность
-    picom &
+    # Прозрачность (не в VM)
+    is_vm || picom &
 
     # Апплет NetworkManager
     nm-applet &
@@ -109,4 +112,9 @@ else
 
     # Панель WM (waybar для sway/hyprland/niri, у qtile встроенная — no-op)
     wm_bar_start
+fi
+
+# VNC для обеих сессий: тип определяет диспетчер, дубли блокирует pgrep внутри
+if [[ -x "$HOME/.config/scripts/vnc-session.sh" ]]; then
+    "$HOME/.config/scripts/vnc-session.sh" >/dev/null 2>&1 &
 fi
