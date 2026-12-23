@@ -4,6 +4,8 @@
 # creating a working link system (for me: Koljasha disk's system)
 #
 
+set -Eeuo pipefail
+
 # --- Настройки (измените под свою систему) ---
 
 # Точка монтирования диска с личными данными.
@@ -13,11 +15,60 @@ STORAGE_UUID="${STORAGE_UUID:-c6ab23b5-1b6d-4c3f-8488-6efee0144e54}"
 # Метка раздела (для комментария в fstab).
 STORAGE_LABEL="${STORAGE_LABEL:-Storage}"
 
-set -u
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+die() {
+    echo "ОШИБКА: $*" >&2
+    exit 1
+}
 
-# Симлинк на цель. kind: dir|file. При отсутствии цели данные переносятся на Storage;
-link_item() {
+(( EUID != 0 )) || die "запускайте скрипт от обычного пользователя (sudo используется внутри)"
+[[ -n "${HOME:-}" && "$HOME" == /* && "$HOME" != "/" ]] || die "некорректный HOME: ${HOME:-<пусто>}"
+[[ -d "$HOME" ]] || die "каталог HOME не найден: $HOME"
+[[ "$STORAGE_MOUNT" == /* && "$STORAGE_MOUNT" != "/" ]] || die "некорректная точка монтирования: $STORAGE_MOUNT"
+[[ -n "$STORAGE_UUID" ]] || die "не задан STORAGE_UUID"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FSTAB="/etc/fstab"
+FSTAB_LINE="$(printf 'UUID=%s\t%s/\text4\trw,relatime\t0 2' "$STORAGE_UUID" "${STORAGE_MOUNT%/}")"
+
+# Точная запись для нашего UUID и точки монтирования (не подстрока UUID, не комментарий).
+fstab_entry_exists() {
+    awk -v uuid="UUID=$STORAGE_UUID" -v mnt="${STORAGE_MOUNT%/}" \
+        '$1 == uuid && ($2 == mnt || $2 == mnt "/") { found = 1 }
+         END { exit !found }' "$FSTAB"
+}
+
+# Удалить только нашу запись; комментарии и чужие строки не трогать.
+remove_fstab_entry() {
+    local tmp
+    tmp="$(mktemp)" || die "не удалось создать временный файл"
+    awk -v uuid="UUID=$STORAGE_UUID" -v mnt="${STORAGE_MOUNT%/}" \
+        '!($1 == uuid && ($2 == mnt || $2 == mnt "/"))' "$FSTAB" > "$tmp" ||
+        { rm -f -- "$tmp"; die "не удалось прочитать $FSTAB"; }
+    sudo cp -- "$tmp" "$FSTAB" || { rm -f -- "$tmp"; die "не удалось откатить запись в $FSTAB"; }
+    rm -f -- "$tmp"
+}
+
+verify_storage_mount() {
+    local targets line ok=0
+    mountpoint -q "$STORAGE_MOUNT" || die "Storage не смонтирована: $STORAGE_MOUNT не является точкой монтирования"
+    if ! targets="$(findmnt -rn -S "UUID=$STORAGE_UUID" -o TARGET 2>/dev/null)"; then
+        die "раздел UUID=$STORAGE_UUID не найден среди активных монтирований"
+    fi
+    while IFS= read -r line; do
+        if [[ "${line%/}" == "${STORAGE_MOUNT%/}" ]]; then
+            ok=1
+        fi
+    done <<< "$targets"
+    (( ok )) || die "в $STORAGE_MOUNT смонтирован не ожидаемый раздел UUID=$STORAGE_UUID (findmnt: ${targets:-нет})"
+}
+
+# Непустой каталог?
+dir_nonempty() {
+    [[ -n "$(find "$1" -mindepth 1 -print -quit 2>/dev/null)" ]]
+}
+
+# Проверка безопасности до любых изменений (preflight и повторно перед каждым действием).
+check_link_conflict() {
     local target="$1"
     local link="$2"
     local kind="${3:-}"
@@ -29,38 +80,114 @@ link_item() {
         check_path="$(dirname "$link")/$target"
     fi
 
+    if mountpoint -q -- "$check_path" || mountpoint -q -- "$link"; then
+        die "отказ: $link или его цель $check_path является точкой монтирования"
+    fi
+
+    if [[ -L "$link" ]]; then
+        cur="$(readlink -- "$link")" || die "не удалось прочитать симлинк $link"
+        cur_abs="$cur"
+        if [[ "$cur_abs" != /* ]]; then
+            cur_abs="$(dirname "$link")/$cur_abs"
+        fi
+        exp_abs="$check_path"
+
+        if [[ "$cur" == "$target" ]] || \
+           { [[ -e "$cur_abs" && -e "$exp_abs" ]] &&
+             [[ "$(readlink -f -- "$cur_abs")" == "$(readlink -f -- "$exp_abs")" ]]; }; then
+            if [[ ! -e "$check_path" && "$kind" == "dir" ]] \
+               && [[ -d "$cur_abs" ]] && dir_nonempty "$cur_abs"; then
+                die "симлинк $link ведёт на непустую цель $cur_abs, а $check_path отсутствует; данные не переносятся"
+            fi
+            return 0
+        fi
+
+        # Симлинк ведёт куда-то ещё: данные по старой цели нельзя потерять.
+        if [[ -e "$cur_abs" ]]; then
+            if [[ -d "$cur_abs" ]]; then
+                if dir_nonempty "$cur_abs"; then
+                    if [[ ! -d "$check_path" ]] || \
+                       ! diff -rq -- "$cur_abs" "$check_path" >/dev/null 2>&1; then
+                        die "симлинк $link указывает на непустую цель $cur_abs, а $check_path отсутствует или отличается; оба пути оставлены без изменений"
+                    fi
+                fi
+            elif [[ -f "$cur_abs" ]]; then
+                if [[ -s "$cur_abs" ]]; then
+                    if [[ ! -f "$check_path" ]] || ! cmp -s -- "$cur_abs" "$check_path"; then
+                        die "симлинк $link указывает на непустую цель $cur_abs, а $check_path отсутствует или отличается; оба пути оставлены без изменений"
+                    fi
+                fi
+            else
+                die "неподдерживаемый тип цели симлинка: $cur_abs"
+            fi
+        fi
+        return 0
+    fi
+
+    if [[ -e "$link" && -e "$check_path" ]]; then
+        if [[ -d "$link" && -d "$check_path" ]]; then
+            if dir_nonempty "$link" && \
+               ! diff -rq -- "$link" "$check_path" >/dev/null 2>&1; then
+                die "содержимое каталогов различается: $link и $check_path; оба пути оставлены без изменений"
+            fi
+        elif [[ -f "$link" && -f "$check_path" ]]; then
+            if ! cmp -s -- "$link" "$check_path"; then
+                die "файлы различаются: $link и $check_path; оба пути оставлены без изменений"
+            fi
+        else
+            die "типы не совпадают: $link и $check_path; оба пути оставлены без изменений"
+        fi
+    fi
+}
+
+# Симлинк на цель. kind: dir|file.
+# При расхождении данных локального пути и цели на Storage — отказ без изменений.
+link_item() {
+    local target="$1"
+    local link="$2"
+    local kind="${3:-}"
+    local check_path cur cur_abs
+
+    check_link_conflict "$target" "$link" "$kind"
+
+    if [[ "$target" = /* ]]; then
+        check_path="$target"
+    else
+        check_path="$(dirname "$link")/$target"
+    fi
+
+    mkdir -p -- "$(dirname "$link")" || die "не удалось создать каталог $(dirname "$link")"
+
     # Уже симлинк: проверить, туда ли ведёт (в т.ч. абсолютный vs относительный).
     if [[ -L "$link" ]]; then
-        cur="$(readlink -- "$link")"
-        if [[ "$cur" == "$target" ]]; then
-            if [[ ! -e "$check_path" && "$kind" == "dir" ]]; then
-                mkdir -p -- "$check_path"
+        cur="$(readlink -- "$link")" || die "не удалось прочитать симлинк $link"
+        cur_abs="$cur"
+        if [[ "$cur_abs" != /* ]]; then
+            cur_abs="$(dirname "$link")/$cur_abs"
+        fi
+
+        if [[ "$cur" == "$target" ]] || \
+           { [[ -e "$cur_abs" && -e "$check_path" ]] &&
+             [[ "$(readlink -f -- "$cur_abs")" == "$(readlink -f -- "$check_path")" ]]; }; then
+            if [[ ! -e "$check_path" ]]; then
+                if [[ "$kind" != "dir" ]]; then
+                    die "цель не найдена: $check_path (симлинк $link оставлен как есть)"
+                fi
+                mkdir -p -- "$check_path" || die "не удалось создать цель $check_path"
                 echo "  создана цель: $check_path"
             fi
-            if [[ -e "$check_path" ]]; then
-                echo "SAME: $link -> $target"
-                return 0
-            fi
-            echo "WARN: target not found: $check_path" >&2
-            return 1
-        fi
-        cur_abs="$cur"
-        [[ "$cur_abs" != /* ]] && cur_abs="$(dirname "$link")/$cur_abs"
-        exp_abs="$target"
-        [[ "$exp_abs" != /* ]] && exp_abs="$(dirname "$link")/$exp_abs"
-        if [[ -e "$cur_abs" && -e "$exp_abs" ]] \
-           && [[ "$(readlink -f -- "$cur_abs")" == "$(readlink -f -- "$exp_abs")" ]]; then
             echo "SAME: $link -> $target"
             return 0
         fi
+
+        # Другая цель: по check_link_conflict старые данные отсутствуют или совпадают.
         if [[ ! -e "$check_path" && "$kind" == "dir" ]]; then
-            mkdir -p -- "$check_path"
+            mkdir -p -- "$check_path" || die "не удалось создать цель $check_path"
         fi
         if [[ ! -e "$check_path" ]]; then
-            echo "WARN: target not found для $link: $check_path (симлинк оставлен как есть)" >&2
-            return 1
+            die "цель не найдена для $link: $check_path (симлинк $link оставлен как есть)"
         fi
-        ln -sfn -- "$target" "$link" || return 1
+        ln -sfn -- "$target" "$link" || die "не удалось обновить симлинк $link"
         echo "LINK: $link -> $target (было: $cur)"
         return 0
     fi
@@ -68,29 +195,22 @@ link_item() {
     if [[ -e "$check_path" ]]; then
         if [[ -e "$link" ]]; then
             if [[ -d "$link" && -d "$check_path" ]]; then
-                if [[ -z "$(ls -A -- "$link" 2>/dev/null)" ]]; then
-                    rmdir -- "$link" || return 1
-                    ln -s -- "$target" "$link" || return 1
+                if ! dir_nonempty "$link"; then
+                    rmdir -- "$link" || die "не удалось удалить пустой каталог $link"
+                    ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
                     echo "LINK: $link -> $target (пустой каталог)"
-                elif diff -rq -- "$link" "$check_path" >/dev/null 2>&1; then
-                    rm -rf -- "$link" || return 1
-                    ln -s -- "$target" "$link" || return 1
-                    echo "REPLACE: $link -> $target (содержимое совпадало)"
                 else
-                    rm -rf -- "$link" || return 1
-                    ln -s -- "$target" "$link" || return 1
-                    echo "REPLACE: $link -> $target"
+                    rm -rf -- "$link" || die "не удалось удалить каталог $link"
+                    ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
+                    echo "REPLACE: $link -> $target (содержимое совпадало)"
                 fi
-            elif [[ -f "$link" && -f "$check_path" ]]; then
-                rm -f -- "$link" || return 1
-                ln -s -- "$target" "$link" || return 1
-                echo "REPLACE: $link -> $target"
             else
-                echo "WARN: типы не совпадают: $link и $check_path" >&2
-                return 1
+                rm -f -- "$link" || die "не удалось удалить файл $link"
+                ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
+                echo "REPLACE: $link -> $target (содержимое совпадало)"
             fi
         else
-            ln -s -- "$target" "$link" || return 1
+            ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
             echo "LINK: $link -> $target"
         fi
         return 0
@@ -98,22 +218,21 @@ link_item() {
 
     # Цели на Storage ещё нет.
     if [[ -e "$link" ]]; then
-        mkdir -p -- "$(dirname "$check_path")" || return 1
-        mv -- "$link" "$check_path" || return 1
-        ln -s -- "$target" "$link" || return 1
+        mkdir -p -- "$(dirname "$check_path")" || die "не удалось создать каталог $(dirname "$check_path")"
+        mv -- "$link" "$check_path" || die "не удалось перенести $link в $check_path"
+        ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
         echo "MOVE+LINK: $link -> $check_path"
         return 0
     fi
 
     if [[ "$kind" == "dir" ]]; then
-        mkdir -p -- "$check_path" || return 1
-        ln -s -- "$target" "$link" || return 1
+        mkdir -p -- "$check_path" || die "не удалось создать цель $check_path"
+        ln -s -- "$target" "$link" || die "не удалось создать симлинк $link"
         echo "CREATE+LINK: $link -> $target"
         return 0
     fi
 
-    echo "WARN: target not found: $check_path (ссылка $link не создана)" >&2
-    return 1
+    die "цель не найдена: $check_path (ссылка $link не создана)"
 }
 
 # --- Подтверждение ---
@@ -123,11 +242,12 @@ echo
 echo "####################"
 echo "Создание/обновление системы симлинков"
 echo "Реальные каталоги/файлы в ~/.config и ~ будут заменены ссылками;"
-echo "при отсутствии цели данные переносятся на Storage."
+echo "при отсутствии цели данные переносятся на Storage;"
+echo "при расхождении данных с Storage скрипт прерывается, ничего не удаляя."
 echo "1) yes"
 echo "2) no"
 echo "####################"
-read -rn1 -p">" confirm
+read -rn1 -p">" confirm || die "ввод прерван (EOF)"
 echo
 if [[ "${confirm:-}" != "1" ]]; then
     echo "Отменено, изменения не вносились."
@@ -136,11 +256,16 @@ fi
 
 # --- fstab ---
 
-rec=""
-if grep -q "$STORAGE_UUID" /etc/fstab 2>/dev/null; then
-    echo "fstab уже содержит $STORAGE_UUID; пропуск"
-else
-    while [[ ${rec:-} != "1" ]] && [[ ${rec:-} != "2" ]]; do
+fstab_status=0
+fstab_entry_exists || fstab_status=$?
+if (( fstab_status == 0 )); then
+    echo "fstab уже содержит запись для $STORAGE_UUID; пропуск"
+    if ! mountpoint -q "$STORAGE_MOUNT"; then
+        sudo mount "$STORAGE_MOUNT" || die "не удалось смонтировать $STORAGE_MOUNT"
+    fi
+elif (( fstab_status == 1 )); then
+    rec=""
+    while [[ "$rec" != "1" && "$rec" != "2" ]]; do
         echo
         echo
         echo "####################"
@@ -148,82 +273,100 @@ else
         echo "1) yes"
         echo "2) no"
         echo "####################"
-        read -rn1 -p">" rec
+        read -rn1 -p">" rec || die "ввод прерван (EOF)"
     done
     echo
     echo
 
     if [[ "$rec" == "1" ]]; then
-        # folder | fstab | mount
-        sudo mkdir -p "$STORAGE_MOUNT"
-        sudo chown "$USER:$USER" "$STORAGE_MOUNT"
-
-        echo | sudo tee --append /etc/fstab
-        echo "# /dev/sda4 LABEL=$STORAGE_LABEL" | sudo tee --append /etc/fstab
-        echo "UUID=$STORAGE_UUID	$STORAGE_MOUNT/	ext4	rw,relatime	0 2" |
-            sudo tee --append /etc/fstab
-        echo | sudo tee --append /etc/fstab
-
-        sudo systemctl daemon-reload
-        sudo mount --all
+        # folder | fstab | mount (только наша точка монтирования)
+        sudo mkdir -p -- "$STORAGE_MOUNT" || die "не удалось создать $STORAGE_MOUNT"
+        sudo chown "$(id -un):$(id -gn)" -- "$STORAGE_MOUNT" || die "не удалось изменить владельца $STORAGE_MOUNT"
+        printf '%s\n' "$FSTAB_LINE" | sudo tee --append "$FSTAB" >/dev/null || \
+            die "не удалось записать запись в $FSTAB"
+        if ! sudo systemctl daemon-reload; then
+            remove_fstab_entry
+            die "ошибка systemctl daemon-reload (запись в $FSTAB удалена)"
+        fi
+        if ! sudo mount "$STORAGE_MOUNT"; then
+            remove_fstab_entry
+            die "не удалось смонтировать $STORAGE_MOUNT (запись в $FSTAB удалена)"
+        fi
     fi
-    echo "Ok"
+else
+    die "не удалось прочитать $FSTAB"
 fi
 
-if [[ ! -d "$STORAGE_MOUNT" ]]; then
-    echo "ОШИБКА: точка монтирования не найдена: $STORAGE_MOUNT" >&2
-    exit 1
-fi
+verify_storage_mount
+[[ -d "$STORAGE_MOUNT" ]] || die "точка монтирования не является каталогом: $STORAGE_MOUNT"
 
-# --- Домашние каталоги ---
+# --- Список ссылок (сначала проверяем все, затем меняем что-либо) ---
 
+LINKS=()
+add_link() {
+    LINKS+=("$1"$'\t'"$2"$'\t'"$3")
+}
+
+# Домашние каталоги
 for name in Downloads Share Video Work tmp; do
-    link_item "$STORAGE_MOUNT/home/$name" "$HOME/$name" dir
+    add_link "$STORAGE_MOUNT/home/$name" "$HOME/$name" dir
 done
 
-# --- Git и ключи ---
+# Git и ключи
+add_link "$STORAGE_MOUNT/local/settings/gitconfig" "$HOME/.gitconfig" file
+add_link "$STORAGE_MOUNT/local/settings/gnupg" "$HOME/.gnupg" dir
+add_link "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store" dir
+add_link "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh" dir
 
-link_item "$STORAGE_MOUNT/local/settings/gitconfig" "$HOME/.gitconfig" file
-link_item "$STORAGE_MOUNT/local/settings/gnupg" "$HOME/.gnupg" dir
-link_item "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store" dir
-link_item "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh" dir
-
-# --- Общие конфиги ~/.config (Arch + Mint) ---
-
+# Общие конфиги ~/.config (Arch + Mint)
 for name in fish htop mozilla google-chrome chromium ranger screen terminator tmux vim; do
-    link_item "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name" dir
+    add_link "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name" dir
 done
 
-# --- Vim / screen / shellcheck / editorconfig ---
-
-link_item "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim" dir
-link_item ".config/vim/vimrc" "$HOME/.vimrc" file
-link_item ".config/vim/gvimrc" "$HOME/.gvimrc" file
-link_item ".config/screen/screenrc" "$HOME/.screenrc" file
+# Vim / screen / shellcheck / editorconfig
+add_link "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim" dir
+add_link ".config/vim/vimrc" "$HOME/.vimrc" file
+add_link ".config/vim/gvimrc" "$HOME/.gvimrc" file
+add_link ".config/screen/screenrc" "$HOME/.screenrc" file
 
 # конфиг shellcheck (файл ~/.config/shellcheck/shellcheckrc кладёт packages)
 if [[ -f "$HOME/.config/shellcheck/shellcheckrc" ]]; then
-    link_item ".config/shellcheck/shellcheckrc" "$HOME/.shellcheckrc" file
+    add_link ".config/shellcheck/shellcheckrc" "$HOME/.shellcheckrc" file
 fi
 
 # конфиг shfmt / EditorConfig (файл ~/.config/shfmt/editorconfig кладёт packages)
 if [[ -f "$HOME/.config/shfmt/editorconfig" ]]; then
-    link_item ".config/shfmt/editorconfig" "$HOME/.editorconfig" file
+    add_link ".config/shfmt/editorconfig" "$HOME/.editorconfig" file
 fi
+
+# Preflight: при любом конфликте данных прерваться до изменений
+for spec in "${LINKS[@]}"; do
+    IFS=$'\t' read -r target link kind <<< "$spec"
+    check_link_conflict "$target" "$link" "$kind"
+done
+
+for spec in "${LINKS[@]}"; do
+    IFS=$'\t' read -r target link kind <<< "$spec"
+    link_item "$target" "$link" "$kind"
+done
 
 # --- X11 ---
 
 # копируем дополнительные настройки X11 из репозитория
 if [[ -d "$SCRIPT_DIR/files/xorg.conf.d" ]]; then
-    sudo mkdir -p /etc/X11/xorg.conf.d
+    sudo mkdir -p /etc/X11/xorg.conf.d || die "не удалось создать /etc/X11/xorg.conf.d"
     for src in "$SCRIPT_DIR"/files/xorg.conf.d/*; do
         [[ -e "$src" ]] || continue
         base="$(basename "$src")"
+        # 70-trackball.conf управляется ниже симлинком на Storage (не перезаписываем его данные)
+        if [[ "$base" == "70-trackball.conf" ]]; then
+            continue
+        fi
         dst="/etc/X11/xorg.conf.d/$base"
         if sudo test -f "$dst" && sudo cmp -s -- "$src" "$dst"; then
             echo "SAME: $dst"
         else
-            sudo cp -p -- "$src" "$dst"
+            sudo cp -p -- "$src" "$dst" || die "не удалось скопировать $src в $dst"
             echo "COPY: $dst"
         fi
     done
@@ -234,7 +377,8 @@ fi
 # альтернативный вариант: симлинк на 70-trackball.conf с диска
 TRACKBALL_CONF="$STORAGE_MOUNT/local/settings/xorg.conf.d/70-trackball.conf"
 if [[ -f "$TRACKBALL_CONF" ]]; then
-    sudo ln -sfn -- "$TRACKBALL_CONF" /etc/X11/xorg.conf.d/70-trackball.conf
+    sudo ln -sfn -- "$TRACKBALL_CONF" /etc/X11/xorg.conf.d/70-trackball.conf || \
+        die "не удалось создать симлинк /etc/X11/xorg.conf.d/70-trackball.conf"
     echo "LINK: /etc/X11/xorg.conf.d/70-trackball.conf -> $TRACKBALL_CONF"
 else
     echo "WARN: target not found: $TRACKBALL_CONF" >&2
