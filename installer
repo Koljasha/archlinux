@@ -15,6 +15,7 @@ HOSTNAME_ARG=""
 USERNAME_ARG=""
 TABLE=""
 SWAP_DEV=""
+PREEXISTING_SWAPS=""
 LOG_FILE=/root/installer.log
 
 err_handler() {
@@ -200,6 +201,26 @@ part_suffix() {
 
 part_dev() {
     printf '%s%s%s' "$1" "$(part_suffix "$1")" "$2"
+}
+
+snapshot_swaps() {
+    awk 'NR > 1 { print $1 }' /proc/swaps
+}
+
+new_swaps_since() {
+    local before=$1 seen dev current
+    current=$(snapshot_swaps) || die "не удалось прочитать /proc/swaps"
+    seen=$'\n'"$before"$'\n'
+    while IFS= read -r dev; do
+        [[ -n $dev ]] || continue
+        [[ $seen == *$'\n'"$dev"$'\n'* ]] || printf '%s\n' "$dev"
+    done <<< "$current"
+}
+
+read_part_type() {
+    local part=$1
+    lsblk -no PARTTYPE -- "$part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]' ||
+        die "не удалось получить PARTTYPE '$part'"
 }
 
 # Родительский целый диск для смонтированной точки (или сам диск, если смонтирован он).
@@ -549,18 +570,21 @@ live_validate_layout() {
         die "не удалось получить тип таблицы разделов '$disk'"
     if [[ $TABLE == UEFI ]]; then
         [[ $pttype == gpt ]] || die "'$disk': ожидается таблица gpt, получено '$pttype'"
-        part_type=$(lsblk -no PARTTYPE -- "$efi_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
-            die "не удалось получить PARTTYPE '$efi_part'"
+        part_type=$(read_part_type "$efi_part")
         [[ $part_type == C12A7328-F81F-11D2-BA4B-00A0C93EC93B ]] ||
             die "'$efi_part' не имеет тип 'EFI System' (PARTTYPE='$part_type', ожидается c12a7328-f81f-11d2-ba4b-00a0c93ec93b)"
+        part_type=$(read_part_type "$swap_part")
+        [[ $part_type == 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F ]] ||
+            die "'$swap_part' не имеет тип 'Linux swap' (PARTTYPE='$part_type', ожидается 0657fd6d-a4ab-43c4-84e5-0933c84b4f4f)"
+        part_type=$(read_part_type "$root_part")
+        [[ $part_type == 0FC63DAF-8483-4772-8E79-3D69D8477DE4 || $part_type == 4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709 ]] ||
+            die "'$root_part' не имеет тип 'Linux filesystem' или 'Linux root (x86-64)' (PARTTYPE='$part_type', ожидается 0fc63daf-8483-4772-8e79-3d69d8477de4 или 4f68bce3-e8cd-4db1-96e7-fbcaf984b709)"
     else
         [[ $pttype == dos ]] || die "'$disk': ожидается таблица dos, получено '$pttype'"
-        part_type=$(lsblk -no PARTTYPE -- "$swap_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
-            die "не удалось получить PARTTYPE '$swap_part'"
+        part_type=$(read_part_type "$swap_part")
         [[ $part_type == 0X82 ]] ||
             die "'$swap_part' не имеет тип 0x82 Linux swap (PARTTYPE='$part_type')"
-        part_type=$(lsblk -no PARTTYPE -- "$root_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
-            die "не удалось получить PARTTYPE '$root_part'"
+        part_type=$(read_part_type "$root_part")
         [[ $part_type == 0X83 ]] ||
             die "'$root_part' не имеет тип 0x83 Linux filesystem (PARTTYPE='$part_type')"
     fi
@@ -580,8 +604,8 @@ live_partition_auto() {
         root_part=$(part_dev "$DISK" 3)
         info "План разметки (gpt, $DISK):"
         info "  $efi_part — p1, тип 'EFI System' (c12a7328-...), FAT32 → /mnt/boot/efi"
-        info "  $swap_part — p2, тип 'Linux swap' (0x82), swap"
-        info "  $root_part — p3, тип 'Linux filesystem' (0x83), ext4 → /mnt"
+        info "  $swap_part — p2, тип 'Linux swap' (0657fd6d-...), swap"
+        info "  $root_part — p3, тип 'Linux filesystem' (0fc63daf-...) или 'Linux root (x86-64)' (4f68bce3-...), ext4 → /mnt"
     else
         swap_part=$(part_dev "$DISK" 1)
         root_part=$(part_dev "$DISK" 2)
@@ -658,13 +682,13 @@ live_partition_manual() {
         fi
         return 0
     fi
+    PREEXISTING_SWAPS=$(snapshot_swaps) || die "не удалось прочитать /proc/swaps"
     bash || warn "интерактивная оболочка завершилась с кодом != 0; проверяем точки монтирования"
     mountpoint -q /mnt || die "/mnt не смонтирован"
     if [[ $TABLE == UEFI ]]; then
         [[ -d /mnt/boot/efi ]] || die "/mnt/boot/efi не существует"
         mountpoint -q /mnt/boot/efi || die "/mnt/boot/efi не смонтирован"
     fi
-    SWAP_DEV=all
 }
 
 live_summary_and_plan() {
@@ -737,8 +761,13 @@ live_summary_and_plan() {
     rm -rf /mnt/root/archlinux
     if [[ $MODE == auto && -n $SWAP_DEV ]]; then
         swapoff "$SWAP_DEV" || die "установка прошла, но swapoff '$SWAP_DEV' не удался; размонтируйте /mnt вручную"
-    else
-        swapoff -a || die "установка прошла, но swapoff -a не удался; размонтируйте /mnt вручную"
+    elif [[ $MODE == manual ]]; then
+        local dev swaps_new
+        swaps_new=$(new_swaps_since "$PREEXISTING_SWAPS") || die "не удалось прочитать /proc/swaps"
+        while IFS= read -r dev; do
+            [[ -n $dev ]] || continue
+            swapoff "$dev" || die "установка прошла, но swapoff '$dev' не удался; размонтируйте /mnt вручную"
+        done <<< "$swaps_new"
     fi
     umount -R /mnt || die "установка прошла, но umount -R /mnt не удался; размонтируйте /mnt вручную"
 
@@ -850,7 +879,9 @@ enable_multilib() {
         }
         { print }
     ' "$file" > "$tmp"
-    if ! awk '
+    if ! grep -Eq '^[[:space:]]*\[multilib\]' "$tmp"; then
+        printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$tmp"
+    elif ! awk '
         /^[[:space:]]*\[multilib\]/ { in_m = 1; next }
         /^[[:space:]]*\[/ { in_m = 0 }
         in_m && /^[[:space:]]*Include[[:space:]]*=/ { ok = 1 }
