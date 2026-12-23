@@ -1,29 +1,132 @@
 #!/usr/bin/env bash
 
-# Создание swapfile; запись в fstab
+# Идемпотентное создание swap-файла; атомарная запись в fstab
 
-if [[ $(whoami) != 'root' ]]; then
-    echo 'Need run form sudo'
-    exit 2
+set -Eeuo pipefail
+
+die() {
+    echo "ОШИБКА: $*" >&2
+    exit 1
+}
+
+(( EUID == 0 )) || die "нужны права root: запустите скрипт через sudo"
+
+SWAPFILE="${SWAPFILE:-/swapfile}"
+SWAP_SIZE="${SWAP_SIZE:-4G}"
+FSTAB="/etc/fstab"
+FSTAB_ENTRY="${SWAPFILE}   none    swap    defaults    0 0"
+
+[[ "$SWAPFILE" == /* && "$SWAPFILE" != "/" ]] || die "некорректный путь swap-файла: $SWAPFILE"
+
+# Активные swap-устройства (swapon --show с запасным вариантом /proc/swaps).
+active_swap="$(swapon --show=NAME --noheadings 2>/dev/null || true)"
+if [[ -z "$active_swap" && -r /proc/swaps ]]; then
+    active_swap="$(awk 'NR > 1 { print $1 }' /proc/swaps)"
 fi
 
-# Создание
-# dd if=/dev/zero of=/swapfile bs=1M count=4k status=progress
-# или
-# fallocate -l 4G /swapfile
+is_swap_active() {
+    local name
+    while IFS= read -r name; do
+        if [[ "$name" == "$SWAPFILE" ]]; then
+            return 0
+        fi
+    done <<< "$active_swap"
+    return 1
+}
 
-# chmod 0600 /swapfile
-# mkswap -U clear /swapfile
+fstab_has_entry() {
+    awk -v path="$SWAPFILE" \
+        '$1 == path && $3 == "swap" { found = 1 }
+         END { exit !found }' "$FSTAB"
+}
 
-mkswap -U clear --size 4G --file /swapfile
-swapon /swapfile
+created_file=0
+added_swap=0
+FSTAB_TMP=""
 
-# Включение
-{
-    echo '# swapfile'
-    echo '/swapfile   none    swap    defaults    0 0'
-    echo ''
-} >> /etc/fstab
+cleanup_tmp() {
+    if [[ -n "$FSTAB_TMP" ]]; then
+        rm -f -- "$FSTAB_TMP" || true
+        FSTAB_TMP=""
+    fi
+}
+trap cleanup_tmp EXIT
 
-cat /etc/fstab
+rollback() {
+    if (( added_swap )); then
+        swapoff "$SWAPFILE" >/dev/null 2>&1 || true
+    fi
+    if (( created_file )); then
+        rm -f -- "$SWAPFILE" || true
+    fi
+}
 
+fail_fstab() {
+    cleanup_tmp
+    rollback
+    die "$1"
+}
+
+# Новый fstab готовим в /etc и заменяем только после проверки (атомарно).
+append_fstab_atomic() {
+    local tmp last_byte entry_count
+    tmp="$(mktemp "${FSTAB}.XXXXXX")" || \
+        fail_fstab "не удалось создать временный файл для $FSTAB"
+    FSTAB_TMP="$tmp"
+    cp -p -- "$FSTAB" "$tmp" || fail_fstab "не удалось подготовить копию $FSTAB"
+
+    if [[ -s "$FSTAB" ]]; then
+        last_byte="$(tail -c1 -- "$FSTAB" | od -An -tx1 | tr -d ' \n')" || \
+            fail_fstab "не удалось проверить конец $FSTAB"
+        if [[ "$last_byte" != "0a" ]]; then
+            printf '\n' >> "$tmp" || fail_fstab "не удалось добавить перевод строки в $tmp"
+        fi
+    fi
+    printf '%s\n' "$FSTAB_ENTRY" >> "$tmp" || fail_fstab "не удалось записать запись в $tmp"
+
+    entry_count="$(awk -v path="$SWAPFILE" \
+        '$1 == path && $3 == "swap" { n++ } END { print n+0 }' "$tmp")" || \
+        fail_fstab "не удалось проверить $tmp"
+    [[ "$entry_count" == "1" ]] || fail_fstab "проверка временного fstab не пройдена"
+
+    mv -f -- "$tmp" "$FSTAB" || fail_fstab "не удалось заменить $FSTAB"
+    FSTAB_TMP=""
+}
+
+if is_swap_active; then
+    echo "swap уже активен: $SWAPFILE"
+elif [[ -L "$SWAPFILE" || -e "$SWAPFILE" ]]; then
+    if [[ ! -f "$SWAPFILE" ]]; then
+        die "$SWAPFILE существует, но не является обычным файлом; не перезаписываю"
+    fi
+    swap_type="$(blkid -p -s TYPE -o value "$SWAPFILE" 2>/dev/null || true)"
+    if [[ "$swap_type" != "swap" ]]; then
+        die "$SWAPFILE уже существует и не является swap-файлом; не перезаписываю"
+    fi
+    chmod 0600 -- "$SWAPFILE" || die "не удалось выставить права 0600 на $SWAPFILE"
+    swapon "$SWAPFILE" || die "не удалось включить swap: $SWAPFILE"
+    added_swap=1
+else
+    # Файл может остаться при сбое fallocate — помечаем созданным до вызова.
+    created_file=1
+    fallocate -l "$SWAP_SIZE" "$SWAPFILE" || \
+        { rollback; die "не удалось создать файл $SWAPFILE размером $SWAP_SIZE"; }
+    chmod 0600 -- "$SWAPFILE" || { rollback; die "не удалось выставить права 0600 на $SWAPFILE"; }
+    mkswap -U clear --file "$SWAPFILE" || { rollback; die "не удалось создать swap-разметку на $SWAPFILE"; }
+    swapon "$SWAPFILE" || { rollback; die "не удалось включить swap: $SWAPFILE"; }
+    added_swap=1
+fi
+
+fstab_status=0
+fstab_has_entry || fstab_status=$?
+if (( fstab_status == 0 )); then
+    echo "fstab уже содержит запись для $SWAPFILE; пропуск"
+elif (( fstab_status == 1 )); then
+    append_fstab_atomic
+    echo "запись добавлена в $FSTAB: $FSTAB_ENTRY"
+else
+    rollback
+    die "не удалось прочитать $FSTAB"
+fi
+
+cat "$FSTAB"
