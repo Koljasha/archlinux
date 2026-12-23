@@ -26,10 +26,30 @@
     * включить поддержку русского: `setfont UniCyrExt_8x16`
     * `archinstall`
 ##### старый вариант
-    * `./installer` — установка системы как в [Руководстве по установке Arch Linux](https://wiki.archlinux.org/index.php/Installation_guide)
-        * `/dev/vda` — авто-монтирование (vda — диск по умолчанию в Gnome Boxes)
-        * другой      — ручное монтирование
-    * `./chroot` *(запускается из ./installer)* — установка системы в режиме arch-root, как в [Руководстве](https://wiki.archlinux.org/index.php/Installation_guide#Chroot)
+    * `./installer` — установка системы как в [Руководстве по установке Arch Linux](https://wiki.archlinux.org/index.php/Installation_guide):
+      один скрипт выполняет разметку/монтирование, `pacstrap` и настройку в `arch-chroot`
+        * режимы: `auto` (целевой диск проверяется через `lsblk` — только целый
+          и не занятый диск, по умолчанию `/dev/vda`; запускается `cfdisk` с явными
+          подсказками по метке и типам разделов, затем `partprobe`/`udevadm settle`
+          и проверка `PTTYPE`/`PARTTYPE`: UEFI — gpt, p1 `EFI System` FAT32
+          `/boot/efi`, p2 swap, p3 root ext4; BIOS — dos, p1 swap `0x82`,
+          p2 root `0x83`) и `manual` (чек-лист + `bash`, затем проверка точек монтирования)
+        * загрузчик: только GRUB (UEFI/BIOS; для BIOS диск определяется по целевому
+          диску/родителю `/mnt` или через `--grub-disk`)
+        * по умолчанию: часовой пояс `Europe/Moscow`, имя хоста `archlinux`,
+          пользователь с правами `wheel`, локали `en_US.UTF-8`/`ru_RU.UTF-8`,
+          `LANG=ru_RU.UTF-8`, `KEYMAP=ru`, `FONT=cyr-sun16`
+        * флаги (`--opt=value` или `--opt value`): `--help`, `--dry-run`,
+          `--mode=auto|manual`, `--disk=DEV`, `--kernel=linux|linux-lts|linux-zen|linux-hardened`,
+          `--bootloader=grub|none`, `--grub-disk=DEV` (BIOS), `--timezone=TZ`,
+          `--hostname=NAME`, `--username=USER`; без флагов недостающие значения запрашиваются
+        * внутренние/pass-through флаги: `--stage=chroot` (вызывается из live-этапа
+          через `arch-chroot /mnt /root/archlinux/installer --stage=chroot ...`;
+          на рабочей системе без маркера `.installer-chroot-armed` не запускается,
+          исключение — `--dry-run`) и `--table=UEFI|BIOS` (определяется автоматически,
+          live передаёт значение в chroot)
+        * после перезагрузки: `cd ~/archlinux && ./packages` (репозиторий копируется
+          в домашний каталог созданного пользователя)
 #### NafmanOs требует установленного [Git](https://wiki.archlinux.org/title/Git)
 * `./packages` — установка рабочих столов, пакетов и их настройка
     * без флагов безопасно для чистой и уже рабочей системы: отличающиеся конфиги

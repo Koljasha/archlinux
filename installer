@@ -1,260 +1,1180 @@
 #!/usr/bin/env bash
+# Установка Arch Linux по Руководству (live-этап + arch-chroot-этап).
 
-echo
-echo "############################################"
-echo "########### Arch Linux Installer ###########"
-echo "############################################"
-echo "Check out the Arch Linux Installation Guide"
-echo "############################################"
-echo
+set -Eeuo pipefail
 
-# Установка раскладки клавиатуры
-loadkeys ru
+STAGE=live
+DRY_RUN=0
+MODE=""
+DISK=""
+GRUB_DISK=""
+KERNEL=""
+BOOTLOADER=""
+TIMEZONE=""
+HOSTNAME_ARG=""
+USERNAME_ARG=""
+TABLE=""
+SWAP_DEV=""
+LOG_FILE=/root/installer.log
 
-# Проверка режима загрузки EFI
-if [[ -d /sys/firmware/efi/efivars ]]; then
-    table="UEFI"
-else
-    table="BIOS"
-fi
+err_handler() {
+    printf '\n[ОШИБКА] этап=%s строка=%d команда=%s код=%d\n' "$STAGE" "$2" "$3" "$1" >&2
+}
+trap 'err_handler "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
-# Проверка сети
-ip link
-ping -c3 archlinux.org
+die() {
+    printf '\n[ОШИБКА] этап=%s: %s\n' "$STAGE" "$*" >&2
+    printf 'Скрипт остановлен. Исправьте причину и запустите снова.\n' >&2
+    exit 1
+}
 
-# Обновление системных часов
-timedatectl set-ntp true
-sleep 3; echo
-timedatectl status
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")" || die "не удалось резолвить путь скрипта"
+SCRIPT_DIR="$(dirname -- "$SCRIPT_PATH")"
+MARKER="$SCRIPT_DIR/.installer-chroot-armed"
 
-echo
-echo "####################"
-echo "Click any key; ctrl-c is abort"
-echo "####################"
-read -rn1 -p">"; echo
+info() {
+    printf '%s\n' "$*"
+    if (( ! DRY_RUN )) && [[ -d /root && -w /root ]]; then
+        printf '[%s] %s\n' "$STAGE" "$*" >> "$LOG_FILE" 2>/dev/null || :
+    fi
+}
 
-# Создание таблицы разделов; форматирование и монтирование
+warn() { printf '[WARN] %s\n' "$*" >&2; }
 
-lsblk; echo
+usage() {
+    cat <<'EOF'
+############################################
+########### Arch Linux Installer ###########
+############################################
+Check out the Arch Linux Installation Guide
 
-echo
-echo "####################"
-echo "Boot mode is $table"
-echo "####################"
-while [[ $am != "1" ]] && [[ $am != "2" ]]; do
-    echo "Please, choose:"
-    echo "1) auto mount mode - only for /dev/vda"
-    echo "2) manual mount mode"
+Использование: ./installer [флаги]
+
+Один скрипт выполняет оба этапа: подготовка дисков и pacstrap в live-среде,
+затем копирование репозитория в /mnt/root/archlinux и вызов
+arch-chroot /mnt /root/archlinux/installer --stage=chroot ...
+
+Флаги (поддерживаются и --opt=value, и --opt value):
+  --help, -h                  показать эту справку и выйти
+  --dry-run                   только вывести план; без изменений и подтверждений
+  --stage=live|chroot         этап (по умолчанию live; chroot — внутренний)
+  --mode=auto|manual          разметка: auto — cfdisk с подсказками и проверкой
+                              типов разделов; manual — чек-лист + bash;
+                              без флага запрашивается
+  --disk=DEV                  диск для auto (по умолчанию /dev/vda)
+  --kernel=linux|linux-lts|linux-zen|linux-hardened
+                              ядро (запрос, если не задано)
+  --bootloader=grub|none      загрузчик (запрос, если не задан; только GRUB)
+  --grub-disk=DEV             диск для GRUB в BIOS (auto: целевой диск;
+                              manual: родительский диск /mnt; chroot: диск /)
+  --timezone=TZ               часовой пояс (по умолчанию Europe/Moscow)
+  --hostname=NAME             имя хоста (по умолчанию archlinux)
+  --username=USER             обычный пользователь (запрос, если не задано)
+  --table=UEFI|BIOS           внутренний/pass-through: определяется автоматически,
+                              live передаёт значение в chroot
+
+Без флагов live-этап задаёт вопросы; chroot-этап работает только при наличии
+маркера .installer-chroot-armed (исключение: --dry-run) и не задаёт вопросов,
+кроме passwd, если все нужные флаги переданы.
+
+После успешной установки: reboot (или poweroff), отключить installation media,
+затем войти под созданным пользователем и выполнить:
+  cd ~/archlinux && ./packages
+EOF
+}
+
+require_root() {
+    (( EUID == 0 )) || die "нужны права root (текущий UID: $EUID)"
+}
+
+set_opt() {
+    local opt=$1 val=$2
+    [[ -n $val ]] || die "пустое значение для $opt"
+    case "$opt" in
+        --stage)
+            [[ $val == live || $val == chroot ]] || die "--stage: ожидается live|chroot, получено '$val'"
+            STAGE=$val ;;
+        --mode)
+            [[ $val == auto || $val == manual ]] || die "--mode: ожидается auto|manual, получено '$val'"
+            MODE=$val ;;
+        --table)
+            [[ $val == UEFI || $val == BIOS ]] || die "--table: ожидается UEFI|BIOS, получено '$val'"
+            TABLE=$val ;;
+        --disk) DISK=$val ;;
+        --kernel)
+            case "$val" in
+                linux|linux-lts|linux-zen|linux-hardened) KERNEL=$val ;;
+                *) die "--kernel: неизвестное ядро '$val'" ;;
+            esac ;;
+        --bootloader)
+            [[ $val == grub || $val == none ]] || die "--bootloader: ожидается grub|none, получено '$val'"
+            BOOTLOADER=$val ;;
+        --grub-disk) GRUB_DISK=$val ;;
+        --timezone) TIMEZONE=$val ;;
+        --hostname) HOSTNAME_ARG=$val ;;
+        --username) USERNAME_ARG=$val ;;
+        *) die "неизвестный аргумент: $opt (см. --help)" ;;
+    esac
+}
+
+parse_args() {
+    while (( $# )); do
+        case "$1" in
+            -h|--help) usage; exit 0 ;;
+            --dry-run) DRY_RUN=1; shift ;;
+            --*=*) set_opt "${1%%=*}" "${1#*=}"; shift ;;
+            --stage|--mode|--table|--disk|--kernel|--bootloader|--grub-disk|--timezone|--hostname|--username)
+                (( $# >= 2 )) || die "для $1 требуется значение"
+                set_opt "$1" "$2"
+                shift 2 ;;
+            *) die "неизвестный аргумент: $1 (см. --help)" ;;
+        esac
+    done
+}
+
+validate_timezone() {
+    local tz=$1
+    [[ $tz != /* && $tz != *..* && -f /usr/share/zoneinfo/$tz ]] ||
+        die "неизвестный часовой пояс '$tz' (проверка /usr/share/zoneinfo/$tz)"
+}
+
+validate_hostname() {
+    local name=$1
+    [[ $name =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+        die "некорректное имя хоста '$name' (строчные ASCII, цифры, дефис, до 63 символов)"
+}
+
+validate_username() {
+    local name=$1 uid
+    [[ $name =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] ||
+        die "некорректное имя пользователя '$name' (строчные ASCII, цифры, _ и -)"
+    [[ $name != root ]] || die "имя 'root' запрещено: укажите обычного пользователя"
+    if uid=$(getent passwd "$name" 2>/dev/null | cut -d: -f3) && [[ -n $uid && $uid -lt 1000 ]]; then
+        die "'$name' — системный пользователь (uid=$uid), использовать нельзя"
+    fi
+}
+
+# Проверка, что аргумент — целый диск (TYPE=disk), а не раздел/loop/dm/rom/md.
+# Принимает имя переменной (nameref), нормализует путь через readlink -f.
+validate_disk_type() {
+    local -n dev_ref=$1
+    local label=$2 typ dev
+    [[ -n $dev_ref ]] || die "$label не задан"
+    dev=$(readlink -f -- "$dev_ref") || die "не удалось резолвить '$dev_ref'"
+    typ=$(lsblk -ndo TYPE -- "$dev" 2>/dev/null | tr -d '[:space:]') ||
+        die "не удалось получить тип '$dev' через lsblk"
+    [[ $typ == disk ]] ||
+        die "'$dev' не является диском (lsblk TYPE='$typ'); ожидается disk"
+    dev_ref=$dev
+}
+
+# Целевой диск авторазметки не должен быть занят: ни смонтированными потомками,
+# ни активным swap.
+validate_target_disk_unused() {
+    local dev=$1 base=${1##*/} mounts name mp swap_name swap_base
+    mounts=$(lsblk -nr -o NAME,MOUNTPOINTS -- "$dev" 2>/dev/null) ||
+        die "не удалось проверить точки монтирования на '$dev'"
+    while read -r name mp; do
+        [[ -z $mp ]] ||
+            die "диск '$dev' уже используется: /dev/$name смонтирован в $mp"
+    done <<< "$mounts"
+    if [[ -f /proc/swaps ]]; then
+        while read -r swap_name _; do
+            swap_base=${swap_name#/dev/}
+            # Диски с цифрой в конце (nvme0n1, mmcblk0) имеют разделы только вида pN,
+            # чтобы /dev/nvme0n11 не считался разделом /dev/nvme0n1.
+            if [[ $swap_base == "$base" ]] ||
+               [[ $base =~ [0-9]$ && $swap_base =~ ^"$base"p[0-9]+$ ]] ||
+               [[ $base != *[0-9] && $swap_base =~ ^"$base"[0-9]+$ ]]; then
+                die "диск '$dev' уже используется в swap: $swap_name"
+            fi
+        done < /proc/swaps
+    fi
+}
+
+# Суффикс номера раздела: nvme0n1 -> p1, mmcblk0 -> p1, sda -> 1, vda -> 1.
+part_suffix() {
+    local base=${1##*/}
+    if [[ $base =~ [0-9]$ ]]; then printf 'p'; fi
+}
+
+part_dev() {
+    printf '%s%s%s' "$1" "$(part_suffix "$1")" "$2"
+}
+
+# Родительский целый диск для смонтированной точки (или сам диск, если смонтирован он).
+parent_disk_of_mount() {
+    local mnt=$1 src typ pk dev
+    src=$(findmnt -no SOURCE -- "$mnt" 2>/dev/null | head -n1) || return 1
+    [[ -n $src ]] || return 1
+    src=$(readlink -f -- "$src" 2>/dev/null) || return 1
+    typ=$(lsblk -ndo TYPE -- "$src" 2>/dev/null | tr -d '[:space:]') || return 1
+    if [[ $typ == disk ]]; then
+        printf '%s' "$src"
+        return 0
+    fi
+    pk=$(lsblk -ndo PKNAME -- "$src" 2>/dev/null | tr -d '[:space:]') || return 1
+    [[ -n $pk ]] || return 1
+    dev="/dev/$pk"
+    typ=$(lsblk -ndo TYPE -- "$dev" 2>/dev/null | tr -d '[:space:]') || return 1
+    [[ $typ == disk ]] || return 1
+    printf '%s' "$dev"
+}
+
+run_cmd() {
+    if (( DRY_RUN )); then
+        printf '[DRY]'
+        printf ' %q' "$@"
+        printf '\n'
+        return 0
+    fi
+    "$@"
+}
+
+prompt_choice() {
+    local answer=""
+    if ! read -rn1 -p">" answer; then
+        printf '\n' >&2
+        die "ввод завершён (EOF): нужен терминал или передайте значения через флаги"
+    fi
+    printf '\n' >&2
+    printf '%s' "$answer"
+}
+
+detect_table() {
+    if [[ -n $TABLE ]]; then
+        return 0
+    fi
+    if [[ -d /sys/firmware/efi/efivars ]]; then
+        TABLE=UEFI
+    else
+        TABLE=BIOS
+    fi
+}
+
+# --- Live-этап ---------------------------------------------------------------
+
+live_preflight() {
+    local cmd
+    for cmd in pacstrap genfstab arch-chroot cfdisk mkfs.fat mkfs.ext4 mkswap \
+               lsblk findmnt mountpoint partprobe udevadm; do
+        command -v "$cmd" >/dev/null 2>&1 || die "не найдена команда '$cmd' (загрузитесь с Arch ISO)"
+    done
+}
+
+live_setfont() {
+    local dir=/usr/share/kbd/consolefonts
+    local -a candidates=(UniCyrExt_8x16 cyr-sun16)
+    local found=""
+    local c
+    for c in "${candidates[@]}"; do
+        if [[ -f $dir/$c || -f $dir/$c.psf.gz || -f $dir/$c.psfu.gz || -f $dir/$c.gz ]]; then
+            found=$c
+            break
+        fi
+    done
+    if [[ -z $found ]]; then
+        warn "консольные шрифты ${candidates[*]} не найдены, setfont пропущен"
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        info "[DRY] setfont $found"
+    elif command -v setfont >/dev/null 2>&1; then
+        setfont "$found" || warn "setfont $found не выполнен"
+    else
+        warn "setfont не найден"
+    fi
+}
+
+live_prepare_env() {
+    echo
     echo "####################"
-    read -rn1 -p">" am
-done
-echo
+    echo "Boot mode is $TABLE"
+    echo "####################"
 
-if [[ $table == "UEFI" ]]; then
-    if [[ $am == "1" ]]; then
-        echo
-        echo "####################"
-        echo "Important:"
-        echo "Select label type: gpt"
-        echo "Create the following new partions:"
-        echo "/dev/vda1 - for efi"
-        echo "/dev/vda2 - for swap"
-        echo "/dev/vda3 - for root"
-        echo "####################"
-        echo "Click any key; ctrl-c is abort"
-        echo "####################"
-        read -rn1 -p">"; echo
+    if command -v loadkeys >/dev/null 2>&1; then
+        if (( DRY_RUN )); then
+            info "[DRY] loadkeys ru"
+        else
+            loadkeys ru || warn "loadkeys ru не выполнен"
+        fi
+    else
+        warn "loadkeys не найден, раскладка не переключалась"
+    fi
+    live_setfont
 
-        cfdisk
+    if (( DRY_RUN )); then
+        info "[DRY] ip link"
+        info "[DRY] ping -c3 archlinux.org"
+        warn "[DRY] проверка сети пропущена"
+    else
+        if command -v ip >/dev/null 2>&1; then
+            ip link || warn "ip link завершился с ошибкой"
+        else
+            warn "ip не найден"
+        fi
+        if ! ping -c3 archlinux.org; then
+            warn "нет связи с archlinux.org"
+            local act=""
+            while [[ $act != 3 && $act != 4 ]]; do
+                echo "####################"
+                echo "1) повторить проверку"
+                echo "2) открыть shell для настройки сети"
+                echo "3) продолжить на свой страх"
+                echo "4) выход"
+                echo "####################"
+                act=$(prompt_choice)
+                case "$act" in
+                    1) if ping -c3 archlinux.org; then act=3; fi ;;
+                    2) bash || warn "shell завершился с ошибкой" ;;
+                esac
+            done
+            [[ $act == 3 ]] || exit 1
+        fi
+    fi
+
+    if command -v timedatectl >/dev/null 2>&1; then
+        if (( DRY_RUN )); then
+            info "[DRY] timedatectl set-ntp true; timedatectl status"
+        else
+            timedatectl set-ntp true || warn "timedatectl set-ntp true не выполнен"
+            timedatectl status || warn "timedatectl status не выполнен"
+        fi
+    else
+        warn "timedatectl не найден, синхронизация времени пропущена"
+    fi
+
+    if (( DRY_RUN )); then
+        info "[DRY] lsblk"
+    else
         lsblk
+    fi
+}
+
+live_check_mnt() {
+    if mountpoint -q /mnt; then
+        die "/mnt уже является точкой монтирования — во избежание смешивания монтирований завершение работы"
+    fi
+}
+
+live_resolve_mode() {
+    if [[ -n $MODE ]]; then
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        MODE=auto
+        info "[DRY] режим разметки по умолчанию: auto"
+        return 0
+    fi
+    local am=""
+    while [[ $am != 1 && $am != 2 ]]; do
+        echo "####################"
+        echo "Выберите режим разметки:"
+        echo "1) авто (cfdisk с подсказками и проверкой типов разделов)"
+        echo "2) вручную"
+        echo "####################"
+        am=$(prompt_choice)
+    done
+    [[ $am == 1 ]] && MODE=auto || MODE=manual
+}
+
+live_select_disk() {
+    [[ $MODE == auto ]] || return 0
+    if [[ -z $DISK ]]; then
+        if (( DRY_RUN )); then
+            DISK=/dev/vda
+            info "[DRY] диск по умолчанию: $DISK"
+        else
+            local ans
+            read -rp "Диск для разметки [/dev/vda]: " ans || :
+            DISK=${ans:-/dev/vda}
+        fi
+    fi
+    validate_disk_type DISK "целевой диск"
+    validate_target_disk_unused "$DISK"
+}
+
+live_resolve_params() {
+    # Явно заданный --grub-disk проверяется до разметки/форматирования/монтирования
+    # и до любых запросов: ошибка не должна оставлять диск частично изменённым.
+    if [[ -n $GRUB_DISK ]]; then
+        validate_disk_type GRUB_DISK "диск для GRUB"
+    fi
+
+    if [[ -z $BOOTLOADER ]]; then
+        if (( DRY_RUN )); then
+            BOOTLOADER=grub
+            info "[DRY] загрузчик по умолчанию: grub"
+        else
+            local bl=""
+            while [[ $bl != 1 && $bl != 2 ]]; do
+                echo "####################"
+                echo "Установить GRUB:"
+                echo "1) да"
+                echo "2) нет"
+                echo "####################"
+                bl=$(prompt_choice)
+            done
+            [[ $bl == 1 ]] && BOOTLOADER=grub || BOOTLOADER=none
+        fi
+    fi
+
+    if [[ -z $KERNEL ]]; then
+        if (( DRY_RUN )); then
+            KERNEL=linux
+            info "[DRY] ядро по умолчанию: linux"
+        else
+            local kr=""
+            while [[ $kr != 1 && $kr != 2 && $kr != 3 && $kr != 4 ]]; do
+                echo "####################"
+                echo "Выберите ядро:"
+                echo "1) linux           — ванильное ядро"
+                echo "2) linux-lts       — LTS ядро"
+                echo "3) linux-zen       — ядро Zen"
+                echo "4) linux-hardened  — ядро с акцентом на безопасность"
+                echo "####################"
+                kr=$(prompt_choice)
+            done
+            case "$kr" in
+                1) KERNEL=linux ;;
+                2) KERNEL=linux-lts ;;
+                3) KERNEL=linux-zen ;;
+                4) KERNEL=linux-hardened ;;
+            esac
+        fi
+    fi
+
+    if [[ -z $TIMEZONE ]]; then
+        TIMEZONE=Europe/Moscow
+        if ! (( DRY_RUN )); then
+            local ans
+            read -rp "Часовой пояс [$TIMEZONE]: " ans || :
+            [[ -n $ans ]] && TIMEZONE=$ans
+        fi
+    fi
+    validate_timezone "$TIMEZONE"
+
+    if [[ -z $HOSTNAME_ARG ]]; then
+        HOSTNAME_ARG=archlinux
+        if ! (( DRY_RUN )); then
+            local ans
+            read -rp "Имя хоста [$HOSTNAME_ARG]: " ans || :
+            [[ -n $ans ]] && HOSTNAME_ARG=$ans
+        fi
+    fi
+    validate_hostname "$HOSTNAME_ARG"
+
+    if [[ -z $USERNAME_ARG ]]; then
+        USERNAME_ARG=user
+        if ! (( DRY_RUN )); then
+            local ans=""
+            while true; do
+                read -rp "Имя пользователя [user]: " ans || :
+                [[ -z $ans ]] && break
+                if [[ $ans =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+                    USERNAME_ARG=$ans
+                    break
+                fi
+                warn "некорректное имя пользователя '$ans'"
+            done
+        fi
+    fi
+    validate_username "$USERNAME_ARG"
+}
+
+# Диск для GRUB в BIOS выводится/запрашивается (если не задан явно) после разметки.
+# Явно заданный GRUB_DISK уже проверен в live_resolve_params до разметки.
+live_resolve_grub_disk() {
+    [[ $TABLE == BIOS && $BOOTLOADER == grub ]] || return 0
+    if [[ -z $GRUB_DISK ]]; then
+        if [[ $MODE == auto && -n $DISK ]]; then
+            GRUB_DISK=$DISK
+            info "диск для GRUB: $GRUB_DISK (целевой диск)"
+        elif (( DRY_RUN )); then
+            die "для BIOS+GRUB в manual+--dry-run укажите --grub-disk=DEV"
+        else
+            local derived="" ans
+            derived=$(parent_disk_of_mount /mnt) || derived=""
+            if [[ -n $derived ]]; then
+                read -rp "Диск для установки GRUB [$derived]: " ans || :
+                GRUB_DISK=${ans:-$derived}
+            else
+                read -rp "Диск для установки GRUB (например /dev/vda): " ans ||
+                    die "не удалось определить диск для GRUB; ввод завершён"
+                [[ -n $ans ]] || die "диск для GRUB не задан"
+                GRUB_DISK=$ans
+            fi
+        fi
+    fi
+    # Для GRUB допустимо, что диск уже смонтирован (это нормально в chroot/живой системе).
+    validate_disk_type GRUB_DISK "диск для GRUB"
+}
+
+live_show_checklist() {
+    if [[ $TABLE == UEFI ]]; then
         echo
         echo "####################"
-        echo "Click any key; ctrl-c is abort"
+        echo "Важно:"
+        echo "Выберите тип метки: gpt"
+        echo "/mnt          — корень (root)"
+        echo "/mnt/boot/efi — EFI-раздел (vfat)"
+        echo "1 - cfdisk, fdisk, gdisk                         - управление разделами"
+        echo "2 - lsblk  или lsblk -fs                          - список разделов"
+        echo "3 - mkfs.ext4 /dev/sdX, mkfs.fat -F32 /dev/sdY   - форматирование"
+        echo "4 - mount /dev/sdX /mnt                          - монтирование /"
+        echo "5 - mkdir -p /mnt/boot/efi                       - каталог для EFI"
+        echo "6 - mount /dev/sdY /mnt/boot/efi                 - монтирование /boot/efi"
+        echo "7 - mkswap /dev/sdZ; swapon /dev/sdZ             - swap"
         echo "####################"
-        read -rn1 -p">"; echo
-
-        mkfs.fat -F32 /dev/vda1
-        mkswap /dev/vda2
-        mkfs.ext4 /dev/vda3
-
-        mount /dev/vda3 /mnt
-        swapon /dev/vda2
-        mkdir -p /mnt/boot/efi
-        mount /dev/vda1 /mnt/boot/efi
+        echo "После работы в shell введите: exit"
     else
         echo
         echo "####################"
-        echo "Important:"
-        echo "Select label type: gpt"
-        echo "/mnt          - for root"
-        echo "/mnt/boot/efi - for efi"
+        echo "Важно:"
+        echo "Выберите тип метки: dos"
+        echo "/mnt          — корень (root)"
+        echo "1 - cfdisk, fdisk                                - управление разделами"
+        echo "2 - lsblk или lsblk -fs                           - список разделов"
+        echo "3 - mkfs.ext4 /dev/sdX                           - форматирование"
+        echo "4 - mount /dev/sdX /mnt                          - монтирование /"
+        echo "5 - mkswap /dev/sdY; swapon /dev/sdY             - swap"
         echo "####################"
-        echo "1 - cfdisk, fdisk, gdisk                         - partitions manager"
-        echo "2 - lsblk  or lsblk -fs                          - show partitions"
-        echo "3 - mkfs.ext4 /dev/sdX, mkfs.fat -F32 /dev/sdY   - for format"
-        echo "4 - mount /dev/sdX /mnt                          - for mount /"
-        echo "5 - mkdir -p /mnt/boot/efi                       - create dir for EFI"
-        echo "6 - mount /dev/sdY /mnt/boot/efi                 - for mount /boot/efi"
-        echo "7 - mkswap /dev/sdZ; swapon /dev/sdZ             - for swap"
-        echo "####################"
-        echo "after in shell do: # exit"
-        echo "####################"
-        bash
+        echo "После работы в shell введите: exit"
     fi
-else
-    if [[ $am == "1" ]]; then
-        echo
-        echo "####################"
-        echo "Important:"
-        echo "Select label type: dos"
-        echo "Create the following new partions:"
-        echo "/dev/vda1 - for swap"
-        echo "/dev/vda2 - for root"
-        echo "####################"
-        echo "Click any key; ctrl-c is abort"
-        echo "####################"
-        read -rn1 -p">"; echo
+}
 
-        cfdisk
-        lsblk
-        echo
-        echo "####################"
-        echo "Click any key; ctrl-c is abort"
-        echo "####################"
-        read -rn1 -p">"; echo
-
-        mkswap /dev/vda1
-        mkfs.ext4 /dev/vda2
-
-        mount /dev/vda2 /mnt
-        swapon /dev/vda1
+live_validate_layout() {
+    local disk=$1 efi_part=${2:-} swap_part=$3 root_part=$4 pttype part_type
+    pttype=$(lsblk -ndo PTTYPE -- "$disk" 2>/dev/null | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]') ||
+        die "не удалось получить тип таблицы разделов '$disk'"
+    if [[ $TABLE == UEFI ]]; then
+        [[ $pttype == gpt ]] || die "'$disk': ожидается таблица gpt, получено '$pttype'"
+        part_type=$(lsblk -no PARTTYPE -- "$efi_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
+            die "не удалось получить PARTTYPE '$efi_part'"
+        [[ $part_type == C12A7328-F81F-11D2-BA4B-00A0C93EC93B ]] ||
+            die "'$efi_part' не имеет тип 'EFI System' (PARTTYPE='$part_type', ожидается c12a7328-f81f-11d2-ba4b-00a0c93ec93b)"
     else
-        echo
-        echo "####################"
-        echo "Important:"
-        echo "Select label type: dos"
-        echo "/mnt          - for root"
-        echo "####################"
-        echo "1 - cfdisk, fdisk                                - partitions manager"
-        echo "2 - lsblk or lsblk -fs                           - show partitions"
-        echo "3 - mkfs.ext4 /dev/sdX                           - for format"
-        echo "4 - mount /dev/sdX /mnt                          - for mount"
-        echo "5 - mkswap /dev/sdY; swapon /dev/sdY             - for swap"
-        echo "####################"
-        echo "after in shell do: # exit"
-        echo "####################"
-        bash
+        [[ $pttype == dos ]] || die "'$disk': ожидается таблица dos, получено '$pttype'"
+        part_type=$(lsblk -no PARTTYPE -- "$swap_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
+            die "не удалось получить PARTTYPE '$swap_part'"
+        [[ $part_type == 0X82 ]] ||
+            die "'$swap_part' не имеет тип 0x82 Linux swap (PARTTYPE='$part_type')"
+        part_type=$(lsblk -no PARTTYPE -- "$root_part" 2>/dev/null | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]') ||
+            die "не удалось получить PARTTYPE '$root_part'"
+        [[ $part_type == 0X83 ]] ||
+            die "'$root_part' не имеет тип 0x83 Linux filesystem (PARTTYPE='$part_type')"
     fi
-fi
+    local part typ
+    for part in $efi_part $swap_part $root_part; do
+        typ=$(lsblk -ndo TYPE -- "$part" 2>/dev/null | tr -d '[:space:]') ||
+            die "не удалось проверить раздел '$part'"
+        [[ $typ == part ]] || die "'$part' не существует как раздел (TYPE='$typ')"
+    done
+}
 
-echo
-echo "####################"
-echo "Click any key; ctrl-c is abort"
-echo "####################"
-read -rn1 -p">"; echo
-
-
-# Установка базовых пакетов
-
-# grub
-while [[ $grub != "1" ]] && [[ $grub != "2" ]]; do
-    echo "####################"
-    echo "Install grub:"
-    echo "1) yes"
-    echo "2) no"
-    echo "####################"
-    read -rn1 -p">" grub
-done
-echo; echo
-if [[ $grub == "1" ]]; then
-    if [[ $table == "UEFI" ]]; then
-        grub="grub os-prober efibootmgr grub-theme-vimix"
+live_partition_auto() {
+    local efi_part="" swap_part="" root_part=""
+    if [[ $TABLE == UEFI ]]; then
+        efi_part=$(part_dev "$DISK" 1)
+        swap_part=$(part_dev "$DISK" 2)
+        root_part=$(part_dev "$DISK" 3)
+        info "План разметки (gpt, $DISK):"
+        info "  $efi_part — p1, тип 'EFI System' (c12a7328-...), FAT32 → /mnt/boot/efi"
+        info "  $swap_part — p2, тип 'Linux swap' (0x82), swap"
+        info "  $root_part — p3, тип 'Linux filesystem' (0x83), ext4 → /mnt"
     else
-        grub="grub os-prober grub-theme-vimix"
+        swap_part=$(part_dev "$DISK" 1)
+        root_part=$(part_dev "$DISK" 2)
+        info "План разметки (dos, $DISK):"
+        info "  $swap_part — p1, тип 'Linux swap' (0x82), swap"
+        info "  $root_part — p2, тип 'Linux filesystem' (0x83), ext4 → /mnt"
     fi
-else
-    grub=""
+
+    local -a cmds=("cfdisk '$DISK'" "partprobe '$DISK'" "udevadm settle")
+    if [[ $TABLE == UEFI ]]; then
+        cmds+=("mkfs.fat -F32 '$efi_part'" "mkswap '$swap_part'" "mkfs.ext4 '$root_part'")
+        cmds+=("mount '$root_part' /mnt" "mkdir -p /mnt/boot/efi" "mount '$efi_part' /mnt/boot/efi" "swapon '$swap_part'")
+    else
+        cmds+=("mkswap '$swap_part'" "mkfs.ext4 '$root_part'")
+        cmds+=("mount '$root_part' /mnt" "swapon '$swap_part'")
+    fi
+    info "Команды (разрушительные!):"
+    local c
+    for c in "${cmds[@]}"; do info "  $c"; done
+
+    if (( DRY_RUN )); then
+        return 0
+    fi
+
+    local label
+    if [[ $TABLE == UEFI ]]; then
+        label=gpt
+    else
+        label=dos
+    fi
+    echo "####################"
+    echo "Важно: в cfdisk выберите метку $label и укажите типы разделов:"
+    if [[ $TABLE == UEFI ]]; then
+        echo "  p1: EFI System, p2: Linux swap, p3: Linux filesystem"
+    else
+        echo "  p1: Linux swap (0x82), p2: Linux filesystem (0x83)"
+    fi
+    echo "ВНИМАНИЕ: все данные на $DISK будут уничтожены!"
+    echo "Для подтверждения введите точный путь диска: $DISK"
+    echo "####################"
+    local confirm
+    read -rp "> " confirm || die "подтверждение не получено"
+    [[ $confirm == "$DISK" ]] || die "введённое значение '$confirm' не совпадает с '$DISK'"
+
+    run_cmd cfdisk "$DISK"
+    run_cmd partprobe "$DISK" || die "partprobe '$DISK' завершился с ошибкой"
+    run_cmd udevadm settle || die "udevadm settle завершился с ошибкой"
+    live_validate_layout "$DISK" "$efi_part" "$swap_part" "$root_part"
+    SWAP_DEV=$swap_part
+
+    if [[ $TABLE == UEFI ]]; then
+        run_cmd mkfs.fat -F32 "$efi_part"
+        run_cmd mkswap "$swap_part"
+        run_cmd mkfs.ext4 "$root_part"
+        run_cmd mount "$root_part" /mnt
+        run_cmd mkdir -p /mnt/boot/efi
+        run_cmd mount "$efi_part" /mnt/boot/efi
+        run_cmd swapon "$swap_part"
+    else
+        run_cmd mkswap "$swap_part"
+        run_cmd mkfs.ext4 "$root_part"
+        run_cmd mount "$root_part" /mnt
+        run_cmd swapon "$swap_part"
+    fi
+}
+
+live_partition_manual() {
+    live_show_checklist
+    if (( DRY_RUN )); then
+        info "[DRY] bash (интерактивная оболочка не запускается)"
+        info "[DRY] проверка: mountpoint -q /mnt"
+        if [[ $TABLE == UEFI ]]; then
+            info "[DRY] проверка: mountpoint -q /mnt/boot/efi"
+        fi
+        return 0
+    fi
+    bash || warn "интерактивная оболочка завершилась с кодом != 0; проверяем точки монтирования"
+    mountpoint -q /mnt || die "/mnt не смонтирован"
+    if [[ $TABLE == UEFI ]]; then
+        [[ -d /mnt/boot/efi ]] || die "/mnt/boot/efi не существует"
+        mountpoint -q /mnt/boot/efi || die "/mnt/boot/efi не смонтирован"
+    fi
+    SWAP_DEV=all
+}
+
+live_summary_and_plan() {
+    local packages="archlinux-keyring base base-devel $KERNEL linux-firmware networkmanager nano curl sudo"
+    if [[ $BOOTLOADER == grub ]]; then
+        if [[ $TABLE == UEFI ]]; then
+            packages="$packages grub os-prober efibootmgr grub-theme-vimix"
+        else
+            packages="$packages grub os-prober grub-theme-vimix"
+        fi
+    fi
+
+    local -a chroot_args=(--stage=chroot "--table=$TABLE" "--bootloader=$BOOTLOADER"
+                          "--timezone=$TIMEZONE" "--hostname=$HOSTNAME_ARG" "--username=$USERNAME_ARG")
+    if [[ $TABLE == BIOS && $BOOTLOADER == grub ]]; then
+        chroot_args+=(--grub-disk="$GRUB_DISK")
+    fi
+
+    echo
+    echo "####################"
+    echo "Сводка:"
+    info "  таблица:     $TABLE"
+    info "  режим:       $MODE"
+    [[ -n $DISK ]] && info "  диск:        $DISK"
+    info "  ядро:        $KERNEL"
+    info "  загрузчик:   $BOOTLOADER"
+    [[ -n $GRUB_DISK ]] && info "  grub-диск:   $GRUB_DISK"
+    info "  часовой пояс: $TIMEZONE"
+    info "  имя хоста:   $HOSTNAME_ARG"
+    info "  пользователь: $USERNAME_ARG"
+    info "  пакеты:      $packages"
+    echo "####################"
+
+    if (( DRY_RUN )); then
+        info "[DRY] pacstrap -K /mnt $packages"
+        info "[DRY] genfstab -U /mnt > /mnt/etc/fstab"
+        info "[DRY] mkdir -p /mnt/root; rm -rf /mnt/root/archlinux; cp -a '$SCRIPT_DIR' /mnt/root/archlinux"
+        info "[DRY] touch /mnt/root/archlinux/.installer-chroot-armed"
+        printf '[DRY] arch-chroot /mnt /root/archlinux/installer'
+        printf ' %q' "${chroot_args[@]}"
+        printf '\n'
+        info "[DRY] chroot-этап: часовой пояс, локали, vconsole, mkinitcpio -P, hostname, hosts, passwd,"
+        info "[DRY]   useradd, sudoers, multilib, NetworkManager, GRUB ($BOOTLOADER, $TABLE), удаление маркера"
+        return 0
+    fi
+
+    echo "1) да — начать установку"
+    echo "любая другая клавиша — отмена"
+    local ans
+    ans=$(prompt_choice)
+    [[ $ans == 1 ]] || die "установка отменена пользователем"
+
+    # $packages — намеренное разбиение на аргументы (список пакетов)
+    # shellcheck disable=SC2086
+    pacstrap -K /mnt $packages
+
+    genfstab -U /mnt > /mnt/etc/fstab
+    echo
+    cat /mnt/etc/fstab
+
+    [[ -d $SCRIPT_DIR ]] || die "каталог репозитория '$SCRIPT_DIR' не найден"
+    mkdir -p /mnt/root
+    rm -rf /mnt/root/archlinux
+    cp -a "$SCRIPT_DIR" /mnt/root/archlinux
+    touch /mnt/root/archlinux/.installer-chroot-armed
+
+    arch-chroot /mnt /root/archlinux/installer "${chroot_args[@]}" ||
+        die "arch-chroot завершился с ошибкой; /mnt НЕ размонтирован автоматически, маркер сохранён"
+
+    rm -rf /mnt/root/archlinux
+    if [[ $MODE == auto && -n $SWAP_DEV ]]; then
+        swapoff "$SWAP_DEV" || die "установка прошла, но swapoff '$SWAP_DEV' не удался; размонтируйте /mnt вручную"
+    else
+        swapoff -a || die "установка прошла, но swapoff -a не удался; размонтируйте /mnt вручную"
+    fi
+    umount -R /mnt || die "установка прошла, но umount -R /mnt не удался; размонтируйте /mnt вручную"
+
+    echo; echo
+    echo "####################"
+    echo "Установка завершена. Выполните:"
+    echo ">poweroff   или   >reboot"
+    echo "Отключите флешку/диск с установочным носителем"
+    echo "####################"
+    echo "После перезагрузки войдите под пользователем $USERNAME_ARG и выполните:"
+    echo ">cd ~/archlinux && ./packages"
+    echo "####################"
+}
+
+run_live() {
+    require_root
+    detect_table
+    if (( ! DRY_RUN )); then
+        live_preflight
+    fi
+    live_prepare_env
+    live_check_mnt
+    live_resolve_mode
+    live_select_disk
+    live_resolve_params
+    if [[ $MODE == auto ]]; then
+        live_partition_auto
+    else
+        live_partition_manual
+    fi
+    live_resolve_grub_disk
+    live_summary_and_plan
+}
+
+# --- Chroot-этап -------------------------------------------------------------
+
+set_kv() {
+    local file=$1 key=$2 val=$3 tmp
+    if (( DRY_RUN )); then
+        info "[DRY] $file: $key=$val"
+        return 0
+    fi
+    tmp=$(mktemp)
+    if [[ -f $file ]]; then
+        awk -v k="$key" -v v="$val" '
+            $0 ~ "^[[:space:]]*#?[[:space:]]*" k "=" {
+                if (!found) { print k "=" v; found=1 }
+                next
+            }
+            { print }
+            END { if (!found) print k "=" v }
+        ' "$file" > "$tmp"
+    else
+        printf '%s=%s\n' "$key" "$val" > "$tmp"
+    fi
+    cat -- "$tmp" > "$file"
+    rm -f -- "$tmp"
+}
+
+enable_locale() {
+    local locale=$1 file=/etc/locale.gen entry="$1 UTF-8"
+    if (( DRY_RUN )); then
+        info "[DRY] $file: включить $entry"
+        return 0
+    fi
+    [[ -f $file ]] || : > "$file"
+    if grep -Eq "^[[:space:]]*${locale}[[:space:]]+UTF-8([[:space:]]|$)" "$file"; then
+        return 0
+    fi
+    if grep -Eq "^[[:space:]]*#[[:space:]]*${locale}[[:space:]]+UTF-8([[:space:]]|$)" "$file"; then
+        sed -i -E "s|^[[:space:]]*#[[:space:]]*(${locale}[[:space:]]+UTF-8)|\1|" "$file"
+    else
+        printf '%s\n' "$entry" >> "$file"
+    fi
+    grep -Eq "^[[:space:]]*${locale}[[:space:]]+UTF-8([[:space:]]|$)" "$file" ||
+        die "не удалось включить локаль $entry в $file"
+}
+
+ensure_hosts_line() {
+    local pattern=$1 line=$2
+    if [[ -f /etc/hosts ]] && grep -Eq "$pattern" /etc/hosts; then
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        info "[DRY] /etc/hosts += $line"
+    else
+        printf '%s\n' "$line" >> /etc/hosts
+    fi
+}
+
+enable_multilib() {
+    local file=/etc/pacman.conf tmp
+    if (( DRY_RUN )); then
+        info "[DRY] $file: включить [multilib] и его Include"
+        return 0
+    fi
+    tmp=$(mktemp)
+    awk '
+        /^[[:space:]]*#?[[:space:]]*\[[^]]+\]/ {
+            section = $0
+            sub(/^[[:space:]]*#?[[:space:]]*\[/, "", section)
+            sub(/\].*$/, "", section)
+        }
+        section == "multilib" && /^[[:space:]]*#[[:space:]]*\[multilib\]/ {
+            sub(/^[[:space:]]*#[[:space:]]*/, "")
+        }
+        section == "multilib" && /^[[:space:]]*#[[:space:]]*Include[[:space:]]*=/ {
+            sub(/^[[:space:]]*#[[:space:]]*/, "")
+        }
+        { print }
+    ' "$file" > "$tmp"
+    if ! awk '
+        /^[[:space:]]*\[multilib\]/ { in_m = 1; next }
+        /^[[:space:]]*\[/ { in_m = 0 }
+        in_m && /^[[:space:]]*Include[[:space:]]*=/ { ok = 1 }
+        END { exit !ok }
+    ' "$tmp"; then
+        awk '
+            { print }
+            /^[[:space:]]*\[multilib\]/ && !done {
+                print "Include = /etc/pacman.d/mirrorlist"
+                done = 1
+            }
+        ' "$tmp" > "$tmp.insert"
+        mv -f -- "$tmp.insert" "$tmp"
+    fi
+    if cmp -s -- "$file" "$tmp"; then
+        rm -f -- "$tmp"
+        info "$file: [multilib] уже включён"
+        return 0
+    fi
+    cat -- "$tmp" > "$file"
+    rm -f -- "$tmp"
+    awk '
+        /^[[:space:]]*\[multilib\]/ { in_m = 1; next }
+        /^[[:space:]]*\[/ { in_m = 0 }
+        in_m && /^[[:space:]]*Include[[:space:]]*=/ { ok = 1 }
+        END { exit !ok }
+    ' "$file" || die "не удалось включить секцию [multilib] в $file"
+    info "$file: секция [multilib] включена"
+}
+
+configure_sudoers() {
+    local dropin=/etc/sudoers.d/10-wheel
+    local line='%wheel ALL=(ALL:ALL) ALL'
+    local pattern='^[[:space:]]*%wheel[[:space:]]+ALL=\(ALL:ALL\)[[:space:]]+ALL'
+    if (( DRY_RUN )); then
+        info "[DRY] $dropin: $line (0440 root:root), visudo -cf"
+        return 0
+    fi
+    mkdir -p /etc/sudoers.d || die "не удалось создать /etc/sudoers.d"
+    if [[ ! -f $dropin ]]; then
+        printf '%s\n' "$line" > "$dropin" || die "не удалось создать $dropin"
+    elif ! grep -Eq "$pattern" "$dropin"; then
+        printf '%s\n' "$line" >> "$dropin" || die "не удалось дописать правило в $dropin"
+    fi
+    chown root:root "$dropin" || die "не удалось установить владельца $dropin"
+    chmod 0440 "$dropin" || die "не удалось установить права 0440 на $dropin"
+    if command -v visudo >/dev/null 2>&1 && ! visudo -cf "$dropin" >/dev/null 2>&1; then
+        die "проверка visudo -cf $dropin не прошла"
+    fi
+    info "$dropin: %wheel разрешён (0440 root:root)"
+}
+
+validate_user_home() {
+    local name=$1 home=$2 canon
+    if [[ -L $home ]]; then
+        die "home '$home' пользователя '$name' не должен быть символической ссылкой"
+    fi
+    [[ -d $home ]] || die "недопустимый home '$home' существующего пользователя '$name'"
+    canon=$(readlink -f -- "$home") ||
+        die "не удалось резолвить home '$home' пользователя '$name'"
+    if [[ $canon != /home/* || $canon == /home ]]; then
+        die "недопустимый home '$home' пользователя '$name': ожидается каталог внутри /home"
+    fi
+    if mountpoint -q "$canon"; then
+        die "home '$home' пользователя '$name' является точкой монтирования"
+    fi
+}
+
+ensure_user() {
+    local name=$USERNAME_ARG pw uid home gid groups
+    if ! getent passwd "$name" >/dev/null 2>&1; then
+        run_cmd useradd -m -G wheel -s /bin/bash "$name"
+        return 0
+    fi
+    pw=$(getent passwd "$name")
+    IFS=: read -r _ _ uid gid _ home _ <<< "$pw"
+    [[ $uid -ge 1000 ]] || die "'$name' — системный пользователь (uid=$uid), повтор недоступен"
+    validate_user_home "$name" "$home"
+    groups=" $(id -nG "$name" 2>/dev/null) "
+    if [[ $groups != *" wheel "* ]]; then
+        info "пользователь $name не состоит в wheel — добавляю"
+        run_cmd usermod -aG wheel "$name"
+    else
+        info "пользователь $name уже существует и состоит в wheel, создание пропущено"
+    fi
+}
+
+deliver_repo() {
+    [[ -d $SCRIPT_DIR ]] || die "каталог репозитория '$SCRIPT_DIR' не найден"
+    local pw home gid group repo_dst
+    if (( DRY_RUN )); then
+        home="/home/$USERNAME_ARG"
+        repo_dst="$home/archlinux"
+        info "[DRY] mkdir -p '$home'; chown '$USERNAME_ARG:$USERNAME_ARG' '$home'; chmod 0700 '$home'"
+        info "[DRY] rm -rf '$repo_dst'; cp -a '$SCRIPT_DIR' '$repo_dst'"
+        info "[DRY] chown -R '$USERNAME_ARG:$USERNAME_ARG' '$repo_dst'; rm -f '$repo_dst/.installer-chroot-armed'"
+        return 0
+    fi
+    pw=$(getent passwd "$USERNAME_ARG") || die "пользователь '$USERNAME_ARG' не найден"
+    IFS=: read -r _ _ _ gid _ home _ <<< "$pw"
+    validate_user_home "$USERNAME_ARG" "$home"
+    group=$(getent group "$gid" 2>/dev/null | cut -d: -f1)
+    [[ -n $group ]] || group=$USERNAME_ARG
+    repo_dst="$home/archlinux"
+    mkdir -p "$home" || die "не удалось создать home '$home'"
+    chown "$USERNAME_ARG:$group" "$home" || die "не удалось установить владельца '$home'"
+    chmod 0700 "$home" || die "не удалось установить права 0700 на '$home'"
+    rm -rf -- "$repo_dst" || die "не удалось очистить '$repo_dst'"
+    cp -a -- "$SCRIPT_DIR" "$repo_dst" || die "не удалось скопировать репозиторий в '$repo_dst'"
+    chown -R -- "$USERNAME_ARG:$group" "$repo_dst" ||
+        die "не удалось изменить владельца '$repo_dst'"
+    rm -f -- "$repo_dst/.installer-chroot-armed" ||
+        die "не удалось удалить маркер из '$repo_dst'"
+}
+
+configure_grub() {
+    if [[ $BOOTLOADER == none ]]; then
+        info "GRUB не устанавливается (--bootloader=none)"
+        return 0
+    fi
+    local -a missing=()
+    local cmd
+    for cmd in grub-install grub-mkconfig; do
+        command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+    done
+    if [[ $TABLE == UEFI ]]; then
+        command -v efibootmgr >/dev/null 2>&1 || missing+=(efibootmgr)
+    fi
+    if ! pacman -Qe grub >/dev/null 2>&1; then
+        missing+=("пакет grub (pacman -Qe grub)")
+    fi
+    (( ${#missing[@]} == 0 )) || die "явно выбран GRUB, но отсутствуют: ${missing[*]}"
+
+    if [[ $TABLE == UEFI ]]; then
+        if (( ! DRY_RUN )); then
+            mountpoint -q /boot/efi || die "/boot/efi не является точкой монтирования (EFI-раздел не смонтирован)"
+            local fstype
+            fstype=$(findmnt -no FSTYPE -- /boot/efi 2>/dev/null | head -n1 | tr -d '[:space:]') ||
+                die "не удалось определить FSTYPE /boot/efi"
+            [[ $fstype == vfat ]] || die "FSTYPE /boot/efi='$fstype', ожидается vfat (EFI FAT32)"
+        fi
+        if ! run_cmd grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=GRUB; then
+            warn "если efivarfs смонтирована только для чтения, выполните:"
+            warn "  mount -o remount,rw,nosuid,nodev,noexec --types efivarfs efivarfs /sys/firmware/efi/efivars"
+            die "grub-install (UEFI) завершился с ошибкой"
+        fi
+    else
+        [[ -n $GRUB_DISK ]] || die "для GRUB в BIOS не задан диск (--grub-disk)"
+        validate_disk_type GRUB_DISK "диск для GRUB"
+        run_cmd grub-install --target=i386-pc "$GRUB_DISK" ||
+            die "grub-install (BIOS) завершился с ошибкой на $GRUB_DISK"
+    fi
+
+    set_kv /etc/default/grub GRUB_TIMEOUT 3
+    set_kv /etc/default/grub GRUB_THEME '"/usr/share/grub/themes/Vimix/theme.txt"'
+    run_cmd grub-mkconfig -o /boot/grub/grub.cfg || die "grub-mkconfig завершился с ошибкой"
+}
+
+chroot_resolve_params() {
+    # Явно заданный --grub-disk проверяется до любых изменений конфигурации.
+    if [[ -n $GRUB_DISK ]]; then
+        validate_disk_type GRUB_DISK "диск для GRUB"
+    fi
+    detect_table
+    if [[ -z $BOOTLOADER ]]; then
+        if pacman -Qe grub >/dev/null 2>&1; then
+            BOOTLOADER=grub
+        else
+            BOOTLOADER=none
+        fi
+        info "загрузчик определён автоматически: $BOOTLOADER"
+    fi
+    if [[ $TABLE == BIOS && $BOOTLOADER == grub && -z $GRUB_DISK ]]; then
+        GRUB_DISK=$(parent_disk_of_mount /) ||
+            die "не удалось определить диск '/' для GRUB в BIOS; укажите --grub-disk=DEV"
+        info "диск для GRUB определён по '/': $GRUB_DISK"
+    fi
+    if [[ -z $TIMEZONE ]]; then
+        TIMEZONE=Europe/Moscow
+        info "часовой пояс по умолчанию: $TIMEZONE"
+    fi
+    validate_timezone "$TIMEZONE"
+    if [[ -z $HOSTNAME_ARG ]]; then
+        HOSTNAME_ARG=archlinux
+        info "имя хоста по умолчанию: $HOSTNAME_ARG"
+    fi
+    validate_hostname "$HOSTNAME_ARG"
+    if [[ -z $USERNAME_ARG ]]; then
+        if (( DRY_RUN )); then
+            USERNAME_ARG=user
+            info "[DRY] имя пользователя по умолчанию: $USERNAME_ARG"
+        else
+            local ans=""
+            while true; do
+                read -rp "Имя пользователя > " ans || die "имя пользователя не введено"
+                if [[ $ans =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+                    USERNAME_ARG=$ans
+                    break
+                fi
+                warn "некорректное имя пользователя '$ans'"
+            done
+        fi
+    fi
+    validate_username "$USERNAME_ARG"
+}
+
+run_chroot() {
+    require_root
+    if (( ! DRY_RUN )); then
+        [[ -f $MARKER ]] || die "маркер $MARKER отсутствует: chroot-этап запускается только из installer; не запускайте его на рабочей системе"
+    fi
+    [[ -f /etc/pacman.conf ]] || die "/etc/pacman.conf не найден (ожидается окружение arch-chroot)"
+
+    chroot_resolve_params
+
+    # Часовой пояс
+    run_cmd ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
+    if command -v hwclock >/dev/null 2>&1; then
+        run_cmd hwclock --systohc
+    else
+        warn "hwclock не найден, пропуск"
+    fi
+
+    # Локализация
+    enable_locale en_US.UTF-8
+    enable_locale ru_RU.UTF-8
+    run_cmd locale-gen
+    if (( DRY_RUN )); then
+        info "[DRY] printf 'LANG=ru_RU.UTF-8\n' > /etc/locale.conf"
+    else
+        printf 'LANG=ru_RU.UTF-8\n' > /etc/locale.conf
+    fi
+    set_kv /etc/vconsole.conf KEYMAP ru
+    set_kv /etc/vconsole.conf FONT cyr-sun16
+    # При смене раскладки консоли ArchWiki рекомендует пересобрать initramfs
+    if command -v mkinitcpio >/dev/null 2>&1; then
+        run_cmd mkinitcpio -P
+    else
+        warn "mkinitcpio не найден, пересборка initramfs пропущена"
+    fi
+
+    # Сеть
+    if (( DRY_RUN )); then
+        info "[DRY] printf '%s\n' '$HOSTNAME_ARG' > /etc/hostname"
+    else
+        printf '%s\n' "$HOSTNAME_ARG" > /etc/hostname
+    fi
+    ensure_hosts_line '^[[:space:]]*127\.0\.0\.1[[:space:]].*localhost' '127.0.0.1 localhost'
+    ensure_hosts_line '^[[:space:]]*::1[[:space:]].*localhost' '::1 localhost'
+    ensure_hosts_line "^[[:space:]]*127\\.0\\.0\\.1[[:space:]].*$HOSTNAME_ARG\\.localdomain[[:space:]]+$HOSTNAME_ARG([[:space:]]|$)" \
+        "127.0.0.1 $HOSTNAME_ARG.localdomain $HOSTNAME_ARG"
+
+    if command -v systemctl >/dev/null 2>&1; then
+        run_cmd systemctl enable NetworkManager
+    else
+        warn "systemctl не найден, пропуск"
+    fi
+
+    enable_multilib
+
+    # Пароль root
+    echo; echo
+    echo "####################"
+    echo "Пароль для root"
+    echo "####################"
+    if (( DRY_RUN )); then
+        info "[DRY] passwd (пароль root)"
+    else
+        passwd || die "не удалось установить пароль root"
+    fi
+
+    # Пользователь и доставка репозитория
+    echo; echo
+    echo "####################"
+    echo "Пользователь $USERNAME_ARG"
+    echo "####################"
+    ensure_user
+
+    echo; echo
+    echo "####################"
+    echo "Пароль для пользователя $USERNAME_ARG"
+    echo "####################"
+    if (( DRY_RUN )); then
+        info "[DRY] passwd $USERNAME_ARG"
+    else
+        passwd "$USERNAME_ARG" || die "не удалось установить пароль $USERNAME_ARG"
+    fi
+
+    deliver_repo
+    configure_sudoers
+    configure_grub
+
+    if (( ! DRY_RUN )); then
+        rm -f -- "$MARKER" || warn "не удалось удалить маркер $MARKER"
+    fi
+
+    echo; echo
+    echo "####################"
+    echo "Настройка завершена, возврат в live-этап произойдёт автоматически."
+    echo "####################"
+}
+
+banner() {
+    echo
+    echo "############################################"
+    echo "########### Arch Linux Installer ###########"
+    echo "############################################"
+    echo "Check out the Arch Linux Installation Guide"
+    echo
+}
+
+main() {
+    parse_args "$@"
+    banner
+    if (( DRY_RUN )); then
+        warn "[DRY] режим проверки: изменения не выполняются"
+    fi
+    if [[ $STAGE == chroot ]]; then
+        run_chroot
+    else
+        run_live
+    fi
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
 fi
-
-# ядро
-while [[ $kernel != "1" ]] && [[ $kernel != "2" ]] && [[ $kernel != "3" ]] && [[ $kernel != "4" ]]; do
-    echo "####################"
-    echo "Install what kernel:"
-    echo "1) linux           - Vanilla Linux kernel"
-    echo "2) linux-lts       - LTS Linux kernel"
-    echo "3) linux-zen       - Zen Linux kernel"
-    echo "4) linux-hardened  - Security-focused Linux kernel"
-    echo "####################"
-    read -rn1 -p">" kernel
-done
-echo; echo
-if [[ $kernel == "1" ]]; then
-    kernel="linux"
-elif [[ $kernel == "2" ]]; then
-    kernel="linux-lts"
-elif [[ $kernel == "3" ]]; then
-    kernel="linux-zen"
-elif [[ $kernel == "4" ]]; then
-    kernel="linux-hardened"
-else
-    kernel=""
-fi
-
-
-packages="archlinux-keyring base base-devel $kernel linux-firmware $grub networkmanager nano curl"
-# $packages - намеренное разбиение на аргументы (список пакетов)
-# shellcheck disable=SC2086
-pacstrap /mnt $packages
-
-
-# Генерация /etc/fstab
-genfstab -U /mnt >> /mnt/etc/fstab
-echo; echo
-cat /mnt/etc/fstab
-
-echo
-echo "####################"
-echo "Click any key; ctrl-c is abort"
-echo "####################"
-read -rn1 -p">"; echo
-
-# Копирование скрипта для chroot-режима
-cp -r /root/archlinux /mnt/root
-
-echo
-if [[ -n "$grub" ]] && [[ $table == "BIOS" ]] && [[ $am == "2" ]]; then
-    echo "####################"
-    echo "In chroot mode do:"
-    echo ">/root/archlinux/chroot /dev/sdX"
-    echo "where /dev/sdX - disk for install grub"
-    echo "####################"
-else
-    echo "####################"
-    echo "In chroot mode do:"
-    echo ">/root/archlinux/chroot"
-    echo "####################"
-fi
-
-# Запуск arch-chroot
-
-arch-chroot /mnt
-
-# Очистка
-rm -rf /mnt/root/archlinux
-umount -R /mnt
-
-echo; echo
-echo "####################"
-echo "Please do this:"
-echo ">poweroff   or   >reboot"
-echo "Disable flash or disk"
-echo "####################"
-echo
-echo "####################"
-echo "After reboot run your user and"
-echo "Please do this:"
-echo ">cd ~/archlinux && ./packages"
-echo "####################"
-echo "####################"
-echo
-
