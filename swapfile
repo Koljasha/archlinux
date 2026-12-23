@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Идемпотентное создание swap-файла; атомарная запись в fstab
+# Отдельный скрипт создания swap-файла (при отсутствии swap-раздела):
+# выбор размера, идемпотентное включение swap, атомарная запись в fstab.
 
 set -Eeuo pipefail
 
@@ -9,10 +10,109 @@ die() {
     exit 1
 }
 
-(( EUID == 0 )) || die "нужны права root: запустите скрипт через sudo"
+usage() {
+    cat <<'EOF'
+Использование: swapfile [--size=SIZE | --size SIZE] [--dry-run] [--help]
+
+Создаёт /swapfile, если его ещё нет, включает swap и добавляет запись в /etc/fstab.
+Если /swapfile уже существует, размер не меняется (существующий файл не пересоздаётся).
+
+  --size=SIZE, --size SIZE  размер swap-файла (например 512M, 2G; минимум 256M,
+                            максимум 64G; по умолчанию запрашивается интерактивно)
+  --dry-run                 показать план без изменений и без запросов
+  -h, --help                показать эту справку
+
+Без --size и --dry-run размер запрашивается построчно (пустой ответ = 4G),
+затем требуется подтверждение 1) yes / 2) no.
+EOF
+}
+
+DRY_RUN=0
+SIZE_ARG=""
+while (( $# > 0 )); do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        --size=*)
+            SIZE_ARG="${1#--size=}"
+            [[ -n "$SIZE_ARG" ]] || die "флаг --size= требует непустое значение (например --size=2G)"
+            shift
+            ;;
+        --size)
+            shift
+            if (( $# == 0 )) || [[ -z "$1" ]]; then
+                die "флаг --size требует непустое значение (например --size=2G)"
+            fi
+            SIZE_ARG="$1"
+            shift
+            ;;
+        *)
+            die "неизвестный аргумент: $1 (см. --help)"
+            ;;
+    esac
+done
+
+DEFAULT_SIZE="${SWAP_SIZE:-4G}"
+MIN_SIZE_MB=256
+MAX_SIZE_MB=65536
+RESERVE_MB=128
+
+SIZE_MB=0
+SIZE_NORM=""
+
+# Нормализация размера: положительное целое + M/G (без учёта регистра).
+validate_size() {
+    local raw="$1" upper num unit mb
+    upper="${raw^^}"
+    if [[ ! "$upper" =~ ^([0-9]+)([MG])$ ]]; then
+        die "некорректный размер '$raw': укажите положительное целое с суффиксом M или G (например 512M, 2G)"
+    fi
+    num="${BASH_REMATCH[1]}"
+    unit="${BASH_REMATCH[2]}"
+    (( ${#num} <= 9 )) || die "некорректный размер '$raw': число слишком велико"
+    num="$((10#$num))"
+    (( num > 0 )) || die "некорректный размер '$raw': размер должен быть положительным"
+    if [[ "$unit" == "G" ]]; then
+        (( num <= MAX_SIZE_MB / 1024 )) || \
+            die "размер '$raw' больше максимального $((MAX_SIZE_MB / 1024))G"
+        mb=$((num * 1024))
+    else
+        mb=$num
+    fi
+    (( mb >= MIN_SIZE_MB )) || die "размер '$raw' меньше минимального ${MIN_SIZE_MB}M"
+    (( mb <= MAX_SIZE_MB )) || die "размер '$raw' больше максимального $((MAX_SIZE_MB / 1024))G"
+    SIZE_MB="$mb"
+    if (( mb % 1024 == 0 )); then
+        SIZE_NORM="$((mb / 1024))G"
+    else
+        SIZE_NORM="${mb}M"
+    fi
+}
+
+check_free_space() {
+    local avail need
+    avail="$(df -Pm / | awk 'NR == 2 { print $4 }')" || \
+        die "не удалось проверить свободное место на /"
+    [[ "$avail" =~ ^[0-9]+$ ]] || die "не удалось определить свободное место на /"
+    need=$((SIZE_MB + RESERVE_MB))
+    (( avail >= need )) || \
+        die "недостаточно свободного места на /: доступно ${avail}M, нужно ${need}M (${SIZE_NORM} + запас ${RESERVE_MB}M)"
+    echo "свободно на /: ${avail}M (нужно ${need}M)"
+}
+
+validate_size "$DEFAULT_SIZE"
+
+if (( DRY_RUN == 0 )); then
+    (( EUID == 0 )) || die "нужны права root: запустите скрипт через sudo"
+fi
 
 SWAPFILE="${SWAPFILE:-/swapfile}"
-SWAP_SIZE="${SWAP_SIZE:-4G}"
 FSTAB="/etc/fstab"
 FSTAB_ENTRY="${SWAPFILE}   none    swap    defaults    0 0"
 
@@ -93,7 +193,51 @@ append_fstab_atomic() {
     FSTAB_TMP=""
 }
 
+note_size_ignored() {
+    if [[ -n "$SIZE_ARG" ]]; then
+        echo "существующий swap-файл не пересоздаётся: --size=$SIZE_ARG проигнорирован"
+    fi
+}
+
+# Выбор размера только при создании нового файла.
+choose_size() {
+    local answer
+    if [[ -n "$SIZE_ARG" ]]; then
+        validate_size "$SIZE_ARG"
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        validate_size "$DEFAULT_SIZE"
+        echo "размер не указан, используется по умолчанию: $SIZE_NORM"
+        return 0
+    fi
+    [[ -t 0 ]] || die "для запроса размера нужен TTY; укажите --size=SIZE или --dry-run"
+    printf 'Размер swap-файла [%s]: ' "$DEFAULT_SIZE"
+    answer=""
+    IFS= read -r answer || die "ввод прерван (EOF): укажите --size=SIZE"
+    [[ -n "$answer" ]] || answer="$DEFAULT_SIZE"
+    validate_size "$answer"
+}
+
+confirm_creation() {
+    local confirm=""
+    echo
+    echo "####################"
+    echo "Создание swap-файла: $SWAPFILE"
+    echo "Размер: $SIZE_NORM"
+    echo "Запись в $FSTAB: $FSTAB_ENTRY"
+    echo "1) yes"
+    echo "2) no"
+    echo "####################"
+    IFS= read -r -p"> " confirm || die "ввод прерван (EOF): отменено"
+    if [[ "$confirm" != "1" ]]; then
+        echo "Отменено, изменения не вносились."
+        exit 0
+    fi
+}
+
 if is_swap_active; then
+    note_size_ignored
     echo "swap уже активен: $SWAPFILE"
 elif [[ -L "$SWAPFILE" || -e "$SWAPFILE" ]]; then
     if [[ ! -f "$SWAPFILE" ]]; then
@@ -103,14 +247,35 @@ elif [[ -L "$SWAPFILE" || -e "$SWAPFILE" ]]; then
     if [[ "$swap_type" != "swap" ]]; then
         die "$SWAPFILE уже существует и не является swap-файлом; не перезаписываю"
     fi
-    chmod 0600 -- "$SWAPFILE" || die "не удалось выставить права 0600 на $SWAPFILE"
-    swapon "$SWAPFILE" || die "не удалось включить swap: $SWAPFILE"
-    added_swap=1
+    if (( DRY_RUN )); then
+        note_size_ignored
+        echo "план: включить swap на существующем файле $SWAPFILE и проверить запись в $FSTAB"
+    else
+        note_size_ignored
+        chmod 0600 -- "$SWAPFILE" || die "не удалось выставить права 0600 на $SWAPFILE"
+        swapon "$SWAPFILE" || die "не удалось включить swap: $SWAPFILE"
+        added_swap=1
+    fi
 else
+    choose_size
+    check_free_space
+    if (( DRY_RUN )); then
+        echo
+        echo "####################"
+        echo "План (--dry-run, изменения не вносятся):"
+        echo "  fallocate -l $SIZE_NORM $SWAPFILE"
+        echo "  chmod 0600 $SWAPFILE"
+        echo "  mkswap -U clear --file $SWAPFILE"
+        echo "  swapon $SWAPFILE"
+        echo "  добавить в $FSTAB (если записи нет): $FSTAB_ENTRY"
+        echo "####################"
+        exit 0
+    fi
+    confirm_creation
     # Файл может остаться при сбое fallocate — помечаем созданным до вызова.
     created_file=1
-    fallocate -l "$SWAP_SIZE" "$SWAPFILE" || \
-        { rollback; die "не удалось создать файл $SWAPFILE размером $SWAP_SIZE"; }
+    fallocate -l "$SIZE_NORM" "$SWAPFILE" || \
+        { rollback; die "не удалось создать файл $SWAPFILE размером $SIZE_NORM"; }
     chmod 0600 -- "$SWAPFILE" || { rollback; die "не удалось выставить права 0600 на $SWAPFILE"; }
     mkswap -U clear --file "$SWAPFILE" || { rollback; die "не удалось создать swap-разметку на $SWAPFILE"; }
     swapon "$SWAPFILE" || { rollback; die "не удалось включить swap: $SWAPFILE"; }
@@ -122,8 +287,12 @@ fstab_has_entry || fstab_status=$?
 if (( fstab_status == 0 )); then
     echo "fstab уже содержит запись для $SWAPFILE; пропуск"
 elif (( fstab_status == 1 )); then
-    append_fstab_atomic
-    echo "запись добавлена в $FSTAB: $FSTAB_ENTRY"
+    if (( DRY_RUN )); then
+        echo "план: добавить запись в $FSTAB: $FSTAB_ENTRY"
+    else
+        append_fstab_atomic
+        echo "запись добавлена в $FSTAB: $FSTAB_ENTRY"
+    fi
 else
     rollback
     die "не удалось прочитать $FSTAB"
