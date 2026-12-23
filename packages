@@ -22,7 +22,7 @@ UPGRADE=auto               # auto | force | never
 REBOOT=0
 DRIVERS_ARG=""
 DE_ARG=""
-username=${USER:-$(id -un)}
+username=""
 SCRIPT_DIR=""
 WORK_DIR=""
 RENDER_COUNTER=0
@@ -56,7 +56,10 @@ usage() {
                              follow — писать через симлинк, сохраняя его
   --upgrade / --no-upgrade   принудительно pacman -Syu / пропустить обновление
                              (по умолчанию: новая система -> -Syu, рабочая -> пропуск)
-  --driver=1|2|3|4|пакет     видеодрайвер (без флага — интерактивный вопрос)
+                             --config-policy=keep также запрещает добавление
+                             недостающих строк в /etc/hosts
+  --driver=other|1|2|3|4|пакет
+                             видеодрайвер (other = xf86-video-fbdev; без флага — вопрос)
   --de=1..13|имя             рабочее окружение (без флага — интерактивный вопрос)
   --reboot                   перезагрузить систему в конце
   --help                     эта справка
@@ -83,8 +86,8 @@ parse_args() {
             --no-upgrade) UPGRADE=never ;;
             --driver=*)
                 val=${arg#*=}
-                [[ $val =~ ^([1-4]|xf86-video-[a-z0-9_-]+)$ ]] \
-                    || die "неизвестное значение --driver: $val"
+                [[ $val =~ ^(other|[1-4]|xf86-video-[a-z0-9_-]+)$ ]] \
+                    || die "неизвестное значение --driver: $val (other|1..4|xf86-video-*)"
                 DRIVERS_ARG=$val ;;
             --de=*)
                 val=${arg#*=}
@@ -98,6 +101,42 @@ parse_args() {
             *) die "неизвестный аргумент: $arg (см. --help)" ;;
         esac
     done
+}
+
+# Имя текущего пользователя берём только из id -un, сверяя с getent passwd и UID.
+# $USER не используется (может быть подменён окружением).
+detect_username() {
+    local u uid_now passwd_uid
+    u=$(id -un 2>/dev/null) || die "не удалось определить имя пользователя через id -un"
+    [[ $u =~ ^[a-z_][a-z0-9_-]*$ ]] \
+        || die "недопустимое имя пользователя '$u' (ожидается ^[a-z_][a-z0-9_-]*$)"
+    [[ $u != root ]] || die "скрипт запускается обычным пользователем, не root"
+    uid_now=$(id -u 2>/dev/null) || die "не удалось определить UID"
+    passwd_uid=$(getent passwd "$u" 2>/dev/null | cut -d: -f3) \
+        || die "пользователь '$u' не найден в getent passwd"
+    [[ -n $passwd_uid && $passwd_uid == "$uid_now" ]] \
+        || die "имя '$u' и UID $uid_now не совпадают с getent passwd ($passwd_uid)"
+    username=$u
+}
+
+# Проверка sudoers-файла перед установкой (если visudo доступен).
+validate_sudoers_file() {
+    local file=$1
+    if command -v visudo >/dev/null 2>&1; then
+        visudo -cf "$file" >/dev/null 2>&1 \
+            || die "некорректный sudoers-файл (visudo -cf): $file"
+    else
+        warn "visudo не найден: синтаксис sudoers не проверен для $file"
+    fi
+}
+
+# В --dry-run не запрашиваем пароль sudo: только sudo -n для чтения root-файлов.
+sudo() {
+    if (( DRY_RUN )); then
+        command sudo -n "$@" 2>/dev/null
+    else
+        command sudo "$@"
+    fi
 }
 
 # Обёртки для мутирующих команд
@@ -248,36 +287,49 @@ mode_matches() {
 }
 
 # Проверка/исправление прав пользовательского пути без перезаписи содержимого.
+# Более строгие существующие права не ослабляются.
 check_user_mode() {
     local dst=$1 want=$2 cur
     cur=$(stat -c %a -- "$dst" 2>/dev/null) || return 0
-    if ! mode_matches "$cur" "$want"; then
-        if (( DRY_RUN )); then
-            info "[DRY] [MODE] $dst ($cur -> $want)"
-        else
-            chmod "$want" -- "$dst" || die "не удалось поправить права: $dst"
-            info "[MODE] $dst ($cur -> $want)"
-        fi
+    if mode_matches "$cur" "$want"; then
+        return 0
+    fi
+    if (( (8#$cur & ~8#$want & 8#7777) == 0 )) \
+       || (( (8#$want & ~8#$cur & 8#7777) != 0 )); then
+        info "[MODE] $dst: сохраняю права $cur (переход к $want не ужесточает доступ)"
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        info "[DRY] [MODE] $dst ($cur -> $want)"
+    else
+        chmod "$want" -- "$dst" || die "не удалось поправить права: $dst"
+        info "[MODE] $dst ($cur -> $want)"
     fi
 }
 
 # Проверка/исправление прав и владельца root-пути без перезаписи содержимого.
+# Более строгие существующие права не ослабляются.
 check_root_mode() {
     local dst=$1 want=$2 owner=$3 cur_mode cur_owner
     cur_mode=$(sudo stat -c %a -- "$dst" 2>/dev/null) || return 0
     cur_owner=$(sudo stat -c %U:%G -- "$dst" 2>/dev/null) || return 0
     if ! mode_matches "$cur_mode" "$want"; then
-        if (( DRY_RUN )); then
+        if (( (8#$cur_mode & ~8#$want & 8#7777) == 0 )) \
+           || (( (8#$want & ~8#$cur_mode & 8#7777) != 0 )); then
+            info "[MODE] $dst: сохраняю права $cur_mode (переход к $want не ужесточает доступ)"
+        elif (( DRY_RUN )); then
             info "[DRY] [MODE] $dst ($cur_mode -> $want)"
         else
-            sudo_run_soft chmod "$want" -- "$dst" && info "[MODE] $dst ($cur_mode -> $want)"
+            sudo_run chmod "$want" -- "$dst" || die "не удалось поправить права: $dst"
+            info "[MODE] $dst ($cur_mode -> $want)"
         fi
     fi
     if [[ $cur_owner != "$owner" ]]; then
         if (( DRY_RUN )); then
             info "[DRY] [MODE] $dst ($cur_owner -> $owner)"
         else
-            sudo_run_soft chown "$owner" -- "$dst" && info "[MODE] $dst ($cur_owner -> $owner)"
+            sudo_run chown "$owner" -- "$dst" || die "не удалось поправить владельца: $dst"
+            info "[MODE] $dst ($cur_owner -> $owner)"
         fi
     fi
 }
@@ -363,10 +415,11 @@ confirm_diff() {
     echo "  R) заменить этот файл (с резервной копией .bak)"
     echo "  A) заменить все отличающиеся файлы"
     echo "  S) оставить все отличающиеся файлы"
-    if read -rt 30 -rn1 -p "Выбор [K/R/A/S]: " answer; then
-        :
+    if ! IFS= read -rt 30 -p "Выбор [K/R/A/S]: " answer; then
+        echo
+        warn "EOF/таймаут при запросе -> K (оставляю): $dst"
+        return 1
     fi
-    echo
     case "${answer,,}" in
         r)
             return 0 ;;
@@ -378,8 +431,11 @@ confirm_diff() {
             CONFIG_POLICY=keep
             info "[KEEP] сохранение всех отличающихся файлов включено"
             return 1 ;;
+        k|"")
+            warn "K / пустой ввод -> оставляю: $dst"
+            return 1 ;;
         *)
-            warn "пустой ввод / таймаут / неизвестный ответ -> K (оставляю): $dst"
+            warn "неизвестный ответ '$answer' -> K (оставляю): $dst"
             return 1 ;;
     esac
 }
@@ -400,10 +456,10 @@ prompt_replace() {
 # Рендеринг шаблонов перед сравнением/установкой.
 # Результат: RENDERED_SRC (путь к исходнику или временному файлу), RENDER_MODE.
 render_source() {
-    local src=$1 norm=${2:-} tmp esc_u
+    local src=$1 norm=${2:-} tmp tmp_new esc_u expr
     [[ $src == /* ]] && norm=$src || norm="$SCRIPT_DIR/$src"
     RENDERED_SRC=$src
-    RENDER_MODE=$(stat -c %a -- "$src")
+    RENDER_MODE=$(stat -c %a -- "$src") || die "не удалось получить права: $src"
     esc_u=${username//\\/\\\\}
     esc_u=${esc_u//&/\\&}
     esc_u=${esc_u//\//\\/}
@@ -411,16 +467,24 @@ render_source() {
         "$SCRIPT_DIR/config/plank/dock1/launchers/terminator.dockitem"|\
         "$SCRIPT_DIR/files/sudo/sudo_"*|\
         "$SCRIPT_DIR/files/username")
-            RENDER_COUNTER=$((RENDER_COUNTER + 1))
-            tmp="$WORK_DIR/render.$RENDER_COUNTER"
-            sed "s/username/$esc_u/g" -- "$src" > "$tmp"
-            RENDERED_SRC=$tmp ;;
+            expr="s/username/$esc_u/g" ;;
         "$SCRIPT_DIR/config/vim/colors.vim")
-            RENDER_COUNTER=$((RENDER_COUNTER + 1))
-            tmp="$WORK_DIR/render.$RENDER_COUNTER"
-            sed 's/desert/PaperColor/' -- "$src" > "$tmp"
-            RENDERED_SRC=$tmp ;;
+            expr='s/desert/PaperColor/' ;;
+        *) return 0 ;;
     esac
+    RENDER_COUNTER=$((RENDER_COUNTER + 1))
+    tmp="$WORK_DIR/render.$RENDER_COUNTER"
+    tmp_new="$tmp.next"
+    if ! sed "$expr" -- "$src" > "$tmp_new"; then
+        rm -f -- "$tmp_new"
+        die "не удалось отрендерить $src"
+    fi
+    if [[ -s $src && ! -s $tmp_new ]]; then
+        rm -f -- "$tmp_new"
+        die "рендер $src дал пустой файл"
+    fi
+    mv -f -- "$tmp_new" "$tmp" || die "не удалось сохранить рендер $src"
+    RENDERED_SRC=$tmp
 }
 
 # Установка пользовательского файла.
@@ -580,6 +644,9 @@ install_root_file() {
     [[ -f $src ]] || { warn "нет исходного файла: $src"; LAST_ACTION="SKIP"; return 0; }
     render_source "$src"
     rendered=$RENDERED_SRC
+    case "$dst" in
+        /etc/sudoers|/etc/sudoers.d/*) validate_sudoers_file "$rendered" ;;
+    esac
     if [[ -z $mode ]]; then
         case "$dst" in
             /etc/sudoers.d/*|*/sudoers) mode=0440 ;;
@@ -652,6 +719,12 @@ install_root_file() {
         # Пишем через симлинк в его реальную цель, сохраняя сам симлинк
         if ! real_dst=$(sudo readlink -f -- "$dst" 2>/dev/null) || [[ -z $real_dst ]]; then
             warn "не удалось разрешить root-симлинк: $dst"
+            SYMLINK_MODE=normal
+            LAST_ACTION="SKIP"
+            return 0
+        fi
+        if sudo test -e "$real_dst" && ! sudo test -f "$real_dst"; then
+            warn "пропуск (root-цель симлинка не обычный файл): $dst -> $real_dst"
             SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
@@ -730,7 +803,7 @@ install_root_file() {
 
 # Рекурсивная установка каталога конфигов без удаления лишних файлов.
 install_config_tree() {
-    local src=$1 dst=$2 file rel
+    local src=$1 dst=$2 file rel sym_mode real_dst
     local -a files
     SYMLINK_MODE=normal
     BACKUP_PATH=""
@@ -742,7 +815,8 @@ install_config_tree() {
             LAST_ACTION="SKIP"
             return 0
         fi
-        if [[ $SYMLINK_MODE == replace_target ]]; then
+        sym_mode=$SYMLINK_MODE
+        if [[ $sym_mode == replace_target ]]; then
             if (( DRY_RUN )); then
                 info "[COPY] $dst (замена симлинка каталогом)"
             else
@@ -753,12 +827,32 @@ install_config_tree() {
             fi
         fi
         SYMLINK_MODE=normal
+    else
+        sym_mode=normal
     fi
     if (( ! DRY_RUN )); then
-        if [[ ! -e $dst && ! -L $dst ]]; then
+        if [[ $sym_mode == follow && -L $dst ]]; then
+            # Висячий симлинк каталога: создаём/разрешаем целевую директорию
+            if ! real_dst=$(readlink -f -- "$dst") || [[ -z $real_dst ]]; then
+                warn "не удалось разрешить симлинк: $dst"
+                LAST_ACTION="SKIP"
+                return 1
+            fi
+            if [[ -e $real_dst && ! -d $real_dst ]]; then
+                warn "цель симлинка не каталог: $dst -> $real_dst"
+                LAST_ACTION="SKIP"
+                return 1
+            fi
+            mkdir -p -- "$(dirname -- "$real_dst")" || die "не удалось создать каталог: $real_dst"
+            install -d -m 755 -- "$real_dst" || die "не удалось создать каталог: $real_dst"
+        elif [[ ! -e $dst && ! -L $dst ]]; then
             run install -d -m 755 -- "$dst"
         elif [[ -d $dst ]]; then
             check_user_mode "$dst" 755
+        else
+            warn "не каталог: $dst"
+            LAST_ACTION="SKIP"
+            return 1
         fi
     fi
     mapfile -d '' -t files < <(find "$src" -type f -print0 | sort -z)
@@ -782,10 +876,18 @@ edit_root_with_sed() {
     tmp=$(mktemp "$WORK_DIR/root-edit.XXXXXX") || die "не удалось создать временный файл"
     # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
     sudo cat -- "$dst" > "$tmp" || die "не удалось прочитать: $dst"
-    local expr
+    local expr next was_nonempty=0
+    [[ -s $tmp ]] && was_nonempty=1
     for expr in "$@"; do
-        sed -i -e "$expr" -- "$tmp"
+        next="$tmp.next"
+        sed -e "$expr" -- "$tmp" > "$next" \
+            || { rm -f -- "$tmp" "$next"; die "не удалось применить патч к $dst"; }
+        mv -f -- "$next" "$tmp" || die "не удалось сохранить патч для $dst"
     done
+    if (( was_nonempty )) && [[ ! -s $tmp ]]; then
+        rm -f -- "$tmp"
+        die "патч $dst дал пустой файл"
+    fi
     install_root_file "$tmp" "$dst" "$mode"
 }
 
@@ -797,9 +899,18 @@ link_user() {
     BACKUP_PATH=""
     LAST_ACTION="NONE"
     link_dir=$(dirname -- "$link")
-    # Проверяем родительский путь: сам link может быть управляемым симлинком
-    if check_user_symlinks "$link_dir"; then
-        if ! handle_user_symlink "$link"; then
+    # Проверяем полный путь: сам link может быть симлинком, а родитель — симлинк каталога
+    if check_user_symlinks "$link"; then
+        if (( LINK_IS_TARGET )); then
+            case "$SYMLINK_POLICY" in
+                skip)
+                    warn "пропуск (симлинк): $link -> $LINK_HIT (SYMLINK_POLICY=skip)"
+                    SYMLINK_MODE=normal
+                    LAST_ACTION="SKIP"
+                    return 0 ;;
+                follow|replace) : ;;  # разрешаем обновить саму управляемую ссылку
+            esac
+        elif ! handle_user_symlink "$link"; then
             SYMLINK_MODE=normal
             LAST_ACTION="SKIP"
             return 0
@@ -842,6 +953,16 @@ link_user() {
         return 0
     fi
     if [[ -e $link ]]; then
+        if [[ -d $link ]]; then
+            warn "пропуск (каталог, не заменяю симлинком): $link"
+            LAST_ACTION="SKIP"
+            return 0
+        fi
+        if ! [[ -f $link ]]; then
+            warn "пропуск (не обычный файл, не заменяю симлинком): $link"
+            LAST_ACTION="SKIP"
+            return 0
+        fi
         info "[DIFF] $link — обычный файл, нужно: $target"
         if ! confirm_diff "$link"; then
             if (( DRY_RUN )); then
@@ -896,7 +1017,7 @@ ensure_git_clone() {
             replace_target)
                 if (( LINK_IS_TARGET )); then
                     if (( DRY_RUN )); then
-                        info "[CLONE] $url -> $dest (замена симлинка каталогом)"
+                        info "[DRY] [CLONE] $url -> $dest (замена симлинка каталогом)"
                     else
                         make_backup_name "$dest"
                         run cp -a -- "$dest" "$BACKUP_PATH"
@@ -918,7 +1039,7 @@ ensure_git_clone() {
         return 0
     fi
     if (( DRY_RUN )); then
-        info "[CLONE] $url -> $dest"
+        info "[DRY] [CLONE] $url -> $dest"
         return 0
     fi
     tmp=$(mktemp -d "$WORK_DIR/clone.XXXXXX") || die "не удалось создать временный каталог"
@@ -929,33 +1050,23 @@ ensure_git_clone() {
     CLONE_CREATED=1
 }
 
-# Удаление ~/.profile только если он совпадает с эталонным файлом.
-remove_if_same() {
-    local dst=$1 src=$2 rendered
-    render_source "$src"
-    rendered=$RENDERED_SRC
-    if [[ ! -e $dst || -L $dst ]]; then
-        return 0
-    fi
-    if [[ -f $dst ]] && cmp -s -- "$rendered" "$dst"; then
-        run rm -f -- "$dst"
-        info "[REMOVE] $dst (совпадает с $src)"
-    else
-        warn "файл отличается от $src, не удаляю: $dst"
-    fi
-}
-
 # Установка key=value в файл без дублирования и без потери остальных строк.
 set_kv() {
     local file=$1 key=$2 val=$3 tmp
-    tmp="$WORK_DIR/kv.$(stat -c %i -- "$file").tmp"
-    awk -v k="$key" -v v="$val" '
+    tmp=$(mktemp "$(dirname -- "$file")/.kv.XXXXXX") || die "не удалось создать временный файл"
+    if ! awk -v k="$key" -v v="$val" '
         $0 ~ "^" k "=" { if (!found) { print k "=" v; found=1 } next }
         { print }
         END { if (!found) print k "=" v }
-    ' "$file" > "$tmp"
-    cat -- "$tmp" > "$file"
-    rm -f -- "$tmp"
+    ' "$file" > "$tmp"; then
+        rm -f -- "$tmp"
+        die "не удалось сформировать $file"
+    fi
+    if [[ -s $file && ! -s $tmp ]]; then
+        rm -f -- "$tmp"
+        die "обработка $file дала пустой файл"
+    fi
+    mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; die "не удалось записать $file"; }
 }
 
 # Безопасное создание каталога в $HOME с заданной маской (если его нет)
@@ -964,11 +1075,14 @@ ensure_home_dir() {
     ensure_user_dir "$dir" "$mode" || warn "пропуск каталога: $dir"
 }
 
-# Добавление строки в /etc/hosts только если её ещё нет
+# Добавление строки в /etc/hosts только если её ещё нет.
+# Явная политика keep запрещает даже добавление недостающих строк.
 ensure_hosts_line() {
     local pattern=$1 line=$2
     if sudo grep -Eq "$pattern" /etc/hosts 2>/dev/null; then
         info "[ROOT SAME] /etc/hosts: $line"
+    elif [[ $CONFIG_POLICY == keep ]]; then
+        info "[KEEP] по политике keep: /etc/hosts: $line (не добавляю)"
     elif (( DRY_RUN )); then
         info "[DRY] [ROOT APPEND] /etc/hosts: $line"
     else
@@ -1012,11 +1126,31 @@ install_badge() {
         "/usr/share/icons/hicolor/scalable/places/${name}_badge-symbolic.svg" 0644
 }
 
+# Удаление всех устаревших правил UFW на порт 5900/tcp без запросов на stdin.
+remove_vnc_ufw_rules() {
+    local numbers n
+    # Старое широкое правило; --force отключает скрытый запрос подтверждения
+    sudo ufw --force delete allow 5900/tcp </dev/null >/dev/null 2>&1 || true
+    # Прочие правила (другие CIDR, дубликаты) — по номерам, в обратном порядке
+    numbers=$(sudo ufw status numbered 2>/dev/null \
+        | awk '/(^|[^0-9])5900([^0-9]|$)/ {
+            if (match($0, /\[[[:space:]]*[0-9]+\]/)) {
+                s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s); print s
+            }
+        }' | sort -rn) || numbers=""
+    for n in $numbers; do
+        sudo_run_soft ufw --force delete "$n" </dev/null
+    done
+}
+
 main() {
     parse_args "$@"
 
     (( EUID != 0 )) || die "скрипт запускается обычным пользователем, не root"
-    username=${USER:-$(id -un)}
+    detect_username
+    if (( DRY_RUN )) && ! command sudo -n true >/dev/null 2>&1; then
+        warn "режим --dry-run: sudo без пароля недоступен; для точной проверки root-файлов выполните 'sudo -v' перед запуском"
+    fi
     SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
     cd "$SCRIPT_DIR" || die "не удалось перейти в каталог скрипта: $SCRIPT_DIR"
     [[ -f packages ]] || die "каталог скрипта не содержит packages"
@@ -1043,8 +1177,10 @@ main() {
     elif [[ ! -t 0 ]]; then
         die "для подтверждения нужен TTY (или запустите с --dry-run)"
     else
-        read -rn1 -p "Продолжить? 1) да, другое) нет > " confirm || confirm=""
-        echo
+        if ! IFS= read -r -p "Продолжить? 1) да, другое) нет > " confirm; then
+            echo
+            die "EOF при подтверждении запуска"
+        fi
         if [[ $confirm != "1" ]]; then
             echo "Отменено, изменения не вносились."
             exit 0
@@ -1058,10 +1194,10 @@ main() {
     echo; echo
 
     # Локализация и сеть
-    printf 'LANG=ru_RU.UTF-8\n' > "$WORK_DIR/locale.conf"
+    printf 'LANG=ru_RU.UTF-8\n' > "$WORK_DIR/locale.conf" || die "не удалось подготовить locale.conf"
     install_root_file "$WORK_DIR/locale.conf" /etc/locale.conf 0644
 
-    printf 'archlinux\n' > "$WORK_DIR/hostname"
+    printf 'archlinux\n' > "$WORK_DIR/hostname" || die "не удалось подготовить hostname"
     install_root_file "$WORK_DIR/hostname" /etc/hostname 0644
 
     # /etc/vconsole.conf: сохраняем остальные строки (например, XKB/*)
@@ -1070,7 +1206,7 @@ main() {
         sudo cat -- /etc/vconsole.conf > "$WORK_DIR/vconsole.conf" \
             || die "не удалось прочитать /etc/vconsole.conf"
     else
-        : > "$WORK_DIR/vconsole.conf"
+        : > "$WORK_DIR/vconsole.conf" || die "не удалось подготовить vconsole.conf"
     fi
     set_kv "$WORK_DIR/vconsole.conf" KEYMAP ru
     set_kv "$WORK_DIR/vconsole.conf" FONT cyr-sun16
@@ -1087,17 +1223,48 @@ main() {
         's/^#Color/Color/' \
         's/^#ParallelDownloads/ParallelDownloads/'
 
-    # Таймаут sudo (без дублирования)
-    if ! sudo grep -Eq '^Defaults[[:space:]]+timestamp_timeout=30([[:space:]]|$)' /etc/sudoers 2>/dev/null; then
-        if (( DRY_RUN )); then
-            info "[DRY] [ROOT APPEND] /etc/sudoers: Defaults timestamp_timeout=30"
-        else
-            printf 'Defaults timestamp_timeout=30\n' | sudo tee -a /etc/sudoers >/dev/null \
-                || die "не удалось добавить timestamp_timeout в /etc/sudoers"
-            info "[ROOT APPEND] /etc/sudoers: Defaults timestamp_timeout=30"
-        fi
+    # Таймаут sudo (без дублирования; атомарно + visudo -cf)
+    local sudoers_work="$WORK_DIR/sudoers"
+    if sudo test -f /etc/sudoers || sudo test -L /etc/sudoers; then
+        # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
+        sudo cat -- /etc/sudoers > "$sudoers_work" || die "не удалось прочитать /etc/sudoers"
     else
+        : > "$sudoers_work" || die "не удалось подготовить sudoers"
+    fi
+    if grep -Eq '^Defaults[[:space:]]+timestamp_timeout=30([[:space:]]|$)' -- "$sudoers_work"; then
         info "[ROOT SAME] /etc/sudoers: timestamp_timeout=30"
+    else
+        printf 'Defaults timestamp_timeout=30\n' >> "$sudoers_work" \
+            || die "не удалось подготовить /etc/sudoers"
+        validate_sudoers_file "$sudoers_work"
+        install_root_file "$sudoers_work" /etc/sudoers 0440
+    fi
+
+    # Статический mirrorlist вместо reflector — до любого pacman -S / -Syu
+    install_root_file files/pacman/mirrorlist /etc/pacman.d/mirrorlist 0644
+
+    # Определение новой / уже рабочей системы по маркеру завершённого запуска
+    # и отсутствию уже управляемых конфигов (маркер не пишется при --dry-run).
+    local marker="$HOME/.local/state/nafmanos-packages.done"
+    local is_fresh=0
+    if [[ ! -f $marker && ! -f "$HOME/.config/fish/config.fish" && ! -d "$HOME/.config/niri" ]]; then
+        is_fresh=1
+        info "Обнаружена новая система (нет $marker и управляемых конфигов)"
+    else
+        info "Обнаружена рабочая система: конфиги не перезаписываются без запроса"
+    fi
+
+    # Обновление системы до всех pacman -S
+    local do_upgrade=0
+    case "$UPGRADE" in
+        force) do_upgrade=1 ;;
+        never) do_upgrade=0 ;;
+        auto)  (( is_fresh )) && do_upgrade=1 ;;
+    esac
+    if (( do_upgrade )); then
+        sudo_run pacman -Syu --noconfirm || die "pacman -Syu завершился ошибкой"
+    else
+        info "[SKIP] pacman -Syu пропущен (рабочая система или --no-upgrade; для обновления: --upgrade)"
     fi
 
     # Микрокод и утилиты для зеркал
@@ -1117,7 +1284,7 @@ main() {
         if [[ $filesystem == btrfs ]]; then
             sudo_run pacman -S --needed --noconfirm grub-btrfs inotify-tools
         fi
-        if [[ $LAST_ACTION == REPLACE ]] || ! sudo test -f /boot/grub/grub.cfg; then
+        if [[ $LAST_ACTION == REPLACE || $LAST_ACTION == DIFF ]] || ! sudo test -f /boot/grub/grub.cfg; then
             sudo_run grub-mkconfig -o /boot/grub/grub.cfg
         else
             info "[SAME] /boot/grub/grub.cfg пересоздание не требуется"
@@ -1145,10 +1312,11 @@ main() {
         echo "2) xf86-video-amdgpu     -> for AMD"
         echo "3) xf86-video-nouveau    -> for nVidea"
         echo "4) xf86-video-ati        -> for ATI"
-        echo "other) xf86-video-fbdev  -> other driver"
+        echo "other) xf86-video-fbdev  -> other driver (или имя пакета xf86-video-*)"
         echo "####################"
-        read -rn1 -p "> " drivers_choice || drivers_choice=""
-        echo
+        if ! IFS= read -r -p "> " drivers_choice; then
+            die "EOF при выборе видеодрайвера (укажите --driver)"
+        fi
     else
         warn "нет TTY и не указан --driver: использую xf86-video-fbdev"
         drivers_choice="other"
@@ -1158,8 +1326,10 @@ main() {
         2) drivers="xf86-video-amdgpu" ;;
         3) drivers="xf86-video-nouveau" ;;
         4) drivers="xf86-video-ati" ;;
-        xf86-video-*) drivers=$drivers_choice ;;
-        *) drivers="xf86-video-fbdev" ;;
+        other) drivers="xf86-video-fbdev" ;;
+        xf86-video-[a-z0-9_-]*) drivers=$drivers_choice ;;
+        *) warn "неизвестный выбор драйвера '$drivers_choice' — использую xf86-video-fbdev"
+           drivers="xf86-video-fbdev" ;;
     esac
 
     # Проверка ядра для установки headers
@@ -1179,11 +1349,8 @@ main() {
         warn "нет интерактивного выбора DE при --dry-run: использую koljasha_wm"
         de_choice="1"
     elif [[ -t 0 ]]; then
-        while [[ $de_choice != "1" ]] && [[ $de_choice != "2" ]] && [[ $de_choice != "3" ]] \
-           && [[ $de_choice != "4" ]] && [[ $de_choice != "5" ]] && [[ $de_choice != "6" ]] \
-           && [[ $de_choice != "7" ]] && [[ $de_choice != "8" ]] && [[ $de_choice != "9" ]] \
-           && [[ $de_choice != "10" ]] && [[ $de_choice != "11" ]] && [[ $de_choice != "12" ]] \
-           && [[ $de_choice != "13" ]]; do
+        local de_ok=0
+        while (( ! de_ok )); do
             echo; echo
             echo "####################"
             echo "What Desktop Environment install?"
@@ -1201,7 +1368,16 @@ main() {
             echo "12) Deepin default settings"
             echo "13) Cosmic default settings"
             echo "####################"
-            read -rp "> " de_choice || de_choice=""
+            # line-based read: не съедает последующие строки ввода и не зацикливается на EOF
+            if ! IFS= read -r -p "> " de_choice; then
+                die "EOF при выборе DE (укажите --de)"
+            fi
+            case "$de_choice" in
+                1|2|3|4|5|6|7|8|9|10|11|12|13|\
+                koljasha_wm|xfce|lxde|lxqt|efl|mate|cinnamon|gnome|\
+                budgie|pantheon|kde|deepin|cosmic) de_ok=1 ;;
+                *) warn "неизвестный выбор DE: '${de_choice}' (введите 1..13 или имя)" ;;
+            esac
         done
     else
         warn "нет TTY и не указан --de: использую koljasha_wm"
@@ -1484,25 +1660,6 @@ main() {
 
     ###############
 
-    # Статический mirrorlist вместо reflector
-    install_root_file files/pacman/mirrorlist /etc/pacman.d/mirrorlist 0644
-
-    # Определение новой / уже рабочей системы
-    local is_fresh=0
-    if [[ ! -f "$HOME/.config/fish/config.fish" && ! -d "$HOME/.config/niri" ]]; then
-        is_fresh=1
-        info "Обнаружена новая система (нет ~/.config/fish/config.fish и ~/.config/niri)"
-    else
-        info "Обнаружена рабочая система: конфиги не перезаписываются без запроса"
-    fi
-
-    # Обновление системы
-    if [[ $UPGRADE == force ]] || { [[ $UPGRADE == auto ]] && (( is_fresh )); }; then
-        sudo_run pacman -Syu --noconfirm || die "pacman -Syu завершился ошибкой"
-    else
-        info "[SKIP] pacman -Syu пропущен (рабочая система; для обновления: --upgrade)"
-    fi
-
     # $packages — намеренное разбиение на аргументы (список пакетов)
     # shellcheck disable=SC2086
     if ! sudo_run_status pacman -S --needed --noconfirm $packages; then
@@ -1558,9 +1715,32 @@ main() {
             qt5ct qt6ct qtile ranger rofi ruff screen scripts shellcheck
             shfmt swappy sway systemd terminator tmux vim waybar xbindkeys
         )
-        local cfg
+        # Аудит Openbox: ~/.config/openbox/menu-maker.sh создан для генерации menu.xml
+        # (запускать вручную, когда меню нужно пересоздать; иначе используется
+        # поставляемый в репозитории menu.xml).
+        local cfg cfg_src
         for cfg in "${koljasha_configs[@]}"; do
-            install_config_tree "config/$cfg" "$HOME/.config/$cfg"
+            cfg_src="config/$cfg"
+            if [[ $cfg == polybar ]] && command -v nmcli >/dev/null 2>&1; then
+                # Рендерим подстановку интерфейсов в копию до установки, чтобы не
+                # изменять управляемый base.ini на каждом запуске (идемпотентность).
+                local polybar_tmp="$WORK_DIR/polybar-src"
+                run cp -a -- "config/polybar" "$polybar_tmp"
+                if [[ -x "$polybar_tmp/set-configs.sh" ]]; then
+                    run_soft "$polybar_tmp/set-configs.sh" "$polybar_tmp"
+                elif (( DRY_RUN )); then
+                    info "[DRY] $polybar_tmp/set-configs.sh $polybar_tmp (если исполняемый)"
+                fi
+                if (( DRY_RUN )); then
+                    # В dry-run копии нет: обходим исходный каталог, чтобы
+                    # спланировать файлы Polybar без ложного WARN.
+                    info "[DRY] рендер интерфейсов Polybar в $polybar_tmp (без записи в систему)"
+                    cfg_src="config/polybar"
+                else
+                    cfg_src=$polybar_tmp
+                fi
+            fi
+            install_config_tree "$cfg_src" "$HOME/.config/$cfg"
         done
 
         # настройка lightdm
@@ -1611,7 +1791,8 @@ main() {
         # оверлей курсоров для Niri: index.theme без Inherits
         local icon_dir="$HOME/.local/share/icons/Vanilla-DMZ"
         if ensure_user_dir "$icon_dir" 755 && ensure_user_dir "$icon_dir/cursors" 755; then
-            printf '[Icon Theme]\nName=DMZ (White)\n' > "$WORK_DIR/index.theme"
+            printf '[Icon Theme]\nName=DMZ (White)\n' > "$WORK_DIR/index.theme" \
+                || die "не удалось подготовить index.theme"
             install_user_file "$WORK_DIR/index.theme" "$icon_dir/index.theme" 644
             local cursor_aliases=(
                 'alias=link' 'all-resize=move' 'all-scroll=move' 'cell=plus'
@@ -1630,15 +1811,8 @@ main() {
                 cursor_name=${pair%%=*}
                 cursor_target=${pair#*=}
                 cursor_link="$icon_dir/cursors/$cursor_name"
-                if [[ -L $cursor_link ]]; then
-                    if [[ $(readlink -- "$cursor_link") != "/usr/share/icons/Vanilla-DMZ/cursors/$cursor_target" ]]; then
-                        run ln -sfn "/usr/share/icons/Vanilla-DMZ/cursors/$cursor_target" "$cursor_link"
-                    fi
-                elif [[ ! -e $cursor_link ]]; then
-                    run ln -s "/usr/share/icons/Vanilla-DMZ/cursors/$cursor_target" "$cursor_link"
-                else
-                    warn "обычный файл курсора не заменяю: $cursor_link"
-                fi
+                # Через link_user: соблюдается SYMLINK_POLICY, K/R/A/S и бэкап
+                link_user "/usr/share/icons/Vanilla-DMZ/cursors/$cursor_target" "$cursor_link"
             done
         fi
 
@@ -1682,14 +1856,6 @@ main() {
 
         # ссылка screen
         link_user ".config/screen/screenrc" "$HOME/.screenrc"
-
-        # настройка конфигов Polybar (подстановка сетевых интерфейсов)
-        local polybar_script="$HOME/.config/polybar/set-configs.sh"
-        if check_user_symlinks "$polybar_script"; then
-            warn "пропуск set-configs.sh из-за симлинка: $LINK_HIT"
-        elif [[ -x $polybar_script ]]; then
-            run_soft "$polybar_script"
-        fi
     elif [[ $de == "xfce" ]]; then
         install_de_configs 1
         setup_lightdm
@@ -1699,7 +1865,6 @@ main() {
         hide_openbox_sessions
         setup_lightdm
     elif [[ $de == "lxqt" ]]; then
-        remove_if_same "$HOME/.profile" files/profile
         install_de_configs 1
         ensure_user_dir "$HOME/.config/lxqt" 755 || warn "каталог ~/.config/lxqt не создан"
         install_user_file files/lxqt_session.conf "$HOME/.config/lxqt/session.conf"
@@ -1711,7 +1876,6 @@ main() {
         hide_openbox_sessions
         setup_lightdm
     elif [[ $de == "efl" ]]; then
-        remove_if_same "$HOME/.profile" files/profile
         install_de_configs 1
         setup_lightdm
     elif [[ $de == "mate" ]]; then
@@ -1729,14 +1893,12 @@ main() {
     elif [[ $de == "gnome" ]] || [[ $de == "budgie" ]] \
       || [[ $de == "pantheon" ]] || [[ $de == "kde" ]] \
       || [[ $de == "deepin" ]] || [[ $de == "cosmic" ]]; then
-        remove_if_same "$HOME/.profile" files/profile
         install_de_configs 0
         if [[ $de == "kde" ]]; then
             if ! sudo test -d /etc/sddm.conf.d; then
                 sudo_run install -d -m 755 /etc/sddm.conf.d
             fi
             install_root_file files/sddm_avatar.conf /etc/sddm.conf.d/avatar.conf 0644
-            install_root_file files/images/username.png "/var/lib/AccountsService/icons/$username" 0644
         elif [[ $de == "deepin" ]]; then
             install_badge deepin
             if command -v gtk-update-icon-cache >/dev/null 2>&1 || sudo test -x /usr/bin/gtk-update-icon-cache; then
@@ -1779,9 +1941,22 @@ main() {
     if [[ ! -e "$HOME/.vim/autoload/plug.vim" && ! -L "$HOME/.vim/autoload/plug.vim" ]]; then
         if check_user_symlinks "$HOME/.vim"; then
             warn "пропуск установки vim-plug из-за симлинка: $LINK_HIT"
+        elif (( DRY_RUN )); then
+            info "[DRY] curl -fLo $HOME/.vim/autoload/plug.vim ..."
         else
-            run_soft curl --connect-timeout 15 --max-time 60 -fLo "$HOME/.vim/autoload/plug.vim" \
-                --create-dirs https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
+            local plug_tmp=""
+            if run mkdir -p -- "$HOME/.vim/autoload" \
+               && plug_tmp=$(mktemp "$HOME/.vim/autoload/.plug.vim.XXXXXX") \
+               && curl --connect-timeout 15 --max-time 60 -fLo "$plug_tmp" \
+                    https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim \
+               && [[ -s $plug_tmp ]]; then
+                chmod 644 -- "$plug_tmp" || die "не удалось поправить права: $plug_tmp"
+                run mv -f -- "$plug_tmp" "$HOME/.vim/autoload/plug.vim"
+                info "[COPY] $HOME/.vim/autoload/plug.vim"
+            else
+                warn "не удалось загрузить vim-plug (временный файл удалён)"
+                [[ -z $plug_tmp ]] || rm -f -- "$plug_tmp"
+            fi
         fi
     else
         info "[SAME] vim-plug уже установлен"
@@ -1808,7 +1983,8 @@ main() {
             # shellcheck disable=SC2024  # читаем root-файл в пользовательский временный файл
             sudo cat -- /usr/share/applications/gvim.desktop > "$WORK_DIR/evim.desktop" \
                 || die "не удалось прочитать /usr/share/applications/gvim.desktop"
-            sed -i -e 's/GVim/eVim/' -e 's/gvim -f/gvim -y -f/' -- "$WORK_DIR/evim.desktop"
+            sed -i -e 's/GVim/eVim/' -e 's/gvim -f/gvim -y -f/' -- "$WORK_DIR/evim.desktop" \
+                || die "не удалось подготовить /usr/share/applications/evim.desktop"
             install_root_file "$WORK_DIR/evim.desktop" /usr/share/applications/evim.desktop 0644
         fi
     fi
@@ -1883,13 +2059,22 @@ main() {
             # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
             if [[ -f $prompt_file ]] && ! grep -Fq '$RETVAL' -- "$prompt_file"; then
                 # shellcheck disable=SC2016  # $RETVAL — литерал для fish, не подстановка Bash
-                sed 's/✘/✘ $RETVAL/' -- "$prompt_file" > "$WORK_DIR/fish_prompt.fish"
+                local fish_tmp="$WORK_DIR/fish_prompt.fish.next"
+                if ! sed 's/✘/✘ $RETVAL/' -- "$prompt_file" > "$fish_tmp"; then
+                    rm -f -- "$fish_tmp"
+                    die "не удалось подготовить патч темы fish: $prompt_file"
+                fi
+                if [[ -s $prompt_file && ! -s $fish_tmp ]]; then
+                    rm -f -- "$fish_tmp"
+                    die "патч темы fish дал пустой файл: $prompt_file"
+                fi
+                mv -f -- "$fish_tmp" "$WORK_DIR/fish_prompt.fish" \
+                    || die "не удалось сохранить патч темы fish: $prompt_file"
                 install_user_file "$WORK_DIR/fish_prompt.fish" "$prompt_file"
             fi
 
-            if (( is_fresh )); then
-                run_soft fish -c 'fish_vi_key_bindings'
-            fi
+            # fish_key_bindings задаётся в config/fish/config.fish (fish_hybrid_key_bindings),
+            # отдельный вызов fish_vi_key_bindings здесь был бы автономным no-op.
             if (( is_fresh )) || [[ ! -d "$HOME/.config/fish/completions" ]]; then
                 run_soft fish -c 'fish_update_completions'
             fi
@@ -1928,6 +2113,14 @@ main() {
     sudo_run_soft systemctl start pkgfile-update.service
     sudo_run systemctl enable fstrim.timer
 
+    # Агенты виртуальных машин: включаем только если юнит установлен
+    local vm_unit
+    for vm_unit in vboxservice.service spice-vdagentd.service qemu-guest-agent.service; do
+        if sudo test -f "/usr/lib/systemd/system/$vm_unit"; then
+            sudo_run systemctl enable "$vm_unit"
+        fi
+    done
+
     # менеджер входа
     if [[ $de == "koljasha_wm" ]] \
     || [[ $de == "xfce" ]] || [[ $de == "lxde" ]] || [[ $de == "lxqt" ]] \
@@ -1945,6 +2138,12 @@ main() {
     fi
 
     if [[ $de == "koljasha_wm" ]]; then
+        # Аудит: в config/systemd/user/ есть firefox-bookmarks-backup.service/.timer
+        # (синхронизация закладок через rsync). Пользователь должен заменить хост
+        # в скрипте и включить таймер вручную:
+        #   systemctl --user enable --now firefox-bookmarks-backup.timer
+        # packages этот таймер автоматически не включает.
+
         # обновление пакетов Arch с помощью yay
         run_soft systemctl --user enable yay_update.timer
 
@@ -1957,7 +2156,8 @@ main() {
             sudo cat -- /usr/lib/systemd/system/grub-btrfsd.service > "$WORK_DIR/grub-btrfsd.service" \
                 || die "не удалось прочитать /usr/lib/systemd/system/grub-btrfsd.service"
             sed -i -E '/ExecStart/s/(btrfsd --syslog).*/\1 --timeshift-auto/' \
-                "$WORK_DIR/grub-btrfsd.service"
+                "$WORK_DIR/grub-btrfsd.service" \
+                || die "не удалось подготовить /etc/systemd/system/grub-btrfsd.service"
             install_root_file "$WORK_DIR/grub-btrfsd.service" \
                 /etc/systemd/system/grub-btrfsd.service 0644
             sudo_run systemctl enable grub-btrfsd
@@ -1980,30 +2180,24 @@ main() {
         fi
     fi
 
-    # Брандмауэр: всегда включён, VNC (5900/tcp) — только из локальной сети
-    sudo_run ufw --force enable
+    # Брандмауэр: всегда включён; VNC (5900/tcp) — только из фиксированной LAN
+    # 192.168.0.0/24 и только для koljasha_wm (где установлены wayvnc/x11vnc).
+    local lan_cidr="192.168.0.0/24"
+    sudo_run ufw --force enable </dev/null
     sudo_run systemctl enable ufw.service
-    # убрать широкое правило, если осталось после прежних запусков
     if (( DRY_RUN )); then
-        info "[DRY] sudo ufw delete allow 5900/tcp (если правило существует)"
+        info "[DRY] sudo ufw --force delete allow 5900/tcp (если правило существует)"
+        info "[DRY] удаление устаревших правил 5900/tcp (другие CIDR, дубликаты)"
+        if [[ $de == "koljasha_wm" ]]; then
+            info "[DRY] sudo ufw allow from $lan_cidr to any port 5900 proto tcp"
+        fi
     else
-        sudo ufw delete allow 5900/tcp >/dev/null 2>&1 || true
-    fi
-    local lan_iface="" lan_cidr=""
-    if command -v ip >/dev/null 2>&1; then
-        lan_iface=$(ip -4 route show default 2>/dev/null | awk 'NR==1 {for (i=1; i<=NF; i++) if ($i=="dev") print $(i+1)}')
-        if [[ -n $lan_iface ]]; then
-            lan_cidr=$(ip -4 route show dev "$lan_iface" proto kernel scope link 2>/dev/null | awk 'NR==1 {print $1}')
-            if [[ ! $lan_cidr =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]]; then
-                lan_cidr=$(ip -4 -o addr show dev "$lan_iface" 2>/dev/null | awk 'NR==1 {print $4}')
-            fi
+        remove_vnc_ufw_rules
+        if [[ $de == "koljasha_wm" ]]; then
+            info "VNC: разрешаю 5900/tcp только из $lan_cidr"
+            sudo_run ufw allow from "$lan_cidr" to any port 5900 proto tcp </dev/null
         fi
     fi
-    if [[ ! $lan_cidr =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]]; then
-        lan_cidr="192.168.0.0/16"
-    fi
-    info "VNC: разрешаю 5900/tcp только из $lan_cidr"
-    sudo_run ufw allow from "$lan_cidr" to any port 5900 proto tcp
 
     # Bluetooth всегда (если сервис установлен)
     if sudo test -f /usr/lib/systemd/system/bluetooth.service; then
@@ -2017,8 +2211,23 @@ main() {
 
     ###############
 
+    # Маркер успешного завершения: отличает новую систему от уже рабочей.
+    if (( ! DRY_RUN )); then
+        local marker_dir
+        marker_dir=$(dirname -- "$marker")
+        install -d -m 700 -- "$marker_dir" || die "не удалось создать каталог состояния: $marker_dir"
+        printf 'completed\n' > "$WORK_DIR/packages.done" || die "не удалось подготовить маркер"
+        install -m 600 -- "$WORK_DIR/packages.done" "$marker" \
+            || die "не удалось записать маркер завершения: $marker"
+    fi
+
     if (( REBOOT )) && (( ! DRY_RUN )); then
         sudo_run systemctl -i reboot
+    elif (( REBOOT )) && (( DRY_RUN )); then
+        echo; echo
+        echo "####################"
+        echo "[DRY] перезагрузка запрошена (--reboot), но в режиме --dry-run не выполняется"
+        echo "####################"
     else
         echo; echo
         echo "####################"

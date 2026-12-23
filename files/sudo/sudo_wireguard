@@ -1,4 +1,9 @@
 # wireguard
+#
+# Осознанное исключение для домашней машины: безпарольный wg-quick меняет
+# сетевые интерфейсы и маршруты, т.е. по факту root-equivalent.
+# Для ужесточения: root-owned wrapper с ограничением аргументов
+# (только up/down конкретных интерфейсов) или отказ от NOPASSWD.
 
 username ALL = NOPASSWD: /usr/bin/wg, /usr/bin/wg-quick
 
