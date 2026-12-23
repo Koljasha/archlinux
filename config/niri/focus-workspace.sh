@@ -37,70 +37,48 @@ workspaces_json="$(niri msg --json workspaces)" || exit 1
 windows_json="$(niri msg --json windows)" || exit 1
 
 target="$(
-    WORKSPACES_JSON="$workspaces_json" \
-        WINDOWS_JSON="$windows_json" \
-        DIRECTION="$direction" \
-        python3 -B - <<'PY'
-import json
-import os
-import sys
+    jq -nr \
+        --arg dir "$direction" \
+        --argjson ws "$workspaces_json" \
+        --argjson win "$windows_json" \
+        '
+        def truthy($v):
+            if $v == null or $v == false then false
+            elif ($v | type) == "number" then $v != 0
+            elif ($v | type) == "string" then $v != ""
+            elif ($v | type) == "array" or ($v | type) == "object" then ($v | length) > 0
+            else true end;
+        def intval($v):
+            if ($v | type) == "number" and $v == ($v | floor) then $v else null end;
+        def idxkey($v):
+            if ($v | type) == "boolean" then (if $v then 1 else 0 end)
+            else (intval($v) // 255) end;
 
-
-def load(name):
-    raw = os.environ[name]
-    if not raw.strip():
-        return None
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, TypeError) as exc:
-        print(f"focus-workspace.sh: неверный JSON ({name}): {exc}", file=sys.stderr)
-        sys.exit(1)
-
-
-workspaces = load("WORKSPACES_JSON")
-windows = load("WINDOWS_JSON")
-
-if not isinstance(workspaces, list) or not isinstance(windows, list):
-    sys.exit(1)
-
-# Столы с окнами (окно может быть на столе без active_window_id).
-populated = set()
-for w in windows:
-    if isinstance(w, dict):
-        wsid = w.get("workspace_id")
-        if isinstance(wsid, int) and not isinstance(wsid, bool):
-            populated.add(wsid)
-
-visible = []
-for ws in workspaces:
-    if not isinstance(ws, dict):
-        continue
-    name = ws.get("name")
-    if not isinstance(name, str) or not name:
-        continue  # динамический #11 без имени
-    wsid = ws.get("id")
-    active_win = ws.get("active_window_id")
-    has_windows = (
-        isinstance(active_win, int) and not isinstance(active_win, bool)
-    ) or (isinstance(wsid, int) and wsid in populated)
-    if ws.get("is_focused") or ws.get("is_active") or has_windows:
-        visible.append((ws.get("idx"), name, bool(ws.get("is_focused")), bool(ws.get("is_active"))))
-
-if len(visible) < 2:
-    sys.exit(0)
-
-visible.sort(key=lambda item: item[0] if isinstance(item[0], int) else 255)
-
-# Текущий: is_focused, иначе is_active.
-current_pos = next((i for i, item in enumerate(visible) if item[2]), None)
-if current_pos is None:
-    current_pos = next((i for i, item in enumerate(visible) if item[3]), None)
-if current_pos is None:
-    sys.exit(0)
-
-step = 1 if os.environ["DIRECTION"] == "next" else -1
-print(visible[(current_pos + step) % len(visible)][1])
-PY
+        if ($ws | type) != "array" or ($win | type) != "array" then
+            error("focus-workspace.sh: неверный JSON (ожидается список)")
+        else
+            [ $win[] | select(type == "object" and (intval(.workspace_id) != null))
+              | intval(.workspace_id) ] as $populated
+            | [ $ws[]
+                | select(type == "object" and (.name | type) == "string" and .name != "")
+                | (intval(.active_window_id) != null) as $has_active_win
+                | .id as $wsid
+                | (intval($wsid) != null and ($populated | index(intval($wsid))) != null) as $has_windows
+                | select(truthy(.is_focused) or truthy(.is_active) or $has_active_win or $has_windows)
+                | {name: .name, focused: truthy(.is_focused), active: truthy(.is_active),
+                   sortkey: idxkey(.idx)}
+              ] | sort_by(.sortkey) as $visible
+            | if ($visible | length) < 2 then empty
+              else
+                  ((($visible | map(.focused) | index(true))
+                    // ($visible | map(.active) | index(true)))) as $pos
+                  | if $pos == null then empty
+                    else $visible[($pos + (if $dir == "next" then 1 else -1 end))
+                                  % ($visible | length)].name
+                    end
+              end
+        end
+        '
 )" || exit 1
 
 # Пустой target (меньше двух видимых, нет текущего стола) — ничего не фокусируем.

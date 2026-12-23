@@ -28,6 +28,7 @@ wm=$(wm_name) || {
     echo 'Error: unknown window manager'
     exit 2
 }
+export WM_NAME="$wm"
 
 mode=${1:-}
 if (($# != 1)) || [[ $mode != 'change' && $mode != 'move' &&
