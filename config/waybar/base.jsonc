@@ -248,10 +248,10 @@
     "tooltip": false
   },
 
-  // Обновления: опрос 600 с + сигнал 8 (SIGRTMIN+8 из wm.sh), клик — change.
+  // Обновления: опрос 1800 с + сигнал 8 (SIGRTMIN+8 из wm.sh), клик — change.
   "custom/updates": {
     "exec": "~/.config/scripts/updates.sh",
-    "interval": 600,
+    "interval": 1800,
     "signal": 8,
     "on-click": "~/.config/scripts/updates.sh change",
     "return-type": "json",

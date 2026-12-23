@@ -363,7 +363,7 @@ my_bar = bar.Bar(
         widget.CheckUpdates(
             distro="Arch_yay",
             execute="terminator -x yay -Su --removemake --cleanafter",
-            update_interval=600,
+            update_interval=1800,
             display_format="{updates} Updates",
             no_update_string="No Updates",
             colour_have_updates=colors["yellow"],
