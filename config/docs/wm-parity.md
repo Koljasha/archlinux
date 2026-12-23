@@ -684,6 +684,25 @@ Kensington Orbit Fusion, Logitech MX Ergo, Nordic 2.4G — правила дер
   libinput); известный пробел/кандидат на патч/upstream. В `config.py` у блока
   трекбола стоит комментарий с фактом и ссылкой на X11 (25) / sway (0.4);
   прочие указатели — `type:pointer` с `0x117`.
+- Mint 27 / Cinnamon Wayland (`cinnamon-wayland.desktop` →
+  `cinnamon-session-cinnamon --wayland`, Cinnamon 6.8.7+mint27,
+  Muffin 6.8.9+mint27): настройки указателей живут в dconf
+  (`~/.config/dconf/user`), не в конфиге WM. Эмуляция скролла —
+  `org.cinnamon.desktop.peripherals.trackball scroll-wheel-emulation-button`
+  (`0..24`, по умолчанию `0`; текущий профиль `2` = правая кнопка), Muffin
+  применяет через libinput `scroll_set_button` / `_set_method`
+  (`on-button-down`); пример (get/set):
+  `gsettings get org.cinnamon.desktop.peripherals.trackball scroll-wheel-emulation-button`
+  `gsettings set org.cinnamon.desktop.peripherals.trackball scroll-wheel-emulation-button 2`
+  Скорости скролла нет: в схеме trackball лишь
+  `scroll-wheel-emulation-button`, `accel-profile` (`default|flat|adaptive`) и
+  `middle-click-emulation`; `mouse.speed` (`-1..1`) и `touchpad.speed`, как и
+  `accel-profile`, правят только курсор; `ScrollPixelDistance`, `scroll_factor`
+  и `scroll-button-lock` отсутствуют в схемах и `libmuffin.so.0` (ключ lock из
+  `org.gnome` в `gsettings-desktop-schemas` Cinnamon не читает). Итог: скролл
+  кнопкой работает, скорость фиксирована libinput и не совпадает с X11
+  `ScrollPixelDistance 25`/`30` (тот же класс ограничения, что в Niri/Qtile W);
+  `70-trackball.conf` в X11-сессии не трогать.
 
 Проверка: скролл назначенной кнопкой, ускорение как в X11, курсор не «улетает».
 

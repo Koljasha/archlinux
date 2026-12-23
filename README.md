@@ -10,7 +10,6 @@
 
 ***
 #### Загрузитесь с [archlinux.iso](https://archlinux.org/download/), затем:
-* зеркала: `./packages` устанавливает статический `files/pacman/mirrorlist` → `/etc/pacman.d/mirrorlist` (`reflector` не ставится и не используется)
 * `pacman -Sy pacman`; если ошибка, попробуйте:
     * `pacman -Scc`
     * `pacman-key --init`
@@ -18,13 +17,16 @@
     * `pacman -Sy archlinux-keyring`
 * `pacman -Sy git`
 * `git clone https://github.com/koljasha/archlinux`
-* `cd archlinux && ./installer`
+* `cd archlinux && ./installer` (от root в live-среде)
 
 ***
 #### [Руководство по установке Arch Linux](https://wiki.archlinux.org/index.php/Installation_guide)
 ##### рекомендуется использовать [Archinstall](https://wiki.archlinux.org/title/Archinstall) с установкой *minimal*
     * включить поддержку русского: `setfont UniCyrExt_8x16`
     * `archinstall`
+    * после перезагрузки войти обычным пользователем и клонировать репозиторий
+      до полной настройки: `git clone https://github.com/koljasha/archlinux`
+      (`./packages` работает только от обычного пользователя из клонированного репозитория)
 ##### старый вариант
     * `./installer` — установка системы как в [Руководстве по установке Arch Linux](https://wiki.archlinux.org/index.php/Installation_guide):
       один скрипт выполняет разметку/монтирование, `pacstrap` и настройку в `arch-chroot`
@@ -34,8 +36,8 @@
           и проверка `PTTYPE`/`PARTTYPE`: UEFI — gpt, p1 `EFI System` FAT32
           `/boot/efi`, p2 swap, p3 root ext4; BIOS — dos, p1 swap `0x82`,
           p2 root `0x83`) и `manual` (чек-лист + `bash`, затем проверка точек монтирования)
-        * загрузчик: только GRUB (UEFI/BIOS; для BIOS диск определяется по целевому
-          диску/родителю `/mnt` или через `--grub-disk`)
+        * загрузчик: GRUB (UEFI/BIOS; для BIOS диск определяется по целевому
+          диску/родителю `/mnt` или через `--grub-disk`) или `--bootloader=none`
         * по умолчанию: часовой пояс `Europe/Moscow`, имя хоста `archlinux`,
           пользователь с правами `wheel`, локали `en_US.UTF-8`/`ru_RU.UTF-8`,
           `LANG=ru_RU.UTF-8`, `KEYMAP=ru`, `FONT=cyr-sun16`
@@ -51,39 +53,57 @@
         * после перезагрузки: `cd ~/archlinux && ./packages` (репозиторий копируется
           в домашний каталог созданного пользователя)
 #### NafmanOs требует установленного [Git](https://wiki.archlinux.org/title/Git)
-* `./packages` — установка рабочих столов, пакетов и их настройка
+* `./packages` — полная установка рабочих столов, пакетов и их настройка;
+  запускается только обычным пользователем из клонированного репозитория
+    * зеркала: устанавливает статический `files/pacman/mirrorlist` →
+      `/etc/pacman.d/mirrorlist` (`reflector` не ставится и не используется)
     * без флагов безопасно для чистой и уже рабочей системы: отличающиеся конфиги
       не перезаписываются молча — вопрос по каждому отличию: `K` оставить
       (по умолчанию), `R` заменить, `A` заменить все, `S` оставить все;
       на чистой системе для применения наших конфигов отвечать `R`/`A`
-    * симлинки по умолчанию пропускаются с WARN (`SYMLINK_POLICY=skip`);
-      на чистой системе выполняется `pacman -Syu`, на рабочей — пропускается
-      (`--upgrade` — принудительно); перезагрузка не выполняется (`--reboot`)
+    * симлинки по умолчанию пропускаются с WARN (`--symlink-policy=skip`);
+      новая система определяется по отсутствию маркера
+      `~/.local/state/nafmanos-packages.done` и управляемых конфигов: только на
+      ней автоматически выполняется `pacman -Syu` (на рабочей пропускается;
+      `--upgrade` — принудительно, `--no-upgrade` — запретить); маркер пишется
+      после успешного запуска, в `--dry-run` — нет; перезагрузка не выполняется
+      (`--reboot` — принудительно)
     * флаги: `--dry-run`, `--config-policy=ask|keep|replace`,
       `--symlink-policy=skip|replace|follow`, `--upgrade|--no-upgrade`,
-      `--de=...`, `--driver=...`, `--reboot`, `--help`
-    * Openbox, i3wm, Qtile, Sway, Hyprland, Niri + Waybar → мои настройки
-    * остальные → настройки по умолчанию
-        * **Qtile**, **i3wm**, **Openbox**, **Sway**, **Hyprland**, **Niri**
-        * **Xfce**
-        * **Lxde**
-        * **Lxqt**
-        * **Enlightenment**
-        * **Mate**
-        * **Cinnamon**
-        * **Gnome**
-        * **Budgie**
-        * **Pantheon**
-        * **Kde Plasma**
-        * **Deepin**
-        * **Cosmic**
-    * для `koljasha_wm`: VNC — `wayvnc` / `x11vnc` (5900/tcp только из LAN);
-      в VM добавляются гостевые агенты (Oracle / KVM / QEMU)
-* `./swapfile` — создать swap-файл в рабочей системе
-* `./links` — необязательный пост-шаг рабочей системы (для меня: диск Koljasha):
-  спрашивает подтверждение, реальные каталоги/файлы в `~/.config` и домашние
-  каталоги заменяет симлинками на Storage (без `.bak`; при отсутствии цели
-  переносит данные на Storage), корректные симлинки не трогает
+      `--de=1..13|имя`, `--driver=other|1..4|xf86-video-*`, `--reboot`, `--help`;
+      `--config-policy=keep` также запрещает добавление недостающих строк
+      в `/etc/hosts`; `--dry-run` не задаёт вопросов и не запрашивает пароль
+      sudo (для точной проверки root-файлов выполните `sudo -v` заранее) и
+      берёт `koljasha_wm`/`other`; без TTY запуск без `--dry-run` завершается
+      ошибкой (нужен TTY для подтверждения, флаги `--de`/`--driver` это не
+      отменяют); в интерактиве пустой ответ на запрос отличий = `K` (оставить)
+    * `koljasha_wm` (`--de=1`): Qtile, i3wm, Openbox, Sway, Hyprland, Niri
+      + Waybar → мои настройки
+    * остальные → настройки по умолчанию (`--de=2..13` или имя):
+        * `xfce`, `lxde`, `lxqt`, `efl` (Enlightenment), `mate`, `cinnamon`, `gnome`
+        * `budgie`, `pantheon`, `kde` (KDE Plasma), `deepin`, `cosmic`
+    * для `koljasha_wm`: VNC — `wayvnc` / `x11vnc` (`5900/tcp` только из LAN
+      `192.168.0.0/24`); в VM добавляются гостевые агенты (Oracle / KVM / QEMU)
+    * **безопасность / осознанное исключение**: `files/sudo/sudo_pacman` и
+      `sudo_wireguard` дают пользователю `NOPASSWD` на `/usr/bin/pacman`,
+      `/usr/bin/wg`, `/usr/bin/wg-quick` — это сознательный компромисс для
+      домашней машины, но по факту **root-equivalent** (любая установка пакетов
+      и изменение маршрутов без пароля). Для ужесточения замените прямые
+      команды root-owned wrapper'ами с ограничением аргументов или уберите
+      `NOPASSWD`; также проверяйте `visudo -cf` перед установкой sudoers
+* `./swapfile` — идемпотентное создание `/swapfile` (по умолчанию 4G, `SWAP_SIZE`),
+  включение swap и добавление записи в `/etc/fstab` (от root)
+* `./links` — необязательный пост-шаг рабочей системы (от обычного пользователя,
+  для меня: диск Koljasha), требует смонтированную Storage с ожидаемым UUID:
+    * спрашивает подтверждение; если записи в `/etc/fstab` нет — второе
+      подтверждение, затем создаёт точку монтирования, добавляет запись
+      `UUID=...` и монтирует Storage (`/run/mount/storage`)
+    * реальные каталоги/файлы в `~/.config` и домашние каталоги заменяет
+      симлинками на Storage без `.bak`; корректные симлинки не трогает;
+      недостающие цели создаёт; если цели на Storage нет — переносит данные;
+      если локальный путь и цель уже есть и различаются — отказ без изменений
+    * доп. конфиги X11 из `files/xorg.conf.d` копируются только при отличии;
+      `/etc/X11/xorg.conf.d/70-trackball.conf` — симлинк на Storage
 
 ***
 #### для пользователей SSD
