@@ -200,8 +200,10 @@ Transmission → 8; VirtualBox/Boxes/Telegram → 9;
 Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений нет.
 У Qtile группа 4 — обычная Columns, группа 6 — `max` плюс совпадения
 `[Pp]cmanfm` и Obsidian. У Sway/i3 правила перенесены на `$workspace6`.
-У Niri `apps.kdl` — `open-on-workspace` + `open-focused false`, без
-`open-maximized` (полная ширина — от режима Max через вотчер).
+У Niri `apps.kdl` — `open-on-workspace` без `open-focused` (политика Smart:
+на текущем столе фокус переходит, на другом — urgent без переключения);
+`open-focused false` только у `ueberzugpp`; без `open-maximized` (полная
+ширина — от режима Max через вотчер).
 
 ### 2.3 Скрипты: контракт
 
@@ -214,7 +216,7 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `bar-restart.sh` | без аргументов: `wm_bar_restart`; W-r в i3/niri/openbox/sway/hyprland (в qtile — no-op, клавиша не биндится) |
 | `settings.sh` | общий файл настроек: метки `$workspace1..10`, `WALLPAPER_DIR`, `WALLPAPER_DEFAULT`; include в i3/sway, парсится скриптами/wm.sh/Wayland/Qtile (не source) |
 | `workspaces.sh` | `change\|move\|move-prev\|move-next`; меню (rofi) или перенос активного окна на соседний из 10 столов с заворотом; данные/действия — через `wm.sh` |
-| `menu.sh` | rofi-dmenu, тема `menu.rasi`, 12 строк (10 пунктов + 2 разделителя) |
+| `menu.sh` | rofi-dmenu, тема `menu.rasi`, 13 строк (10 пунктов + 3 разделителя) |
 | `calendar.sh` | rofi-dmenu (`cal`, ◀/▶), тема `cal.rasi`, правый край; X11 и Wayland |
 | `screenshot.sh` | `full\|region\|edit`; X11 — `maim`, Wayland — `grim`/`slurp`; правка — `swappy` |
 | `volume.sh` | без аргумента — громкость: один `wpctl get-volume @DEFAULT_AUDIO_SINK@` и парсинг в bash, фолбэк `pactl`; `change` — меню (без изменений) |
@@ -950,9 +952,11 @@ activeworkspace` + jq, без создания каталога состояни
   раз со слепком не синхронизируется. По одному объявлению на имя: Niri не
   объединяет multipart-секции из разных include, дубли дают неверный layout.
   Безымянный #11 обязателен для overview и скрыт в wsbar.
-- `apps.kdl` — `open-on-workspace` + `open-focused false` по карте §2.2;
-  плавающие terminator/скриншот/калькулятор; `ueberzugpp` — float, no-focus,
-  radius 0, focus-ring off (позиция окна не настраивается). `open-maximized`
+- `apps.kdl` — `open-on-workspace` без `open-focused` по карте §2.2 (политика
+  Smart: на текущем столе фокус переходит, на другом — urgent без
+  переключения); `open-focused false` только у `ueberzugpp`; плавающие
+  terminator/скриншот/калькулятор; `ueberzugpp` — float, no-focus, radius 0,
+  focus-ring off (позиция окна не настраивается). `open-maximized`
   не используется: полная ширина — от режима Max через вотчер, иначе окно
   становится exempt и выпадает из режимов стола.
 - `keys.kdl` — только явные бинды, дефолты Niri не наследуются (§2.1,

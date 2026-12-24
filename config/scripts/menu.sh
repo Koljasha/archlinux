@@ -27,7 +27,8 @@ declare -a options=(
     "Terminator\0icon\x1fterminator"
     "Browser\0icon\x1ffirefox"
     "Ranger\0icon\x1futilities-terminal"
-    "File manager\0icon\x1fsystem-file-manager"
+    "──────────────────────\0nonselectable\x1ftrue"
+    "Applications\0icon\x1fapplications-system"
     "──────────────────────\0nonselectable\x1ftrue"
     "Lock\0icon\x1fsystem-lock-screen"
     "──────────────────────\0nonselectable\x1ftrue"
@@ -49,7 +50,7 @@ fi
 
 choice=$(printf '%b\n' "${options[@]}" |
     rofi -dmenu -i -no-custom -show-icons \
-        -l 12 -p "Menu: " -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi" \
+        -l 13 -p "Menu: " -icon-theme Adwaita -theme "$HOME/.config/rofi/menu.rasi" \
         "${rofi_extra[@]}")
 
 case $choice in
@@ -65,8 +66,8 @@ Browser)
 Ranger)
     alacritty --command ranger
     ;;
-"File manager")
-    pcmanfm
+Applications)
+    rofi -show drun
     ;;
 Lock)
     "$HERE/utils.sh" lock

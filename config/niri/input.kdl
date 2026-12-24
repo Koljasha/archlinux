@@ -8,6 +8,10 @@ input {
         numlock
     }
 
+    // Фокус следует за мышью в тайловых колонках; 0% — только полностью
+    // видимые окна, без прокрутки вида (рекомендовано Niri FAQ).
+    focus-follows-mouse max-scroll-amount="0%"
+
     // Трекбол Kensington Expert Mouse (VID:PID 047d:1020, ID_INPUT_TRACKBALL=1).
     // Блок trackball сохраняет accel-speed / scroll-method / scroll-button —
     // его настройки работают только для этого устройства, не трогаем их.

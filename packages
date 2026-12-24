@@ -1453,7 +1453,7 @@ main() {
         wl-clipboard gammastep cliphist wayvnc
         bluez blueman bluez-utils
         polkit-gnome lxappearance picom
-        terminator alacritty
+        terminator alacritty xdg-terminal-exec
         feh ffmpegthumbnailer ranger ueberzugpp
         dmenu rofi i3lock swaylock dunst clipmenu
         pcmanfm
@@ -1832,6 +1832,8 @@ main() {
         for app in terminator.desktop feh.desktop ranger.desktop mimeinfo.cache; do
             install_user_file "files/apps/$app" "$HOME/.local/share/applications/$app"
         done
+        # терминал по умолчанию для Terminal=true (W-a: vim/htop/…)
+        install_user_file files/xdg-terminals.list "$HOME/.config/xdg-terminals.list"
 
         # значки ranger и менеджер плагинов tmux
         ensure_git_clone https://github.com/cdump/ranger-devicons2 \
