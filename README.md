@@ -206,7 +206,8 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 Эти пути в репозиторий не кладутся:
 
 - `config/fish/functions/`: личные функции доступа к хостам (RDP/SSH/VPN)
-  и приватные обёртки; остальные функции и `config.fish` — в слепке;
+  и приватные обёртки; остальные функции (в т. ч. `docker-service` и
+  `samba-service` — пульты `docker.service`/`smb.service`) и `config.fish` — в слепке;
 - `config/fish/conf.d/`, `config/fish/completions/`,
   `config/fish/fish_variables` — генерируются Oh My Fish;
 - `config/qutebrowser/quickmarks`, `config/gtk-3.0/bookmarks` — личные ссылки;
