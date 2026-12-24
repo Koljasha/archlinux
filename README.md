@@ -192,12 +192,7 @@ Server = https://mirror.surf/archlinux/$repo/os/$arch
 
 Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 ```
-***
 
-#### Для разработчиков
-
-* обновить кэш иконок для нового значка: `sudo gtk-update-icon-cache -f /usr/share/icons/hicolor/`
-***
 ***
 
 ## Что не попадает в слепок
@@ -205,9 +200,9 @@ Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
 Слепок собирается **явным списком файлов**, а не копированием каталогов.
 Эти пути в репозиторий не кладутся:
 
-- `config/fish/functions/`: личные функции доступа к хостам (RDP/SSH/VPN)
-  и приватные обёртки; остальные функции (в т. ч. `docker-service` и
-  `samba-service` — пульты `docker.service`/`smb.service`) и `config.fish` — в слепке;
+- `config/fish/functions/`: локальные функции, не входящие в слепок
+  (в репозитории — только общие, включая `docker-service` и `samba-service` —
+  пульты `docker.service`/`smb.service`); `config.fish` — в слепке;
 - `config/fish/conf.d/`, `config/fish/completions/`,
   `config/fish/fish_variables` — генерируются Oh My Fish;
 - `config/qutebrowser/quickmarks`, `config/gtk-3.0/bookmarks` — личные ссылки;
