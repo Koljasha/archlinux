@@ -185,12 +185,14 @@
 #### Нормальные зеркала в России (глобальные медленные — оператор режет скорость)
 `sudo vim /etc/pacman.d/mirrorlist`
 ```
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+
 Server = https://mirror.yandex.ru/archlinux/$repo/os/$arch
 Server = https://mirror.truenetwork.ru/archlinux/$repo/os/$arch
 Server = https://mirror.nw-sys.ru/archlinux/$repo/os/$arch
-Server = https://mirror.surf/archlinux/$repo/os/$arch
-
-Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://repository.su/archlinux/$repo/os/$arch
+Server = https://mirror.cachy-arch.ru/archlinux/$repo/os/$arch
 ```
 
 ***
