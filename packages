@@ -1451,7 +1451,7 @@ main() {
         obconf-qt menumaker
 
         wl-clipboard gammastep cliphist wayvnc
-        bluez blueman bluez-utils
+        blueman bluez-utils
         polkit-gnome lxappearance picom
         terminator alacritty xdg-terminal-exec
         feh ffmpegthumbnailer ranger ueberzugpp
@@ -1534,7 +1534,7 @@ main() {
         gparted pavucontrol network-manager-applet transmission-gtk
         qt5ct qt6ct kvantum
 
-        cinnamon cinnamon-translations x-apps
+        cinnamon x-apps
 
         gnome-terminal gnome-calculator gnome-screenshot file-roller gthumb celluloid
         "
@@ -1569,7 +1569,7 @@ main() {
         $packages
         lightdm lightdm-gtk-greeter lightdm-gtk-greeter-settings
 
-        deepin deepin-kwin deepin-extra
+        deepin deepin-extra
         "
     elif [[ $de == "cosmic" ]]; then
         packages="
