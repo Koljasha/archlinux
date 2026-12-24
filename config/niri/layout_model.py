@@ -308,7 +308,11 @@ class LayoutModel:
                 self.mark_outputs_dirty()
             elif name in (
                 "KeyboardLayoutsChanged",
+                "KeyboardLayoutSwitched",
+                "ScreenshotCaptured",
                 "CastsChanged",
+                "CastStartedOrChanged",
+                "CastStopped",
                 "WindowFocusTimestampChanged",
                 "WindowUrgencyChanged",
                 "WorkspaceUrgencyChanged",

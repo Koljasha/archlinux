@@ -157,6 +157,7 @@ class Watcher:
         self.pid_written = False
         self.published_ready = False
         self.overview_published = self.model.overview_open
+        self.bad = 0
         self.attempt = 0
         self.retry_at = 0.0
         rt.log(f"connected {path}")
@@ -195,7 +196,7 @@ class Watcher:
 
     def _request_reload(self) -> None:
         """Best-effort: перечитать конфиг через IPC, не блокируя event loop."""
-        if self.ipc is None or self.ipc.control is None:
+        if self.ipc is None:
             return
         self.reload_seq += 1
         self.reload_token = self.reload_seq
