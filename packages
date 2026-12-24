@@ -1406,7 +1406,7 @@ main() {
     local packages="
     $drivers $headers pacman-contrib pkgfile man-db man-pages tldr arch-install-scripts
 
-    android-tools dosfstools mtools ntfs-3g btrfs-progs cryptsetup udisks2 smartmontools dmidecode upower earlyoom timeshift
+    android-tools dosfstools mtools ntfs-3g btrfs-progs cryptsetup udisks2 smartmontools hdparm dmidecode upower earlyoom timeshift
     gvfs gvfs-mtp gvfs-smb
 
     net-tools wget curl httpie bind knot
