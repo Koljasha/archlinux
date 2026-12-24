@@ -40,7 +40,8 @@
           диску/родителю `/mnt` или через `--grub-disk`) или `--bootloader=none`
         * по умолчанию: часовой пояс `Europe/Moscow`, имя хоста `archlinux`,
           пользователь с правами `wheel`, локали `en_US.UTF-8`/`ru_RU.UTF-8`,
-          `LANG=ru_RU.UTF-8`, `KEYMAP=ru`, `FONT=cyr-sun16`
+          `LANG=ru_RU.UTF-8`, `KEYMAP=ru`, `FONT=cyr-sun16`; ядро —
+          `linux-zen` (рекомендуется, в запросе — пустой ответ/Enter)
         * флаги (`--opt=value` или `--opt value`): `--help`, `--dry-run`,
           `--mode=auto|manual`, `--disk=DEV`, `--kernel=linux|linux-lts|linux-zen|linux-hardened`,
           `--bootloader=grub|none`, `--grub-disk=DEV` (BIOS), `--timezone=TZ`,

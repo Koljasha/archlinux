@@ -64,7 +64,7 @@ arch-chroot /mnt /root/archlinux/installer --stage=chroot ...
                               без флага запрашивается
   --disk=DEV                  диск для auto (по умолчанию /dev/vda)
   --kernel=linux|linux-lts|linux-zen|linux-hardened
-                              ядро (запрос, если не задано)
+                              ядро (рекомендуется linux-zen; запрос, если не задано)
   --bootloader=grub|none      загрузчик (запрос, если не задан; только GRUB)
   --grub-disk=DEV             диск для GRUB в BIOS (auto: целевой диск;
                               manual: родительский диск /mnt; chroot: диск /)
@@ -442,16 +442,16 @@ live_resolve_params() {
 
     if [[ -z $KERNEL ]]; then
         if (( DRY_RUN )); then
-            KERNEL=linux
-            info "[DRY] ядро по умолчанию: linux"
+            KERNEL=linux-zen
+            info "[DRY] ядро по умолчанию: linux-zen"
         else
-            local kr=""
-            while [[ $kr != 1 && $kr != 2 && $kr != 3 && $kr != 4 ]]; do
+            local kr="?"
+            while [[ -n $kr && $kr != 1 && $kr != 2 && $kr != 3 && $kr != 4 ]]; do
                 echo "####################"
-                echo "Выберите ядро:"
+                echo "Выберите ядро (Enter — linux-zen):"
                 echo "1) linux           — ванильное ядро"
                 echo "2) linux-lts       — LTS ядро"
-                echo "3) linux-zen       — ядро Zen"
+                echo "3) linux-zen       — ядро Zen (рекомендуется, по умолчанию)"
                 echo "4) linux-hardened  — ядро с акцентом на безопасность"
                 echo "####################"
                 kr=$(prompt_choice)
@@ -459,7 +459,7 @@ live_resolve_params() {
             case "$kr" in
                 1) KERNEL=linux ;;
                 2) KERNEL=linux-lts ;;
-                3) KERNEL=linux-zen ;;
+                3|"") KERNEL=linux-zen ;;
                 4) KERNEL=linux-hardened ;;
             esac
         fi
