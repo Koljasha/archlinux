@@ -200,10 +200,11 @@ Transmission → 8; VirtualBox/Boxes/Telegram → 9;
 Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений нет.
 У Qtile группа 4 — обычная Columns, группа 6 — `max` плюс совпадения
 `[Pp]cmanfm` и Obsidian. У Sway/i3 правила перенесены на `$workspace6`.
-У Niri `apps.kdl` — `open-on-workspace` без `open-focused` (политика Smart:
-на текущем столе фокус переходит, на другом — urgent без переключения);
-`open-focused false` только у `ueberzugpp`; без `open-maximized` (полная
-ширина — от режима Max через вотчер).
+У Niri `apps.kdl` — `open-on-workspace` + `open-focused false` (на текущем
+столе фокус переходит, на другом — urgent без переключения; `false` также
+перекрывает pre-map xdg-activation-токены Telegram/Chrome/Obsidian); без
+`open-maximized` (полная ширина — от режима Max через вотчер);
+`open-focused false` также у `ueberzugpp`.
 
 ### 2.3 Скрипты: контракт
 
@@ -952,9 +953,10 @@ activeworkspace` + jq, без создания каталога состояни
   раз со слепком не синхронизируется. По одному объявлению на имя: Niri не
   объединяет multipart-секции из разных include, дубли дают неверный layout.
   Безымянный #11 обязателен для overview и скрыт в wsbar.
-- `apps.kdl` — `open-on-workspace` без `open-focused` по карте §2.2 (политика
-  Smart: на текущем столе фокус переходит, на другом — urgent без
-  переключения); `open-focused false` только у `ueberzugpp`; плавающие
+- `apps.kdl` — `open-on-workspace` + `open-focused false` по карте §2.2 (на
+  текущем столе фокус переходит, на другом — urgent без переключения; `false`
+  перекрывает pre-map xdg-activation-токены); `open-focused false` также у
+  `ueberzugpp`; плавающие
   terminator/скриншот/калькулятор; `ueberzugpp` — float, no-focus, radius 0,
   focus-ring off (позиция окна не настраивается). `open-maximized`
   не используется: полная ширина — от режима Max через вотчер, иначе окно

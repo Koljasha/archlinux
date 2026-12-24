@@ -592,6 +592,49 @@ class LayoutModel:
                 self._aim(col_key, self.columns[col_key], HALF, "normal", now, tokens)
         return {"mode": new_mode, "ws": ws}, None
 
+    def viewport_fix_needed(self, ws: int) -> bool:
+        """Нужен ли нudge колонок: в niri ≥2 колонок, фокус не в первой."""
+        if self.overview_open or self.mode(ws) != MODE_NIRI:
+            return False
+        usable = [
+            key for key, col in self.columns.items() if key[0] == ws and col.state != "exempt_full"
+        ]
+        if len(usable) < 2:
+            return False
+        focused = [
+            win
+            for win in self.windows.values()
+            if win.get("workspace_id") == ws
+            and win.get("is_focused")
+            and not win.get("is_floating")
+        ]
+        if len(focused) != 1:
+            return False
+        focus_id = focused[0]["id"]
+        if not any(focus_id in key[1] for key in usable):
+            return False
+        pos = as_list(as_dict(focused[0].get("layout")).get("pos_in_scrolling_layout"))
+        if len(pos) < 2:
+            return False
+        focus_col = as_int(pos[0])
+        if focus_col is None:
+            return False
+        # Niri после перезагрузки конфига оставляет в viewport только активную
+        # колонку; если слева есть колонка, нужен нudge влево-вправо.
+        for key in usable:
+            for wid in key[1]:
+                win = self.windows.get(wid)
+                if win is None:
+                    continue
+                other = as_list(as_dict(win.get("layout")).get("pos_in_scrolling_layout"))
+                if (
+                    len(other) >= 2
+                    and (other_col := as_int(other[0])) is not None
+                    and other_col < focus_col
+                ):
+                    return True
+        return False
+
     def deadline(self) -> float | None:
         """Ближайший срок pending или None."""
         times = [col.pending[3] for col in self.columns.values() if col.pending]

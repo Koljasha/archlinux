@@ -206,6 +206,21 @@ def set_width_action(wid: int, percent: float) -> dict[str, Any]:
     }
 
 
+def focus_column_left_action() -> dict[str, Any]:
+    """Действие Niri IPC: перевести фокус на колонку слева."""
+    return {"Action": {"FocusColumnLeft": {}}}
+
+
+def focus_column_right_action() -> dict[str, Any]:
+    """Действие Niri IPC: перевести фокус на колонку справа."""
+    return {"Action": {"FocusColumnRight": {}}}
+
+
+def focus_window_action(wid: int) -> dict[str, Any]:
+    """Действие Niri IPC: перевести фокус на окно по id."""
+    return {"Action": {"FocusWindow": {"id": wid}}}
+
+
 def is_full(ratio: float | None) -> bool:
     """Проверить долю на полный экран (>= FULL_RATIO)."""
     return ratio is not None and ratio >= FULL_RATIO

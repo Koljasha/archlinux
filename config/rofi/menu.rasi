@@ -47,7 +47,7 @@ textbox-prompt-colon {
 }
 
 listview {
-    lines:        12;
+    lines:        13;
     fixed-height: true;
     scrollbar:    false;
     columns:      1;

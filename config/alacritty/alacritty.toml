@@ -15,5 +15,7 @@ opacity = 0.97
 startup_mode = "Maximized"
 
 [window.padding]
-x = 3
+# x=4: при разных gaps Max(1)/Niri(3) ширина окна меняется на 4 px,
+# но сетка остаётся 238 колонок — W-w не шлёт SIGWINCH и не скроллит текст.
+x = 4
 y = 3

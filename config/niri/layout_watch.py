@@ -57,6 +57,34 @@ def default_gaps_path() -> Path:
     return Path(home) / ".config" / "niri" / "workspaces.kdl"
 
 
+def is_helper_window(*parts: Any) -> bool:
+    """Вспомогательное окно ueberzugpp_* (превью ranger): не забирать фокус."""
+    return any(str(part or "").lower().startswith("ueberzugpp_") for part in parts)
+
+
+def helper_window_ids(events: list[Any]) -> set[int]:
+    """ID окон ueberzugpp_* из сырых событий (app_id/title не попадают в модель)."""
+    ids: set[int] = set()
+    for ev in events:
+        if not isinstance(ev, dict) or len(ev) != 1:
+            continue
+        name, payload = next(iter(ev.items()))
+        body = proto.as_dict(payload)
+        raw_windows = (
+            [body.get("window")]
+            if name == "WindowOpenedOrChanged"
+            else proto.as_list(body.get("windows"))
+            if name == "WindowsChanged"
+            else []
+        )
+        for raw in raw_windows:
+            win = proto.as_dict(raw)
+            wid = proto.as_int(win.get("id"))
+            if wid is not None and is_helper_window(win.get("app_id"), win.get("title")):
+                ids.add(wid)
+    return ids
+
+
 class Watcher:
     """Вотчер: event loop, IPC, ctl и публикация состояния."""
 
@@ -78,6 +106,11 @@ class Watcher:
         self.overview_published: bool = False
         self.bad = 0
         self.cleaned = False
+        self.viewport_fix_ws: int | None = None
+        self.viewport_fix_armed = False
+        self.config_loaded_pending = False
+        self.reload_seq = 0
+        self.reload_token = 0
         self.rpipe, self.wpipe = os.pipe()
         os.set_blocking(self.rpipe, False)
         os.set_blocking(self.wpipe, False)
@@ -135,12 +168,20 @@ class Watcher:
         error = self.model.toggle_error()
         if error:
             return {}, error
+        # Новый toggle сбрасывает неиспользованный viewport-фикс прошлого переключения.
+        self._clear_viewport_fix()
         ws = self.model.active_ws
         queued = self.ipc.drop_ws(ws, self.selector) if ws is not None else set()
         inflight = self.ipc.inflight_tokens(ws)
         result, error = self.model.toggle(time.monotonic(), inflight, queued)
         if error:
             return {}, error
+        if (
+            result["mode"] == proto.MODE_NIRI
+            and ws is not None
+            and self.model.viewport_fix_needed(ws)
+        ):
+            self.viewport_fix_ws = ws
         self.persisted = self.model.persistent_modes()
         self.store.save_modes(self.persisted)
         self._gaps_sync()  # до ответа ctl: конфиг и иконка меняются вместе
@@ -148,23 +189,24 @@ class Watcher:
         self.published_ready = self.model.ready
         self.state_dirty = False
         self._drain()
+        # Сначала SetWindowWidth, затем LoadConfigFile: порядок в IPC детерминирован.
+        self._request_reload()
         return result, None
 
     def _request_reload(self) -> None:
         """Best-effort: перечитать конфиг через IPC, не блокируя event loop."""
         if self.ipc is None or self.ipc.control is None:
             return
-        self.ipc.enqueue(0, proto.load_config_action(), "config", 0, self.selector)
+        self.reload_seq += 1
+        self.reload_token = self.reload_seq
+        self.ipc.enqueue(self.reload_token, proto.load_config_action(), "config", 0, self.selector)
 
     def _gaps_sync(self) -> bool:
         """Опубликовать 10 объявлений столов с gaps по режиму; True при изменении."""
         modes = proto.gaps_modes(
             self.model.modes, self.model.workspaces, self.model.persisted_modes
         )
-        changed = self.gaps.write(proto.gaps_content(modes))
-        if changed:
-            self._request_reload()
-        return changed
+        return self.gaps.write(proto.gaps_content(modes))
 
     def _drain(self) -> None:
         """Отправить все действия из outbox в IPC."""
@@ -173,6 +215,49 @@ class Watcher:
             token, action, ws = self.model.outbox.pop(0)
             self.ipc.enqueue(token, action, "action", ws, self.selector)
             rt.log(f"action ws={ws} {json.dumps(action, separators=(',', ':'))}")
+
+    def _nudge_viewport(self, ws: int) -> None:
+        """Нudge влево-вправо: показать левую и активную правую колонки с фокусом."""
+        if self.ipc is None or self.model.active_ws != ws or self.model.overview_open:
+            return
+        self.ipc.enqueue(0, proto.focus_column_left_action(), "focus", ws, self.selector)
+        self.ipc.enqueue(0, proto.focus_column_right_action(), "focus", ws, self.selector)
+        rt.log(f"viewport fix ws={ws}")
+
+    def _clear_viewport_fix(self) -> None:
+        """Сбросить отложенный viewport-фикс и флаги его ожидания."""
+        self.viewport_fix_ws = None
+        self.viewport_fix_armed = False
+        self.config_loaded_pending = False
+
+    def _apply_viewport_fix(self) -> None:
+        """Вернуть viewport после LoadConfigFile парой нudge-действий фокуса."""
+        ws = self.viewport_fix_ws
+        self._clear_viewport_fix()
+        if ws is not None:
+            self._nudge_viewport(ws)
+
+    def _after_control_reply(self) -> None:
+        """Собрать журнал control и связать ответ reload с событием ConfigLoaded."""
+        assert self.ipc is not None
+        for line in self.ipc.logs:
+            rt.log(line)
+        self.ipc.logs.clear()
+        reply = self.ipc.config_reply
+        if reply is None:
+            return
+        self.ipc.config_reply = None
+        token, ok = reply
+        if token != self.reload_token:
+            return  # устаревший/чужой ответ reload
+        if not ok:
+            rt.log("config reload failed; viewport fix cancelled")
+            self._clear_viewport_fix()
+            return
+        if self.viewport_fix_ws is not None:
+            self.viewport_fix_armed = True
+        if self.config_loaded_pending and self.viewport_fix_armed:
+            self._apply_viewport_fix()
 
     def _read_events(self) -> None:
         """Прочитать события, обновить модель и состояние на диске."""
@@ -187,7 +272,34 @@ class Watcher:
         except OSError as exc:
             self._disconnect(str(exc))
             return
+        config_loaded = False
+        config_failed = False
+        for ev in events:
+            if not isinstance(ev, dict) or len(ev) != 1 or "ConfigLoaded" not in ev:
+                continue
+            failed = proto.as_dict(ev["ConfigLoaded"]).get("failed")
+            if failed is False:
+                config_loaded = True
+            elif failed is True:
+                config_failed = True
+        # До feed: закрытые окна ещё есть в модели — проверяем тайловые окна
+        # активного стола независимо от порядка событий фокуса и закрытия.
+        closed_ws = self.model.active_ws
+        closed_active_tile = False
+        for ev in events:
+            if not isinstance(ev, dict) or len(ev) != 1 or "WindowClosed" not in ev:
+                continue
+            wid = proto.as_int(proto.as_dict(ev["WindowClosed"]).get("id"))
+            win = self.model.windows.get(wid) if wid is not None else None
+            if (
+                win is not None
+                and not win.get("is_floating")
+                and win.get("workspace_id") == closed_ws
+            ):
+                closed_active_tile = True
+                break
         if events:
+            before_windows = set(self.model.windows.keys())
             before = json.dumps(self.model.dump(), sort_keys=True)
             rejected = self.model.feed(events, time.monotonic())
             if rejected:
@@ -200,6 +312,54 @@ class Watcher:
             if self.persisted != self.model.persistent_modes():
                 self.persisted = self.model.persistent_modes()
                 self.store.save_modes(self.persisted)
+            # Закрытие тайлового окна: Niri оставляет новый фокус в правой
+            # колонке viewport, а левую не показывает — нudge до ConfigLoaded.
+            cur_ws = self.model.active_ws
+            if (
+                closed_active_tile
+                and cur_ws is not None
+                and cur_ws == closed_ws
+                and self.model.active_mode() == proto.MODE_NIRI
+                and not self.model.overview_open
+                and self.viewport_fix_ws != cur_ws
+                and self.model.viewport_fix_needed(cur_ws)
+            ):
+                self._nudge_viewport(cur_ws)
+            if config_failed:
+                if self.viewport_fix_ws is not None:
+                    rt.log("config load failed; viewport fix cancelled")
+                self._clear_viewport_fix()
+            elif config_loaded and self.viewport_fix_ws is not None:
+                if self.viewport_fix_armed:
+                    self._apply_viewport_fix()
+                else:  # ConfigLoaded пришёл раньше Ok reload — ждём ответ в этой итерации
+                    self.config_loaded_pending = True
+            # open-focused false на правилах стола: Niri не фокусирует новое окно
+            # на активном столе — фокусируем его сами (кроме превью ueberzugpp_*).
+            new_ids = set(self.model.windows) - before_windows
+            ws = self.model.active_ws
+            if (
+                new_ids
+                and getattr(self.model, "bootstrapped", True)
+                and ws is not None
+                and not self.model.overview_open
+            ):
+                helpers = helper_window_ids(events)
+                new_on_ws = [
+                    (wid, win)
+                    for wid in new_ids
+                    if (win := self.model.windows.get(wid)) is not None
+                    and win.get("workspace_id") == ws
+                ]
+                candidates = [
+                    wid
+                    for wid, win in new_on_ws
+                    if wid not in helpers and not win.get("is_focused")
+                ]
+                if candidates and not any(win.get("is_focused") for _, win in new_on_ws):
+                    wid = max(candidates)
+                    self.ipc.enqueue(0, proto.focus_window_action(wid), "focus", ws, self.selector)
+                    rt.log(f"focus new window ws={ws} id={wid}")
 
     def _bad(self, message: str) -> None:
         """Учесть битое событие и логировать первое из серии."""
@@ -216,8 +376,8 @@ class Watcher:
         fresh = self.model.ready != self.published_ready
         overview_changed = self.model.overview_open != self.overview_published
         if self.state_dirty or fresh or overview_changed or not self.pid_written:
-            if fresh:
-                self._gaps_sync()  # только первая публикация/реконнект
+            if fresh and self._gaps_sync():  # только первая публикация/реконнект
+                self._request_reload()
             self.store.write_state(self.model, os.getpid())
             self.state_dirty = False
             self.published_ready = self.model.ready
@@ -249,6 +409,7 @@ class Watcher:
         self.pid_written = self.published_ready = False
         self.state_dirty = False
         self.overview_published = False
+        self._clear_viewport_fix()
         if self.ipc is not None:
             self.ipc.close(self.selector)
             self.ipc = None
@@ -288,6 +449,7 @@ class Watcher:
                 self.ipc.inflight and now >= self.ipc.inflight[2]
             ):
                 self.ipc.control_ready(self.selector, now)
+                self._after_control_reply()
             for key, _ in self.selector.select(self._timeout(now)):
                 if self.stop:
                     break
@@ -310,9 +472,7 @@ class Watcher:
                     self._read_events()
                 elif key.data == "control":
                     self.ipc.control_ready(self.selector, time.monotonic())
-                    for line in self.ipc.logs:
-                        rt.log(line)
-                    self.ipc.logs.clear()
+                    self._after_control_reply()
                     self._drain()
         self.cleanup()
 

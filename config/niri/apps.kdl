@@ -1,7 +1,9 @@
 // ---- Правила приложений (перенос sway/apps.conf + hypr/apps.lua) ----
 // app-id XWayland-окон оценочный — сверить живой командой niri msg windows.
-// Окно на неактивном столе помечается urgent нативно (как в Hyprland),
+// Новое окно на неактивном столе помечается urgent через wsbar.py (как в Hyprland),
 // отдельного правила не требуется.
+// open-focused false обязателен: не даёт pre-map xdg-activation-токенам
+// (Telegram/Chrome/Obsidian и др.) уводить фокус на чужой стол.
 // Окно открывается на целевом столе; режим стола по умолчанию Max (ws5–10)
 // задаёт полную ширину через layout-watch, поэтому open-maximized не нужен
 // (иначе окно становится exempt и не участвует в режимах стола).
@@ -11,36 +13,36 @@ window-rule {
     match app-id=r#"^[Pp]cmanfm$"#
     match app-id=r#"^md[.]obsidian[.]Obsidian$|^Obsidian$"#
     open-on-workspace "6:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Стол 5: браузер.
 window-rule {
     match app-id=r#"^firefox$"#
     open-on-workspace "5:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Стол 7: видео.
 window-rule {
     match app-id=r#"^vlc$"#
     open-on-workspace "7:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Стол 8: торренты.
 window-rule {
     match app-id=r#"^com[.]transmissionbt[.]transmission$|^transmission[-]gtk$"#
     open-on-workspace "8:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Стол 9: виртуальные машины и мессенджер.
@@ -49,9 +51,9 @@ window-rule {
     match app-id=r#"^org[.]gnome[.]Boxes$|^Gnome[-]boxes$"#
     match app-id=r#"^org[.]telegram[.]desktop$|^TelegramDesktop$"#
     open-on-workspace "9:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Стол 10: удалённый доступ и Chrome.
@@ -61,9 +63,9 @@ window-rule {
     match app-id=r#"^[Gg]vncviewer$"#
     match app-id=r#"^google[-]chrome$|^Google[-]chrome$"#
     open-on-workspace "10:  "
-    // Открывается на целевом столе: на текущем — с фокусом, на другом —
-    // urgent без переключения; полная ширина — от режима стола Max (ws5–10),
-    // без open-maximized.
+    // На текущем столе — фокус, на другом — urgent без переключения;
+    // полная ширина — от режима стола Max (ws5–10), без open-maximized.
+    open-focused false
 }
 
 // Плавающие окна (как for_window … floating enable).

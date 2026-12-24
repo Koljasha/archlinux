@@ -46,6 +46,7 @@ class NiriIPC:
         self.outputs_attempt = 0
         self.attempt = 0
         self.logs: list[str] = []
+        self.config_reply: tuple[int, bool] | None = None
 
     @staticmethod
     def resolve() -> str | None:
@@ -96,6 +97,7 @@ class NiriIPC:
 
     def connect(self) -> dict[str, tuple[float, float]]:
         """Подключить event/control сокеты и вернуть Outputs."""
+        self.config_reply = None
         try:
             self.event = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.event.settimeout(2.0)
@@ -254,8 +256,11 @@ class NiriIPC:
                 self.model.fail_action(token)
                 self.logs.append(f"action Err token={token}: {reply['Err']}")
             elif kind == "config":
+                self.config_reply = (token, False)
                 # best-effort: файл всё равно перечитает watcher конфига Niri.
                 self.logs.append(f"config reload Err: {reply['Err']}; ignored")
+            elif kind == "focus":
+                self.logs.append(f"focus action Err: {reply['Err']}; ignored")
             else:
                 self.model.mark_outputs_dirty()
                 delay = BACKOFF[min(self.outputs_attempt, len(BACKOFF) - 1)]
@@ -265,7 +270,10 @@ class NiriIPC:
             self._sync(selector)
             return
         if kind == "config":
+            self.config_reply = (token, True)
             self.logs.append("config reload ok")
+        elif kind == "focus":
+            self.logs.append("focus action ok")
         if kind == "outputs":
             outputs = proto.outputs_from_reply(reply)
             if outputs is None:
@@ -282,8 +290,12 @@ class NiriIPC:
     def _transport_error(self, selector: selectors.DefaultSelector, exc: OSError) -> None:
         """Обработать ошибку транспорта: fail_action и реконнект."""
         if self.inflight:
-            self.model.fail_action(self.inflight[0])
-            self.logs.append(f"control transport error token={self.inflight[0]}: {exc}")
+            token, kind = self.inflight[0], self.inflight[1]
+            if kind == "action":
+                self.model.fail_action(token)
+            elif kind == "config":
+                self.config_reply = (token, False)
+            self.logs.append(f"control transport error token={token}: {exc}")
         else:
             self.logs.append(f"control transport error: {exc}")
         if self.control is not None:
@@ -316,6 +328,7 @@ class NiriIPC:
                 sock.close()
         self.event = self.control = None
         self.evbuf = self.cbuf = b""
+        self.config_reply = None
 
 
 class CtlClient:
