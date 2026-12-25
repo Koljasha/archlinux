@@ -327,7 +327,7 @@ done
 add_link "$STORAGE_MOUNT/local/settings/vim" "$HOME/.vim" dir
 add_link ".config/vim/vimrc" "$HOME/.vimrc" file
 add_link ".config/vim/gvimrc" "$HOME/.gvimrc" file
-add_link ".config/screen/screenrc" "$HOME/.screenrc" file
+add_link ".config/screen/screenrc.v5" "$HOME/.screenrc" file
 
 # конфиг shellcheck (файл ~/.config/shellcheck/shellcheckrc кладёт packages)
 if [[ -f "$HOME/.config/shellcheck/shellcheckrc" ]]; then
