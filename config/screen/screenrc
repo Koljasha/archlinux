@@ -28,7 +28,6 @@
 escape ^\\
 
 # терминал и цвета
-truecolor on
 term xterm-256color
 
 # выключаем приветствие
@@ -48,25 +47,3 @@ defscrollback 10000
 
 # нормальный вывод в списке окон
 windowlist string "%4n %h%=%f"
-
-#
-# Screen версия 5
-#
-
-# Настройка времени, обновление раз в 10 секунд
-# с секундами (дергает статус, только локально): backtick 1 1 1 date "+%H:%M:%S"
-backtick 1 10 10 date "+%H:%M"
-hardstatus alwayslastline '%{#00ff00}[ %H ][ %{#ffffff}%= %{7}%?%-Lw%?%{1}%n%f %t%?%u%?%{7}%?%+Lw%? %=%{#00ff00} ][ %{#00a5ff}%{6}%Y-%m-%d %{#ffffff}%{7}%1`%{#00ff00} ]'
-
-# Настройка средней загрузки (Load Average)
-# backtick 2 5 5 sh -c "cat /proc/loadavg | cut -d' ' -f1-3"
-# hardstatus alwayslastline '%{#00ff00}[ %H ][ %{#ffffff}%= %{7}%?%-Lw%?%{1}%n%f %t%?%u%?%{7}%?%+Lw%? %=%{#00ff00} ][ %{#ffd700}Load: %2`%{#00ff00} ][ %{#00a5ff}%{6}%Y-%m-%d %{#ffffff}%{7}%1`%{#00ff00} ]'
-
-#
-# Screen версия 4
-#
-
-# hardstatus alwayslastline '%{= G}[ %{G}%H %{g}][%= %{= w}%?%-Lw%?%{= R}%n*%f %t%?%{= R}(%u)%?%{= w}%+Lw%?%= %{= g}][ %{B}%Y-%m-%d %{W}%c:%s %{g}]'
-# Настройка средней загрузки (Load Average)
-# hardstatus alwayslastline '%{= G}[ %{G}%H %{g}][%= %{= w}%?%-Lw%?%{= R}%n*%f %t%?%{= R}(%u)%?%{= w}%+Lw%?%= %{= g}][ %{y}Load: %l %{g}][ %{B}%Y-%m-%d %{W}%c:%s %{g}]'
-

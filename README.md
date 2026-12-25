@@ -202,11 +202,12 @@ Server = https://mirror.cachy-arch.ru/archlinux/$repo/os/$arch
 Слепок собирается **явным списком файлов**, а не копированием каталогов.
 Эти пути в репозиторий не кладутся:
 
-- `config/fish/functions/`: локальные функции, не входящие в слепок
-  (в репозитории — только общие, включая `docker-service` и `samba-service` —
-  пульты `docker.service`/`smb.service`); `config.fish` — в слепке;
-- `config/fish/conf.d/`, `config/fish/completions/`,
-  `config/fish/fish_variables` — генерируются Oh My Fish;
+- `config/fish/completions/`, `config/fish/fish_variables`,
+  `config/fish/conf.d/omf.fish`, `config/fish/conf.d/fish_frozen_theme.fish` —
+  генерируются fish/Oh My Fish;
+- `config/fish/config.fish`, `config/fish/functions/screen.fish`,
+  `config/fish/conf.d/` — в слепке только общие файлы; локальные файлы и
+  строки с пометкой «НЕ для GitHub-репозитория» в репозиторий не переносятся;
 - `config/qutebrowser/quickmarks`, `config/gtk-3.0/bookmarks` — личные ссылки;
 - `config/herdr/sessions*`, `config/herdr/.plugins.lock`,
   `config/herdr/plugins.json` — состояние приложения;

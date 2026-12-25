@@ -1857,7 +1857,7 @@ main() {
         run_soft systemctl --user enable clip-mirror.service
 
         # ссылка screen
-        link_user ".config/screen/screenrc" "$HOME/.screenrc"
+        link_user ".config/screen/screenrc.v5" "$HOME/.screenrc"
     elif [[ $de == "xfce" ]]; then
         install_de_configs 1
         setup_lightdm
