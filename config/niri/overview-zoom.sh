@@ -20,10 +20,14 @@ set -euo pipefail
 CONFIG="$HOME/.config/niri/overview-zoom.kdl"
 DEFAULT_ZOOM="0.50"
 TMP=""
+BACKUP=""
 
 cleanup() {
     if [[ -n "$TMP" ]]; then
         rm -f -- "$TMP" || :
+    fi
+    if [[ -n "$BACKUP" ]]; then
+        rm -f -- "$BACKUP" || :
     fi
 }
 trap cleanup EXIT
@@ -32,23 +36,32 @@ usage() {
     printf 'Использование: %s in|out|get\n' "${0##*/}" >&2
 }
 
-# Текущий zoom: из файла, 0.50 при отсутствии файла или «мусорном» значении.
-read_zoom() {
-    local file="$1" value
-    if [[ ! -f "$file" ]]; then
-        printf '%s\n' "$DEFAULT_ZOOM"
-        return 0
-    fi
-    value="$(LC_ALL=C awk '
-        /^[[:space:]]*zoom[[:space:]]/ {
+# Эффективный и новый zoom за один awk-проход: файл → clamp → шаг ±0.05.
+# Для get печатает одну строку, для in/out — две (effective и new).
+calc_zoom() {
+    local file="$1" mode="$2"
+    LC_ALL=C awk -v mode="$mode" -v def="$DEFAULT_ZOOM" '
+        BEGIN { v = def }
+        /^[[:space:]]*zoom[[:space:]]/ && !seen {
+            seen = 1
             if (match($0, /[0-9]+([.][0-9]+)?/)) {
-                print substr($0, RSTART, RLENGTH)
-                exit
+                raw = substr($0, RSTART, RLENGTH)
+                if (raw ~ /^[0-9]+([.][0-9]+)?$/) v = raw + 0
             }
         }
-    ' "$file" 2>/dev/null)" || value=""
-    [[ "$value" =~ ^[0-9]+([.][0-9]+)?$ ]] || value="$DEFAULT_ZOOM"
-    printf '%s\n' "$value"
+        END {
+            if (v < 0.25) v = 0.25
+            if (v > 0.75) v = 0.75
+            eff = sprintf("%.2f", v)
+            if (mode == "get") { print eff; exit }
+            step = (mode == "in") ? 0.05 : -0.05
+            n = eff + step
+            if (n < 0.25) n = 0.25
+            if (n > 0.75) n = 0.75
+            print eff
+            printf "%.2f\n", n
+        }
+    ' "$file" 2>/dev/null
 }
 
 # Атомарная перезапись: комментарии и отступы сохраняются, значение — %.2f.
@@ -90,6 +103,22 @@ in | out | get) ;;
     ;;
 esac
 
+# get только читает файл (запись идёт через temp + mv), поэтому не блокируем:
+# Waybar опрашивает его часто. in/out сериализуем целиком — от опроса состояния
+# до записи, reload и сигнала, чтобы параллельные нажатия не теряли шаги.
+if [[ "$arg" != "get" ]]; then
+    runtime_dir="${XDG_RUNTIME_DIR:-}"
+    if [[ -z $runtime_dir || ! -d $runtime_dir || ! -w $runtime_dir ]]; then
+        runtime_dir=/tmp
+    fi
+    lockfile="$runtime_dir/niri-overview-zoom.lock"
+    if command -v flock >/dev/null 2>&1; then
+        exec {lock_fd}>"$lockfile"
+        # Обычно критическая секция ~30-50 мс; 2 с — только защита от зависшего вызова.
+        flock -w 2 "$lock_fd" || exit 0
+    fi
+fi
+
 # Обзор открыт? Иначе молча выходим без записи и без reload.
 command -v niri >/dev/null 2>&1 || exit 0
 re_open='"is_open"[[:space:]]*:[[:space:]]*true'
@@ -115,36 +144,19 @@ if [[ -z $is_open ]]; then
 fi
 [[ "$is_open" == "true" ]] || exit 0
 
-current="$(read_zoom "$CONFIG")"
-
 # Эффективное значение: ниже минимума 0.25 считается 0.25, выше максимума — 0.75.
-effective="$(LC_ALL=C awk -v v="$current" '
-    BEGIN {
-        if (v < 0.25) v = 0.25
-        if (v > 0.75) v = 0.75
-        printf "%.2f\n", v
-    }
-')"
+zoom_file="$CONFIG"
+[[ -f $zoom_file ]] || zoom_file=/dev/null
+calc="$(calc_zoom "$zoom_file" "$arg")" || calc=""
+[[ -n $calc ]] || calc="$(calc_zoom /dev/null "$arg")"
 
 if [[ "$arg" == "get" ]]; then
-    printf '%s\n' "$effective"
+    printf '%s\n' "$calc"
     exit 0
 fi
 
-if [[ "$arg" == "in" ]]; then
-    step="0.05"
-else
-    step="-0.05"
-fi
-
-new="$(LC_ALL=C awk -v cur="$effective" -v step="$step" '
-    BEGIN {
-        v = cur + step
-        if (v < 0.25) v = 0.25
-        if (v > 0.75) v = 0.75
-        printf "%.2f\n", v
-    }
-')"
+effective="${calc%%$'\n'*}"
+new="${calc##*$'\n'}"
 
 # Без изменений — не перезаписываем файл и не дёргаем reload.
 if [[ "$new" == "$effective" ]]; then
@@ -152,14 +164,43 @@ if [[ "$new" == "$effective" ]]; then
     exit 0
 fi
 
+# До записи сохраняем точное содержимое и права прежнего файла для отката.
+HAD_OLD=false
+if [[ -f $CONFIG ]]; then
+    BACKUP="$(mktemp "${CONFIG}.bak.XXXXXX")"
+    cp -p -- "$CONFIG" "$BACKUP"
+    HAD_OLD=true
+fi
+
 write_zoom "$CONFIG" "$new"
+reloaded=false
 if command -v nc >/dev/null 2>&1 && [[ -n ${NIRI_SOCKET:-} ]]; then
     reply="$(printf '{"Action":{"LoadConfigFile":{}}}\n' | nc -U -N -w 1 "$NIRI_SOCKET" 2>/dev/null)" || reply=""
-    if [[ $reply != *'"Ok"'* || $reply == *'"Err"'* ]]; then
-        niri msg action load-config-file >/dev/null 2>&1 || true
+    if [[ $reply == *'"Ok"'* && $reply != *'"Err"'* ]]; then
+        reloaded=true
     fi
-else
-    niri msg action load-config-file >/dev/null 2>&1 || true
+fi
+if [[ $reloaded == false ]]; then
+    # Фолбэк: niri msg action load-config-file (при успехе rc=0, вывод пуст).
+    fallback=""
+    if fallback="$(timeout --kill-after=1 3 niri msg action load-config-file 2>&1)"; then
+        if [[ $fallback != *'"Err"'* && $fallback != Error:* ]]; then
+            reloaded=true
+        fi
+    fi
+fi
+if [[ $reloaded == false ]]; then
+    # Niri не принял конфиг: откатываем файл, чтобы не расходиться с Waybar.
+    if [[ $HAD_OLD == true ]]; then
+        TMP="$(mktemp "${CONFIG}.XXXXXX")"
+        cp -p -- "$BACKUP" "$TMP"
+        mv -f -- "$TMP" "$CONFIG"
+        TMP=""
+    else
+        rm -f -- "$CONFIG"
+    fi
+    printf 'Ошибка: не удалось перезагрузить конфиг Niri; масштаб обзора откачен\n' >&2
+    exit 1
 fi
 # Сигнал 12 только при изменении: no-op и закрытый обзор выше вышли раньше.
 sig=$(kill -l RTMIN+12 2>/dev/null) || sig=46

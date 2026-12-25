@@ -206,6 +206,16 @@ def set_width_action(wid: int, percent: float) -> dict[str, Any]:
     }
 
 
+def focus_column_first_action() -> dict[str, Any]:
+    """Действие Niri IPC: перевести фокус на первую колонку."""
+    return {"Action": {"FocusColumnFirst": {}}}
+
+
+def focus_column_last_action() -> dict[str, Any]:
+    """Действие Niri IPC: перевести фокус на последнюю колонку."""
+    return {"Action": {"FocusColumnLast": {}}}
+
+
 def focus_column_left_action() -> dict[str, Any]:
     """Действие Niri IPC: перевести фокус на колонку слева."""
     return {"Action": {"FocusColumnLeft": {}}}

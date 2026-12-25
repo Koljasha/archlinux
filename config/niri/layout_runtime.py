@@ -20,11 +20,21 @@ import layout_proto as proto
 BACKOFF = (0.5, 1.0, 2.0, 5.0)
 CTL_TIMEOUT = 2.0
 INFLIGHT_TIMEOUT = 1.0
+# Таймаут одной control-заявки по её типу (LoadConfigFile/Outputs длиннее действий).
+TIMEOUTS = {"action": 1.0, "focus": 1.0, "config": 3.0, "outputs": 2.0}
 
 
 def log(message: str) -> None:
     """Выписать сообщение вотчера в stderr."""
     print(f"layout-watch: {message}", file=sys.stderr, flush=True)
+
+
+def _mtime_or_zero(path: str) -> float:
+    """mtime сокета; 0, если файл исчез или недоступен."""
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
 
 
 class NiriIPC:
@@ -53,16 +63,24 @@ class NiriIPC:
     def resolve() -> str | None:
         """Найти живой сокет Niri по env и /run/user."""
         base = os.environ.get("XDG_RUNTIME_DIR")
-        candidates = [os.environ.get("NIRI_SOCKET")]
+        candidates: list[str] = []
+        seen: set[str] = set()
+
+        def add(path: str | None) -> None:
+            if path and path not in seen:
+                seen.add(path)
+                candidates.append(path)
+
+        add(os.environ.get("NIRI_SOCKET"))
         for directory in (base, f"/run/user/{os.getuid()}"):
-            if directory:
-                candidates.extend(
-                    sorted(
-                        glob.glob(f"{directory}/niri.wayland-*.sock"),
-                        key=os.path.getmtime,
-                        reverse=True,
-                    ),
-                )
+            if not directory:
+                continue
+            try:
+                matches = glob.glob(f"{directory}/niri.wayland-*.sock")
+            except OSError:
+                continue
+            for path in sorted(matches, key=_mtime_or_zero, reverse=True):
+                add(path)
         for path in candidates:
             if not path:
                 continue
@@ -198,7 +216,10 @@ class NiriIPC:
                 self.control.setblocking(False)
                 self.cbuf = b""
                 self.attempt = 0
+                self.retry_at = 0.0
+                selector.register(self.control, selectors.EVENT_READ, "control")
                 self._sync(selector)
+                self.model.reconcile(now)
             except OSError as exc:
                 if self.control is not None:
                     self.control.close()
@@ -211,7 +232,8 @@ class NiriIPC:
             return
         if not self.inflight and self.queue:
             token, payload, kind, ws = self.queue.popleft()
-            self.inflight = (token, kind, now + INFLIGHT_TIMEOUT, ws)
+            limit = TIMEOUTS.get(kind, INFLIGHT_TIMEOUT)
+            self.inflight = (token, kind, now + limit, ws)
             self.sending = payload
             self.sent = 0
         if self.inflight and self.sending:
@@ -289,11 +311,13 @@ class NiriIPC:
         self._sync(selector)
 
     def _transport_error(self, selector: selectors.DefaultSelector, exc: OSError) -> None:
-        """Обработать ошибку транспорта: fail_action и реконнект."""
+        """Обработать ошибку транспорта: сброс стола, config_reply и реконнект."""
         if self.inflight:
-            token, kind = self.inflight[0], self.inflight[1]
+            token, kind, _, ws = self.inflight
             if kind == "action":
-                self.model.fail_action(token)
+                dropped = self.drop_ws(ws, selector)
+                dropped.add(token)
+                self.model.recover_ws(ws, dropped)
             elif kind == "config":
                 self.config_reply = (token, False)
             self.logs.append(f"control transport error token={token}: {exc}")
@@ -350,20 +374,63 @@ class CtlServer:
         """Создать ctl.sock с правами 0600 и регистрацией слушателя."""
         self.path = Path(path)
         self.path.unlink(missing_ok=True)
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener: socket.socket | None = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(path)
         os.chmod(path, 0o600)
         self.listener.listen(8)
         self.listener.setblocking(False)
         selector.register(self.listener, selectors.EVENT_READ, "ctl-listen")
         self.clients: dict[socket.socket, CtlClient] = {}
+        self.retry_at = 0.0
+        self.attempt = 0
 
-    def accept(self, selector: selectors.DefaultSelector, _now: float) -> None:
+    def _pause(self, selector: selectors.DefaultSelector, now: float) -> None:
+        """Закрыть слушатель после серьёзной ошибки и отложить его пересоздание."""
+        if self.listener is not None:
+            try:
+                selector.unregister(self.listener)
+            except (KeyError, ValueError):
+                pass
+            self.listener.close()
+            self.listener = None
+        delay = BACKOFF[min(self.attempt, len(BACKOFF) - 1)]
+        self.attempt += 1
+        self.retry_at = now + delay
+        log(f"ctl accept paused; retry in {delay}")
+
+    def _reopen(self, selector: selectors.DefaultSelector, now: float) -> None:
+        """Повторно создать слушатель ctl.sock после паузы."""
+        listener: socket.socket | None = None
+        try:
+            self.path.unlink(missing_ok=True)
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            listener.bind(str(self.path))
+            os.chmod(str(self.path), 0o600)
+            listener.listen(8)
+            listener.setblocking(False)
+        except OSError as exc:
+            if listener is not None:
+                listener.close()
+            log(f"ctl reopen failed: {exc}")
+            self._pause(selector, now)
+            return
+        self.listener = listener
+        self.attempt = 0
+        self.retry_at = 0.0
+        selector.register(listener, selectors.EVENT_READ, "ctl-listen")
+
+    def accept(self, selector: selectors.DefaultSelector, now: float) -> None:
         """Принять новых клиентов и зарегистрировать их в селекторе."""
+        if self.listener is None:
+            return
         while True:
             try:
                 sock, _ = self.listener.accept()
-            except (BlockingIOError, InterruptedError, OSError):
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError as exc:
+                log(f"ctl accept failed: {exc}")
+                self._pause(selector, now)
                 return
             sock.setblocking(False)
             client = CtlClient(sock, time.monotonic() + CTL_TIMEOUT)
@@ -419,7 +486,9 @@ class CtlServer:
             self.close(sock, selector)
 
     def expire(self, selector: selectors.DefaultSelector, now: float) -> None:
-        """Закрыть клиентов с истёкшим deadline."""
+        """Восстановить слушатель и закрыть клиентов с истёкшим deadline."""
+        if self.listener is None and now >= self.retry_at:
+            self._reopen(selector, now)
         for sock, client in list(self.clients.items()):
             if now >= client.deadline:
                 self.close(sock, selector)
@@ -438,11 +507,13 @@ class CtlServer:
         """Закрыть всех клиентов и слушатель ctl.sock."""
         for sock in list(self.clients):
             self.close(sock, selector)
-        try:
-            selector.unregister(self.listener)
-        except (KeyError, ValueError):
-            pass
-        self.listener.close()
+        if self.listener is not None:
+            try:
+                selector.unregister(self.listener)
+            except (KeyError, ValueError):
+                pass
+            self.listener.close()
+            self.listener = None
 
 
 class Store:
@@ -484,13 +555,22 @@ class Store:
             except OSError:
                 pass
 
-    def write(self, name: str, data: str) -> None:
-        """Атомарно записать файл с правами 0600."""
+    def write(self, name: str, data: str) -> bool:
+        """Атомарно записать файл с правами 0600; False при ошибке I/O."""
         tmp = self.path(f"{name}.tmp")
-        with open(tmp, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), 0o600)
-            handle.write(data)
-        os.replace(tmp, self.path(name))
+        try:
+            with open(tmp, "w", encoding="utf-8") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(data)
+            os.replace(tmp, self.path(name))
+        except OSError as exc:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            log(f"write {name} failed: {exc}")
+            return False
+        return True
 
     def read(self, name: str) -> Any:
         """Прочитать JSON файла или None при ошибке."""
@@ -503,9 +583,9 @@ class Store:
         """Загрузить персистентные режимы из modes.json."""
         return proto.parse_modes(self.read("modes.json"))
 
-    def save_modes(self, modes: dict[str, str]) -> None:
+    def save_modes(self, modes: dict[str, str]) -> bool:
         """Сохранить режимы в modes.json в отсортированном виде."""
-        self.write(
+        return self.write(
             "modes.json",
             json.dumps(
                 {"version": 1, "modes": dict(sorted(modes.items()))},
@@ -513,15 +593,15 @@ class Store:
             ),
         )
 
-    def write_state(self, model: lm.LayoutModel, pid: int) -> None:
+    def write_state(self, model: lm.LayoutModel, pid: int) -> bool:
         """Записать state.json с PID вотчера."""
         data = model.dump()
         data["pid"] = pid
-        self.write("state.json", json.dumps(data, separators=(",", ":")))
+        return self.write("state.json", json.dumps(data, separators=(",", ":")))
 
-    def write_pid(self, pid: int) -> None:
+    def write_pid(self, pid: int) -> bool:
         """Записать текущий PID в watch.pid."""
-        self.write("watch.pid", f"{pid}\n")
+        return self.write("watch.pid", f"{pid}\n")
 
     def read_pid(self) -> int | None:
         """Прочитать PID из watch.pid или None."""
@@ -550,16 +630,25 @@ class GapsFile:
         """Записать только при изменении; True, если файл обновлён."""
         if content == self.written:
             return False
-        try:
-            if self.path.read_text(encoding="utf-8") == content:
-                self.written = content
-                return False
-        except (OSError, UnicodeError):
-            pass
         tmp = self.path.with_name(self.path.name + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), 0o644)
-            handle.write(content)
-        os.replace(tmp, self.path)
+        try:
+            existing = self.path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            existing = None
+        if existing == content:
+            self.written = content
+            return False
+        try:
+            with open(tmp, "w", encoding="utf-8") as handle:
+                os.fchmod(handle.fileno(), 0o644)
+                handle.write(content)
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            log(f"gaps write failed: {exc}")
+            return False
         self.written = content
         return True

@@ -81,6 +81,7 @@ class LayoutModel:
     snap_win: bool = False
     token: int = 0
     epoch: dict[int, int] = field(default_factory=dict)
+    _fs_keys: set[tuple[int, frozenset[int]]] = field(default_factory=set)
 
     def mode(self, ws: int | None = None) -> str:
         """Режим стола: override, персистентный или дефолт по номеру."""
@@ -190,14 +191,18 @@ class LayoutModel:
         return {(ws, frozenset(ids)): sorted(ids) for (ws, _), ids in groups.items()}
 
     def _fullscreen(self, ws: int, ids: list[int]) -> bool:
-        """Проверить, занимает ли колонку полноэкранное окно."""
+        """Проверить, есть ли в колонке окно во весь экран по высоте."""
         height = self._dim(ws, 1)
         if height is None:
             return False
         for wid in ids:
             tile = as_list((self.windows.get(wid) or {}).get("_tile"))
-            if len(tile) >= 2:
-                return tile[1] >= height - 1
+            if (
+                len(tile) >= 2
+                and (tile_height := as_float(tile[1])) is not None
+                and tile_height >= height - 1
+            ):
+                return True
         return False
 
     def _recalc_tiles(self) -> None:
@@ -343,6 +348,7 @@ class LayoutModel:
                     self.columns[key] = Column("normal", None, 0.0)
             return
         self._recalc_tiles()
+        fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
         present = {wid for ids in grouped.values() for wid in ids}
         for key, col in old.items():
             for wid in key[1]:
@@ -360,8 +366,10 @@ class LayoutModel:
             for wid in ids:
                 self.win_meta.pop(wid, None)
             if prev is not None:
-                if self._fullscreen(ws, ids) and prev.observed is not None:
+                if key in fs_keys and prev.observed is not None:
                     fresh[key] = prev
+                elif key in self._fs_keys:
+                    fresh[key] = self._exit_fullscreen(prev, ratio)
                 else:
                     fresh[key] = self._detect(prev, ratio, ids)
                     if ratio is not None:
@@ -378,6 +386,7 @@ class LayoutModel:
             else:
                 fresh[key] = Column("normal", ratio, ratio or 0.0)
         self.seen.update(present)
+        self._fs_keys = fs_keys
         self.columns = fresh
         if self.snap_ws and self.snap_win and not self.bootstrapped:
             self.ready = False  # ждём свежие Outputs (set_outputs)
@@ -446,6 +455,17 @@ class LayoutModel:
             changed = True
         return changed
 
+    def _exit_fullscreen(self, prev: Column, ratio: float | None) -> Column:
+        """Принять долю после выхода из fullscreen, сохранив manual/exempt."""
+        if prev.pending is not None:
+            self.sent_targets.pop(prev.pending[0], None)
+        managed = (
+            prev.managed
+            if prev.state in ("manual", "exempt_full")
+            else (ratio if ratio is not None else prev.managed)
+        )
+        return Column(prev.state, ratio, managed, epoch=prev.epoch)
+
     def fail_action(self, token: int) -> bool:
         """Отметить manual при ошибке действия с токеном token."""
         for col in self.columns.values():
@@ -457,6 +477,25 @@ class LayoutModel:
             self.logs.append(f"action error token={token} -> manual")
             return True
         return False
+
+    def recover_ws(self, ws: int, tokens: set[int] | frozenset[int] | None = None) -> None:
+        """Сбросить прерванные pending стола; manual и exempt_full сохранить."""
+        affected = set(tokens or ())
+        for token, _, item_ws in list(self.outbox):
+            if item_ws == ws:
+                affected.add(token)
+        self.outbox = [item for item in self.outbox if item[2] != ws]
+        for token in affected:
+            self.sent_targets.pop(token, None)
+        for key, col in list(self.columns.items()):
+            if key[0] != ws or col.state in ("manual", "exempt_full"):
+                continue
+            if col.pending is None or col.pending[0] not in affected:
+                continue
+            self._confirm(col)
+            col.state = "normal"
+            col.managed = col.observed if col.observed is not None else col.managed
+        self.logs.append(f"recovered ws={ws}")
 
     def supersede(
         self,
@@ -534,7 +573,9 @@ class LayoutModel:
             by_ws[key[0]].append(key)
         for ws, keys in by_ws.items():
             mode = self.mode(ws)
-            usable = [k for k in keys if self.columns[k].state != "exempt_full"]
+            usable = [
+                k for k in keys if self.columns[k].state != "exempt_full" and k not in self._fs_keys
+            ]
             if mode == MODE_MAX:
                 for key in usable:
                     col = self.columns[key]
@@ -650,10 +691,11 @@ class LayoutModel:
 
     def dump(self) -> dict[str, Any]:
         """Снимок модели для state.json."""
-        columns = [
-            {"ws": k[0], "ids": sorted(k[1]), **self.columns[k].dump()}
-            for k in sorted(self.columns, key=lambda x: (x[0], sorted(x[1])))
-        ]
+        columns = []
+        for key, col in self.columns.items():
+            ids = sorted(key[1])
+            columns.append({"ws": key[0], "ids": ids, **col.dump()})
+        columns.sort(key=lambda c: (c["ws"], c["ids"]))
         return {
             "version": 2,
             "ready": bool(self.ready and not self.outputs_dirty),

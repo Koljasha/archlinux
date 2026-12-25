@@ -7,7 +7,7 @@
 #
 # next — следующее окно по кругу (1-2-3-4-1), prev — предыдущее (4-3-2-1).
 # Порядок: тайловые окна по позиции в scrolling-раскладке, затем плавающие
-# по id. Текущее окно — из focused-window или is_focused в списке окон.
+# по id. Текущее окно — из is_focused в списке окон (фолбэк — workspaces).
 #
 
 set -euo pipefail
@@ -27,94 +27,86 @@ next | prev) ;;
     ;;
 esac
 
-focused_json="$(niri msg --json focused-window)" || exit 1
-workspaces_json="$(niri msg --json workspaces)" || exit 1
-windows_json="$(niri msg --json windows)" || exit 1
+# Сериализуем чтение состояния и действие: при быстрых нажатиях следующий
+# вызов должен видеть результат предыдущего. Доступность flock проверяем,
+# чтобы при её отсутствии скрипт работал как раньше (без блокировки).
+runtime_dir="${XDG_RUNTIME_DIR:-}"
+if [[ -z $runtime_dir || ! -d $runtime_dir || ! -w $runtime_dir ]]; then
+    runtime_dir=/tmp
+fi
+lockfile="$runtime_dir/niri-cycle-window.lock"
+if command -v flock >/dev/null 2>&1; then
+    exec {lock_fd}>"$lockfile"
+    # Обычно критическая секция ~30-50 мс; 2 с — только защита от зависшего вызова.
+    flock -w 2 "$lock_fd" || exit 0
+fi
 
-target="$(
-    FOCUSED_JSON="$focused_json" \
-        WORKSPACES_JSON="$workspaces_json" \
-        WINDOWS_JSON="$windows_json" \
-        DIRECTION="$direction" \
-        python3 -B - <<'PY'
-import json
-import os
-import sys
+# shellcheck disable=SC2016 # jq-переменные внутри одиночных кавычек
+JQ_FILTER='
+def truthy($v):
+    if $v == null or $v == false then false
+    elif ($v | type) == "number" then $v != 0
+    elif ($v | type) == "string" then $v != ""
+    elif ($v | type) == "array" or ($v | type) == "object" then ($v | length) > 0
+    else true end;
+def num($v):
+    if ($v | type) == "number" then $v else 0 end;
+def helper($w):
+    ((($w.title // "") | tostring | ascii_downcase | startswith("ueberzugpp_"))
+     or (($w.app_id // "") | tostring | ascii_downcase | startswith("ueberzugpp_")));
+def order_key($w):
+    ($w.layout // {}) as $layout
+    | ($layout.pos_in_scrolling_layout // null) as $pos
+    | if (truthy($w.is_floating) or ($pos | type) != "array" or ($pos | length) < 2)
+        then [1, 0, 0, ($w.id // 0)]
+        else [0, num($pos[0]), num($pos[1]), ($w.id // 0)]
+      end;
+def pick($wins; $active_ws; $current):
+    [ $wins[]
+      | select(type == "object" and .workspace_id == $active_ws and (helper(.) | not)) ]
+    | sort_by(order_key(.)) as $candidates
+    | ($candidates | map(.id)) as $ids
+    | if ($ids | length) <= 1 then empty
+      else
+        (if ($ids | index($current)) == null
+           then ($candidates | map(select(truthy(.is_focused)) | .id) | .[0])
+           else $current end) as $cur
+        | if ($ids | index($cur)) != null then
+            ($ids | index($cur)) as $idx
+            | $ids[($idx + (if $dir == "next" then 1 else -1 end)) % ($ids | length)]
+          else
+            (if $dir == "next" then $ids[0] else $ids[-1] end)
+          end
+      end;
+input as $wins
+| if ($wins | type) != "array" or ($ws != null and ($ws | type) != "array") then
+    error("cycle-window.sh: неверный JSON (ожидается список)")
+  else
+    [ $wins[] | select(type == "object" and truthy(.is_focused)) ] as $focused
+    | if ($focused | length) > 0 then
+        pick($wins; $focused[0].workspace_id; $focused[0].id)
+      elif $ws == null then
+        "FALLBACK"
+      else
+        ([ $ws[] | select(type == "object" and truthy(.is_focused)) | .id ] | .[0]) as $active_ws
+        | if $active_ws == null then empty else pick($wins; $active_ws; null) end
+      end
+  end
+'
 
+windows_json="$(timeout --kill-after=1 3 niri msg --json windows)" || exit 1
+target="$(printf '%s' "$windows_json" | jq -nr --arg dir "$direction" --argjson ws null "$JQ_FILTER")" || exit 1
 
-def load(name):
-    raw = os.environ[name]
-    if not raw.strip():
-        return None
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, TypeError) as exc:
-        print(f"cycle-window.sh: неверный JSON ({name}): {exc}", file=sys.stderr)
-        sys.exit(1)
-
-
-focused = load("FOCUSED_JSON")
-workspaces = load("WORKSPACES_JSON")
-windows = load("WINDOWS_JSON")
-
-active_ws = focused.get("workspace_id") if isinstance(focused, dict) else None
-if active_ws is None:
-    for ws in (workspaces if isinstance(workspaces, list) else []):
-        if isinstance(ws, dict) and ws.get("is_focused"):
-            active_ws = ws.get("id")
-            break
-
-if active_ws is None or not isinstance(windows, list):
-    sys.exit(0)
-
-current = focused.get("id") if isinstance(focused, dict) else None
-
-
-def helper(w):
-    for field in ("title", "app_id"):
-        value = w.get(field) or ""
-        if value.startswith("ueberzugpp"):
-            return True
-    return False
-
-
-def order_key(w):
-    layout = w.get("layout") or {}
-    pos = layout.get("pos_in_scrolling_layout")
-    if w.get("is_floating") or not isinstance(pos, list) or len(pos) < 2:
-        group, col, row = 1, 0, 0
-    else:
-        group, col, row = 0, pos[0], pos[1]
-    return (group, col, row, w.get("id", 0))
-
-
-candidates = [
-    w for w in windows
-    if isinstance(w, dict)
-    and w.get("workspace_id") == active_ws
-    and not helper(w)
-]
-candidates.sort(key=order_key)
-
-ids = [w["id"] for w in candidates]
-if len(ids) <= 1:
-    sys.exit(0)
-
-if current not in ids:
-    current = next((w.get("id") for w in candidates if w.get("is_focused")), None)
-
-step = 1 if os.environ["DIRECTION"] == "next" else -1
-if current in ids:
-    idx = ids.index(current)
-    target = ids[(idx + step) % len(ids)]
-else:
-    target = ids[0] if step == 1 else ids[-1]
-
-print(target)
-PY
-)"
+# Нет фокусного окна: активный стол берём из workspaces (как раньше).
+if [[ $target == FALLBACK ]]; then
+    workspaces_json="$(timeout --kill-after=1 3 niri msg --json workspaces)" || exit 1
+    target="$(
+        printf '%s' "$windows_json" |
+            jq -nr --arg dir "$direction" --argjson ws "$workspaces_json" "$JQ_FILTER"
+    )" || exit 1
+fi
 
 # Пустой target (одно окно, нет окон, нет активного стола) — ничего не фокусируем.
 [[ -n $target ]] || exit 0
 
-niri msg action focus-window --id "$target"
+timeout --kill-after=1 3 niri msg action focus-window --id "$target"

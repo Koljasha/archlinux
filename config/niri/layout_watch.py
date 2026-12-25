@@ -25,7 +25,22 @@ GapsFile = rt.GapsFile
 log = rt.log
 
 WAYBAR_ZOOM_SIGNAL = int(signal.SIGRTMIN) + 12
-MOVE_VIEWPORT_DELAY = 0.3
+MOVE_SETTLE = 0.05  # тихая пауза после последнего значимого события
+MOVE_MAX_DELAY = 0.5  # жёсткий предел ожидания после перемещения окна
+MOVE_CANDIDATE_TTL = 1.0  # срок памяти о переехавшем окне между батчами
+VIEWPORT_FIX_TIMEOUT = 3.0  # страховка, если ConfigLoaded после Ok reload не пришёл
+MOVE_RELEVANT_EVENTS = frozenset(
+    {
+        "WindowOpenedOrChanged",
+        "WindowClosed",
+        "WindowLayoutsChanged",
+        "WindowFocusChanged",
+        "WorkspaceActivated",
+        "WorkspaceActiveWindowChanged",
+        "WindowsChanged",
+        "WorkspacesChanged",
+    }
+)
 
 
 def signal_waybar_zoom() -> int:
@@ -104,14 +119,18 @@ class Watcher:
         self.pid_written = False
         self.published_ready = False
         self.state_dirty = False
+        self.state_retry_at = 0.0
         self.overview_published: bool = False
         self.bad = 0
         self.cleaned = False
         self.viewport_fix_ws: int | None = None
         self.viewport_fix_armed = False
+        self.viewport_fix_at = 0.0
         self.config_loaded_pending = False
         self.move_viewport_ws: int | None = None
         self.move_viewport_at = 0.0
+        self.move_viewport_cap = 0.0
+        self.moved_candidates: dict[int, tuple[int, float]] = {}
         self.reload_seq = 0
         self.reload_token = 0
         self.rpipe, self.wpipe = os.pipe()
@@ -137,7 +156,12 @@ class Watcher:
 
     def connect(self, now: float) -> None:
         """Найти Niri, подключиться и сбросить модель."""
-        path = rt.NiriIPC.resolve()
+        try:
+            path = rt.NiriIPC.resolve()
+        except OSError as exc:
+            rt.log(f"resolve failed: {exc}")
+            self._backoff(now)
+            return
         if path is None:
             self._backoff(now)
             return
@@ -163,6 +187,7 @@ class Watcher:
         self.bad = 0
         self.attempt = 0
         self.retry_at = 0.0
+        self._clear_viewport_fix()
         rt.log(f"connected {path}")
 
     def toggle(self) -> tuple[dict[str, Any], str | None]:
@@ -186,12 +211,14 @@ class Watcher:
             and self.model.viewport_fix_needed(ws)
         ):
             self.viewport_fix_ws = ws
+            self.viewport_fix_at = time.monotonic()
         self.persisted = self.model.persistent_modes()
         self.store.save_modes(self.persisted)
         self._gaps_sync()  # до ответа ctl: конфиг и иконка меняются вместе
-        self.store.write_state(self.model, os.getpid())
+        now = time.monotonic()
         self.published_ready = self.model.ready
-        self.state_dirty = False
+        self.state_dirty = not self.store.write_state(self.model, os.getpid())
+        self.state_retry_at = 0.0 if not self.state_dirty else now + 1.0
         self._drain()
         # Сначала SetWindowWidth, затем LoadConfigFile: порядок в IPC детерминирован.
         self._request_reload()
@@ -215,26 +242,79 @@ class Watcher:
     def _drain(self) -> None:
         """Отправить все действия из outbox в IPC."""
         assert self.ipc is not None
-        while self.model.outbox:
-            token, action, ws = self.model.outbox.pop(0)
+        items = self.model.outbox
+        self.model.outbox = []
+        for token, action, ws in items:
             self.ipc.enqueue(token, action, "action", ws, self.selector)
             rt.log(f"action ws={ws} {json.dumps(action, separators=(',', ':'))}")
 
+    def _focused_window_id(self, ws: int) -> int | None:
+        """ID единственного фокусного тайлового окна на столе; иначе None."""
+        ids = [
+            win["id"]
+            for win in self.model.windows.values()
+            if win.get("workspace_id") == ws
+            and win.get("is_focused")
+            and not win.get("is_floating")
+        ]
+        return ids[0] if len(ids) == 1 else None
+
     def _nudge_viewport(self, ws: int) -> None:
-        """Нudge влево-вправо: показать левую и активную правую колонки с фокусом."""
+        """Показать левую колонку и вернуть точный фокус на активное окно стола."""
         if self.ipc is None or self.model.active_ws != ws or self.model.overview_open:
             return
-        self.ipc.enqueue(0, proto.focus_column_left_action(), "focus", ws, self.selector)
-        self.ipc.enqueue(0, proto.focus_column_right_action(), "focus", ws, self.selector)
+        focus_id = self._focused_window_id(ws)
+        self.ipc.enqueue(0, proto.focus_column_first_action(), "focus", ws, self.selector)
+        if focus_id is None:
+            self.ipc.enqueue(0, proto.focus_column_last_action(), "focus", ws, self.selector)
+        else:
+            self.ipc.enqueue(0, proto.focus_window_action(focus_id), "focus", ws, self.selector)
         rt.log(f"viewport fix ws={ws}")
 
+    def _ws_settled(self, ws: int) -> bool:
+        """Все действия стола доставлены, а наблюдаемые доли совпадают с управляемыми."""
+        if any(item[2] == ws for item in self.model.outbox):
+            return False
+        if self.ipc is not None:
+            if any(kind == "action" and q_ws == ws for _, _, kind, q_ws in self.ipc.queue):
+                return False
+            if self.ipc.inflight is not None:
+                _, kind, _, inf_ws = self.ipc.inflight
+                if kind == "action" and inf_ws == ws:
+                    return False
+        return all(
+            col.pending is None
+            and col.observed is not None
+            and proto.near(col.observed, col.managed)
+            for key, col in self.model.columns.items()
+            if key[0] == ws and col.state != "exempt_full"
+        )
+
+    def _arm_move_viewport(self, ws: int, now: float) -> None:
+        """Взвести таймер затишья после перемещения окна, не продлевая cap."""
+        if self.move_viewport_ws != ws:
+            self.move_viewport_ws = ws
+            self.move_viewport_cap = now + MOVE_MAX_DELAY
+        self.move_viewport_at = min(now + MOVE_SETTLE, self.move_viewport_cap)
+        self.moved_candidates = {
+            wid: entry for wid, entry in self.moved_candidates.items() if entry[0] != ws
+        }
+
+    def _reschedule_move_viewport(self, now: float) -> None:
+        """Отложить нudge до затишья, но никогда не позже жёсткого предела."""
+        if self.move_viewport_ws is not None:
+            self.move_viewport_at = min(now + MOVE_SETTLE, self.move_viewport_cap)
+
     def _clear_viewport_fix(self) -> None:
-        """Сбросить отложенный viewport-фикс и флаги его ожидания."""
+        """Сбросить отложенный viewport-фикс, таймеры и кандидатов перемещения."""
         self.viewport_fix_ws = None
         self.viewport_fix_armed = False
+        self.viewport_fix_at = 0.0
         self.config_loaded_pending = False
         self.move_viewport_ws = None
         self.move_viewport_at = 0.0
+        self.move_viewport_cap = 0.0
+        self.moved_candidates.clear()
 
     def _apply_viewport_fix(self) -> None:
         """Вернуть viewport после LoadConfigFile парой нudge-действий фокуса."""
@@ -242,6 +322,16 @@ class Watcher:
         self._clear_viewport_fix()
         if ws is not None:
             self._nudge_viewport(ws)
+
+    def _expire_viewport_fix(self, now: float) -> None:
+        """Применить или снять viewport-фикс при отсутствии ConfigLoaded."""
+        if self.viewport_fix_ws is None or now < self.viewport_fix_at + VIEWPORT_FIX_TIMEOUT:
+            return
+        rt.log(f"viewport fix timeout ws={self.viewport_fix_ws} armed={self.viewport_fix_armed}")
+        if self.viewport_fix_armed:
+            self._apply_viewport_fix()
+        else:
+            self._clear_viewport_fix()
 
     def _after_control_reply(self) -> None:
         """Собрать журнал control и связать ответ reload с событием ConfigLoaded."""
@@ -262,6 +352,7 @@ class Watcher:
             return
         if self.viewport_fix_ws is not None:
             self.viewport_fix_armed = True
+            self.viewport_fix_at = time.monotonic()
         if self.config_loaded_pending and self.viewport_fix_armed:
             self._apply_viewport_fix()
 
@@ -305,35 +396,63 @@ class Watcher:
                 closed_active_tile = True
                 break
         if events:
-            before_windows = set(self.model.windows.keys())
+            now = time.monotonic()
             before_ws = {wid: win.get("workspace_id") for wid, win in self.model.windows.items()}
-            before = json.dumps(self.model.dump(), sort_keys=True)
-            rejected = self.model.feed(events, time.monotonic())
+            before_windows = set(before_ws)
+            before = self.model.dump()
+            rejected = self.model.feed(events, now)
             if rejected:
                 self._bad(f"rejected {rejected} malformed event(s)")
             # active_ws/active_mode/modes/ready/columns — всё, что читает иконка.
-            if json.dumps(self.model.dump(), sort_keys=True) != before:
+            if self.model.dump() != before:
                 self.state_dirty = True
             if self.model.overview_open != self.overview_published:
                 self.state_dirty = True
-            if self.persisted != self.model.persistent_modes():
-                self.persisted = self.model.persistent_modes()
+            persisted = self.model.persistent_modes()
+            if self.persisted != persisted:
+                self.persisted = persisted
                 self.store.save_modes(self.persisted)
+            # Переезд окна может прийти несколькими батчами: помним кандидатов
+            # до истечения TTL, отбрасывая исчезнувшие и переехавшие дальше окна.
+            self.moved_candidates = {
+                wid: entry
+                for wid, entry in self.moved_candidates.items()
+                if entry[1] > now
+                and (win := self.model.windows.get(wid)) is not None
+                and win.get("workspace_id") == entry[0]
+            }
+            for wid, win in self.model.windows.items():
+                old_ws = before_ws.get(wid)
+                new_ws = win.get("workspace_id")
+                if (
+                    wid in before_ws
+                    and not win.get("is_floating")
+                    and new_ws is not None
+                    and old_ws != new_ws
+                ):
+                    self.moved_candidates[wid] = (new_ws, now + MOVE_CANDIDATE_TTL)
+            cur_ws = self.model.active_ws
+            moved_now_active = any(
+                not win.get("is_floating")
+                and win.get("workspace_id") == cur_ws
+                and wid in before_ws
+                and before_ws[wid] != cur_ws
+                for wid, win in self.model.windows.items()
+            )
+            moved_in_active = moved_now_active or (
+                cur_ws is not None and any(ws == cur_ws for ws, _ in self.moved_candidates.values())
+            )
+            relevant = any(
+                name in MOVE_RELEVANT_EVENTS
+                for ev in events
+                if isinstance(ev, dict) and len(ev) == 1
+                for name in ev
+            )
+            if relevant:
+                self._reschedule_move_viewport(now)
             # Закрытие тайлового окна или возврат окна с другого стола:
             # Niri оставляет фокус в правой колонке, а левую не показывает —
             # нudge до ConfigLoaded/после width-действий.
-            cur_ws = self.model.active_ws
-            moved_in_active = False
-            if cur_ws is not None and before_ws:
-                for wid, win in self.model.windows.items():
-                    if (
-                        not win.get("is_floating")
-                        and win.get("workspace_id") == cur_ws
-                        and wid in before_ws
-                        and before_ws[wid] != cur_ws
-                    ):
-                        moved_in_active = True
-                        break
             viewport_ws = (
                 cur_ws is not None
                 and self.model.active_mode() == proto.MODE_NIRI
@@ -342,10 +461,10 @@ class Watcher:
                 and self.model.viewport_fix_needed(cur_ws)
             )
             if closed_active_tile and cur_ws == closed_ws and viewport_ws:
+                self._drain()
                 self._nudge_viewport(cur_ws)
-            elif moved_in_active and cur_ws is not None:
-                self.move_viewport_ws = cur_ws
-                self.move_viewport_at = time.monotonic() + MOVE_VIEWPORT_DELAY
+            if moved_in_active and cur_ws is not None:
+                self._arm_move_viewport(cur_ws, now)
             if config_failed:
                 if self.viewport_fix_ws is not None:
                     rt.log("config load failed; viewport fix cancelled")
@@ -390,39 +509,54 @@ class Watcher:
         elif self.bad == 50:
             rt.log(f"suppressed further bad-event logs (count={self.bad})")
 
-    def _publish(self) -> None:
-        """Опубликовать state.json и watch.pid после ready."""
+    def _publish(self, now: float) -> None:
+        """Опубликовать state.json и watch.pid после ready; ошибки I/O не роняют демон."""
         if not self.model.ready or self.model.outputs_dirty:
             return  # pid/state только после ready + свежих Outputs
         fresh = self.model.ready != self.published_ready
         overview_changed = self.model.overview_open != self.overview_published
-        if self.state_dirty or fresh or overview_changed or not self.pid_written:
+        if self.state_dirty or fresh or overview_changed:
+            if now < self.state_retry_at:
+                return
             if fresh and self._gaps_sync():  # только первая публикация/реконнект
                 self._request_reload()
-            self.store.write_state(self.model, os.getpid())
-            self.state_dirty = False
-            self.published_ready = self.model.ready
-            if overview_changed:
-                rt.log(f"overview {self.model.overview_open}; zoom refresh")
-                signal_waybar_zoom()
-            self.overview_published = self.model.overview_open
-        if not self.pid_written:
-            self.store.write_pid(os.getpid())
-            self.pid_written = True
+            self.published_ready = self.model.ready  # не перезапрашивать reload при ошибке
+            if self.store.write_state(self.model, os.getpid()):
+                self.state_dirty = False
+                self.state_retry_at = 0.0
+                if overview_changed:
+                    rt.log(f"overview {self.model.overview_open}; zoom refresh")
+                    signal_waybar_zoom()
+                self.overview_published = self.model.overview_open
+            else:
+                self.state_dirty = True
+                self.state_retry_at = now + 1.0
+                return
+        if not self.pid_written and now >= self.state_retry_at:
+            if self.store.write_pid(os.getpid()):
+                self.pid_written = True
+            else:
+                self.state_retry_at = now + 1.0
 
     def _timeout(self, now: float) -> float | None:
         """Время до ближайшего таймера или None."""
-        times = [self.model.deadline(), self.retry_at]
+        times = [self.model.deadline(), self.retry_at, self.state_retry_at]
         if self.ipc is not None:
-            times.extend((self.ipc.retry_at, self.ipc.outputs_retry_at))
+            times.append(self.ipc.outputs_retry_at)
+            if self.ipc.control is None:
+                times.append(self.ipc.retry_at)
             if self.ipc.inflight:
                 times.append(self.ipc.inflight[2])
         if self.move_viewport_ws is not None:
             times.append(self.move_viewport_at)
+        if self.viewport_fix_ws is not None:
+            times.append(self.viewport_fix_at + VIEWPORT_FIX_TIMEOUT)
         if self.ctl is not None:
             times.extend(c.deadline for c in self.ctl.clients.values())
-        times = [t for t in times if t and t > 0]
-        return max(0.0, min(times) - now) if times else None
+            if self.ctl.listener is None:
+                times.append(self.ctl.retry_at)
+        times = [t for t in times if t is not None and t > now]
+        return min(times) - now if times else None
 
     def _disconnect(self, reason: str) -> None:
         """Отключиться, удалить PID/state и запланировать реконнект."""
@@ -440,6 +574,29 @@ class Watcher:
         self.model.mark_outputs_dirty()
         self._backoff(time.monotonic())
 
+    def _service_selector(self, key: selectors.SelectorKey, now: float) -> bool:
+        """Обслужить signal/ctl из селектора; False, если ключ от Niri IPC."""
+        if key.data == "signal":
+            try:
+                os.read(self.rpipe, 4096)
+            except OSError:
+                pass
+            return True
+        if key.data == "ctl-listen":
+            assert self.ctl is not None
+            self.ctl.accept(self.selector, now)
+            return True
+        if key.data == "ctl-client":
+            assert self.ctl is not None
+            client_sock = key.fileobj
+            if isinstance(client_sock, socket.socket):
+                if key.events & selectors.EVENT_WRITE:
+                    self.ctl.write(client_sock, self.selector)
+                else:
+                    self.ctl.read(client_sock, self.selector, now, self.toggle)
+            return True
+        return False
+
     def run(self) -> None:
         """Главный event loop вотчера до сигнала остановки."""
         self.ctl = rt.CtlServer(str(self.store.path("ctl.sock")), self.selector)
@@ -450,14 +607,24 @@ class Watcher:
             self.model.logs.clear()
             if self.model.expire_pending(now):
                 self.state_dirty = True
+            self.ctl.expire(self.selector, now)
             if self.ipc is None:
                 if now >= self.retry_at:
                     self.connect(now)
                     continue
-                self.selector.select(self._timeout(now))
+                # ctl и сигналы обслуживаем и без Niri IPC: toggle отвечает
+                # ошибкой сразу, не дожидаясь реконнекта.
+                selected = self.selector.select(self._timeout(now))
+                event_now = time.monotonic()
+                for key, _ in selected:
+                    if self.stop:
+                        break
+                    self._service_selector(key, event_now)
                 continue
             if b"\n" in self.ipc.evbuf:
                 self._read_events()
+                if self.ipc is None:
+                    continue
             if (
                 self.model.outputs_dirty
                 and not self.ipc.wants_outputs(now)
@@ -467,8 +634,10 @@ class Watcher:
             self._drain()
             if self.move_viewport_ws is not None and now >= self.move_viewport_at:
                 ws = self.move_viewport_ws
+                cap = self.move_viewport_cap
                 self.move_viewport_ws = None
                 self.move_viewport_at = 0.0
+                self.move_viewport_cap = 0.0
                 if (
                     ws == self.model.active_ws
                     and self.model.active_mode() == proto.MODE_NIRI
@@ -476,36 +645,36 @@ class Watcher:
                     and self.viewport_fix_ws != ws
                     and self.model.viewport_fix_needed(ws)
                 ):
-                    self._nudge_viewport(ws)
-            self._publish()
-            self.ctl.expire(self.selector, now)
+                    settled = self._ws_settled(ws)
+                    if not settled and now < cap:
+                        self.move_viewport_ws = ws
+                        self.move_viewport_cap = cap
+                        self.move_viewport_at = min(now + MOVE_SETTLE, cap)
+                    else:
+                        if not settled:
+                            rt.log(f"viewport fix fallback ws={ws}")
+                        self._nudge_viewport(ws)
+            self._publish(now)
             # Реконнект и timeout control управляются таймером, не selector.
             if (self.ipc.control is None and now >= self.ipc.retry_at) or (
                 self.ipc.inflight and now >= self.ipc.inflight[2]
             ):
                 self.ipc.control_ready(self.selector, now)
                 self._after_control_reply()
+                self._drain()
+            self._expire_viewport_fix(now)
             for key, _ in self.selector.select(self._timeout(now)):
                 if self.stop:
                     break
-                if key.data == "signal":
-                    try:
-                        os.read(self.rpipe, 4096)
-                    except OSError:
-                        pass
-                elif key.data == "ctl-listen":
-                    self.ctl.accept(self.selector, now)
-                elif key.data == "ctl-client":
-                    client_sock = key.fileobj
-                    if not isinstance(client_sock, socket.socket):
-                        continue
-                    if key.events & selectors.EVENT_WRITE:
-                        self.ctl.write(client_sock, self.selector)
-                    else:
-                        self.ctl.read(client_sock, self.selector, now, self.toggle)
-                elif key.data == "event":
+                if self._service_selector(key, now):
+                    continue
+                if key.data == "event":
                     self._read_events()
+                    if self.ipc is None:
+                        continue
                 elif key.data == "control":
+                    if self.ipc is None:
+                        continue
                     self.ipc.control_ready(self.selector, time.monotonic())
                     self._after_control_reply()
                     self._drain()

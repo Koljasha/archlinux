@@ -9,9 +9,10 @@ binds {
     Super+Shift+R repeat=false { spawn-sh "niri msg action load-config-file"; }
     Super+Space repeat=false { toggle-overview; }
     // Масштаб обзора (только при открытом W-Space): W+minus сжимает сильнее,
-    // W+equal — слабее; шаг ±0.05, предел 0.00..0.75 (overview-zoom.sh).
-    Super+minus { spawn-sh "~/.config/niri/overview-zoom.sh out"; }
-    Super+equal { spawn-sh "~/.config/niri/overview-zoom.sh in"; }
+    // W+equal — слабее; шаг ±0.05, предел 0.25..0.75 (overview-zoom.sh).
+    // repeat=false: один шаг масштаба на нажатие, без автоповтора при удержании.
+    Super+minus repeat=false { spawn-sh "~/.config/niri/overview-zoom.sh out"; }
+    Super+equal repeat=false { spawn-sh "~/.config/niri/overview-zoom.sh in"; }
     Super+Shift+P { spawn-sh "~/.config/scripts/power.sh"; }
     Super+Ctrl+P { spawn-sh "~/.config/scripts/power.sh exit"; }
     Super+Insert repeat=false { spawn-sh "$HOME/.local/opt/gigaam/dictate toggle"; }
