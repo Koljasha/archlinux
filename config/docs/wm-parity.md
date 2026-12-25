@@ -251,11 +251,11 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `autostart.sh` | `<wm>`; панель — `wm_bar_start`, `export WM_NAME`; X11/Wayland — см. §2.6; запускает `vnc-session.sh` в каждой сессии |
 | `vnc-session.sh` | без аргументов: `session-type.sh` → Wayland `wayvnc 0.0.0.0:5900`, X11 `x11vnc -auth guess -loop -forever -shared -rfbport 5900` (лог в кэше); без пароля, только домашняя LAN; дубли гасит `pgrep` внутри скрипта |
 | `xbindkeys.sh` | X11-only, запускается из autostart |
-| `cycle-window.sh`, `focus-workspace.sh` | Niri: `A-Tab` (полный цикл по окнам активного стола) и `A-C-Left/Right` (h/l) по активным/непустым именованным столам, пропуск #11 |
-| `overview-zoom.sh`, `overview-zoom.kdl` | Niri: `in\|out\|get`, масштаб обзора ±0.05 в 0.25..0.75, только при открытом обзоре; значение сохраняется в KDL, сигнал 12 waybar; состояние/reload — `nc` → `NIRI_SOCKET`, фолбэк `niri msg` |
+| `cycle-window.sh`, `focus-workspace.sh` | Niri: `A-Tab` (полный цикл по окнам активного стола) и `A-C-Left/Right` (h/l) по активным/непустым именованным столам, пропуск #11; jq и `timeout --kill-after=1 3`, `flock -w 2` на `${XDG_RUNTIME_DIR:-/tmp}/niri-cycle-window.lock`/`niri-focus-workspace.lock` (таймаут → exit 0; без flock — без блокировки); cycle-window: один `windows` (фолбэк `workspaces` только без фокусного окна), helper `ueberzugpp_*` без учёта регистра; focus-workspace: быстрый путь при `active_window_id != null`, `windows` только при пустом результате |
+| `overview-zoom.sh`, `overview-zoom.kdl` | Niri: `in\|out\|get`, масштаб обзора ±0.05 в 0.25..0.75, только при открытом обзоре; значение сохраняется в KDL, сигнал 12 waybar; состояние/reload — `nc` → `NIRI_SOCKET`, фолбэк `niri msg`; один awk-проход, `flock -w 2` на `${XDG_RUNTIME_DIR:-/tmp}/niri-overview-zoom.lock` только для `in\|out` (`get` без блокировки); `cp -p` бэкап содержимого/прав, reload success = `nc` `"Ok"` без `"Err"` либо `niri msg action load-config-file` (rc0 без `Err`/`Error:`), при отказе атомарный откат без сигнала 12, stderr + exit 1 |
 | `zoom.sh` | Waybar/Niri: печать `NN%` только в обзоре, пусто иначе; только отображение |
 | `layout.sh` | Waybar-адаптер: `icon\|click <wm>` плюс `preset niri` (W-S-w); `icon niri` читает `state.json` без `niri msg`/jq; `click niri` — `nc` → `ctl.sock`, сигнал 10 только при ответе `{"Ok"...}`, фолбэк `layout_watch.py toggle` лишь без `nc` |
-| `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер раскладки (event+control сокеты, `ctl.sock` toggle), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон (`FocusWindow`, кроме `ueberzugpp_*`), nudge viewport (`FocusColumnLeft→Right`) после Max→niri/`ConfigLoaded` и при закрытии тайлового окна; сопоставление action/reload по токенам, отмена фикса при ошибке; §3.6 |
+| `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер раскладки (event+control сокеты, `ctl.sock` toggle), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон (`FocusWindow`, кроме `ueberzugpp_*`), nudge viewport (`FocusColumnFirst` → точный `FocusWindow`, фолбэк `FocusColumnLast`) после Max→niri/`ConfigLoaded`, закрытия тайлового окна и возврата окна с другого стола (50 мс затишья / cap 0.5 с); сопоставление action/reload по токенам, отмена фикса при ошибке, 3 с страховка `ConfigLoaded`; устойчивость к ошибкам IPC/записи; §3.6 |
 | `niri_ipc.py`, `hypr_ipc.py`, `sway_ipc.py` | Приватные модули `~/.config/waybar/`: снимки прямо по NIRI_SOCKET / `.socket.sock` / SWAYSOCK i3-ipc; события — `NiriStream`/socket2/`SwayEventStream` (SUBSCRIBE) без дочерних CLI; фолбэки — `niri msg`, `hyprctl -j`, `swaymsg` |
 | `slot-cat.sh` | `slot-cat.sh kind N`: ровно 2 аргумента (иначе rc2); читает готовый JSON слотов встроенным `read` без `cat` и без лишних форков (канон hot-path — §2.5, §8.2) |
 
@@ -989,7 +989,8 @@ activeworkspace` + jq, без создания каталога состояни
 `layout.sh preset niri` (`switch-preset-column-width`), `W-e` =
 `toggle-column-tabbed-display`, `W-[`/`W-]` = consume/expel (бывшие
 `W-comma`/`W-period` убраны). `W-Space` — overview, `W-minus`/`W-equal` — зум
-только при открытом обзоре, `W-C-arrows/hjkl` — `set-column-width`/
+только при открытом обзоре с `repeat=false` (без автоповтора при удержании),
+`W-C-arrows/hjkl` — `set-column-width`/
 `set-window-height` ±5. `W-S-r` = `spawn-sh "niri msg action
 load-config-file"` (прямое действие в keybind невалидно, авто-reload файлов
 тоже работает). `A-S-Tab` нет (конфликт XKB), `A-Tab` — `cycle-window.sh next`.
@@ -1021,12 +1022,38 @@ waybar обновляется сигналом 12 (custom/zoom) после пу�
 через `FocusWindow` (`ueberzugpp_*` из событий исключаются и не фокусируются
 никогда); на другом столе фокус остаётся текущим, urgent ставит `wsbar.py`.
 Viewport после Max→niri toggle и `ConfigLoaded` восстанавливается парой
-`FocusColumnLeft`→`FocusColumnRight` при `viewport_fix_needed` (режим niri,
-≥2 пригодных колонок, фокус не в левой и слева есть колонка, обзор закрыт);
-при закрытии тайлового окна на активном столе с тем же условием nudge шлётся
-сразу. Состояние viewport-фикса живёт только в памяти (сбрасывается новым
-toggle/ошибкой reload). Запуск —
-`_wm_waybar_launch` (`wm.sh`), `flock` защищает от дублей, лог
+`FocusColumnFirst` → `FocusWindow` на единственное фокусное тайловое окно стола
+(фолбэк `FocusColumnLast`) при `viewport_fix_needed` (режим niri, ≥2 пригодных
+колонок, фокус не в левой и слева есть колонка, обзор закрыт). Фикс взводится
+при toggle, подтверждается `Ok` reload и ждёт `ConfigLoaded`; 3 с страховка
+(`VIEWPORT_FIX_TIMEOUT`) применяет взведённый фикс или снимает
+неподтверждённый, ошибка reload/`ConfigLoaded { failed: true }` отменяет его.
+Закрытие тайлового окна на активном столе с тем же условием шлёт nudge сразу
+после `_drain`; возврат окна с другого стола взводит event-driven таймер: 50 мс
+тишины (`MOVE_SETTLE`) со сбросом на значимых событиях окон/столов/раскладки/
+фокуса, ожидание `_ws_settled` (нет outbox/очереди/inflight для стола, у
+не-`exempt_full` колонок нет pending и `observed≈managed`) и жёсткий предел
+0.5 с (`MOVE_MAX_DELAY`) с фолбэк-логом; кандидаты переезда хранятся 1 с
+(`MOVE_CANDIDATE_TTL`) между батчами (live ~88 мс после последних действий).
+Состояние viewport-фикса живёт только в памяти (сбрасывается новым toggle/
+ошибкой reload/реконнектом).
+
+Устойчивость рантайма: таймаут control-заявки по типу — `action`/`focus` 1 с,
+`outputs` 2 с, `config` 3 с; транспортная ошибка/таймаут `action` сбрасывает
+очередь стола и восстанавливает его pending через `recover_ws` (ручные колонки
+сохраняются), `reconcile` после реконнекта сразу дренируется в IPC; реконнект
+control сбрасывает retry/backoff, таймер селектора отбрасывает прошедшие
+deadline. Ошибки записи `state.json`/`modes.json`/`workspaces.kdl` логируются
+без падения демона; `state.json`/`watch.pid` повторяются с backoff 1 с;
+неожиданный `OSError` в `CtlServer.accept` ставит слушатель на паузу с backoff
+и восстанавливается; без Niri IPC `ctl.sock` работает: toggle отвечает
+`watcher not connected`, `ctl.expire` работает и при отключении.
+Fullscreen: `_fs_keys` хранит fullscreen-колонки; вход/выход сохраняют
+`manual`/`exempt_full`, закрытие соседней колонки оставляет оставшуюся
+управляемой full (не manual); `_fullscreen` проверяет все окна колонки
+(stacked), а не только первое.
+
+Запуск — `_wm_waybar_launch` (`wm.sh`), `flock` защищает от дублей, лог
 `/tmp/niri-layout-watch.log`; `W-r` вотчер не перезапускает. Контракт вотчеров
 панели и выбор бэкенда — §2.5.
 
@@ -1052,7 +1079,13 @@ Waybar — точка входа `config-niri` (include `base.jsonc` абсол�
 `"OverviewState"` и шлёт `{"Action":{"LoadConfigFile":{}}}` через
 `nc -U -N -w 1 "$NIRI_SOCKET"` (фолбэк `niri msg`); гейт по `state.json`
 отвергнут из-за гонки с устаревшим состоянием; нативного действия zoom в Niri
-26.04 нет.
+26.04 нет. Расчёт — один awk-проход; `flock -w 2` только для `in|out` (`get`
+без блокировки), перед записью точный бэкап содержимого и прав через `cp -p`,
+temp/бэкап убираются `trap`; reload успешен при `nc` `"Ok"` без `"Err"` либо
+`niri msg action load-config-file` (rc0 без `Err`/`Error:`), иначе файл/права
+атомарно откатываются (или файл удаляется, если его не было), без сигнала 12,
+сообщение в stderr и exit 1. Асинхронная ошибка парсинга после принятого
+Niri `LoadConfigFile` не откатывается.
 
 Ограничения: нет нативных `niri/layout`/`niri/overview` и `niri/workspaces`/
 `niri/window` в waybar 0.16, нет per-device input rules и scroll-factor в
@@ -1285,6 +1318,16 @@ scratchpad, XWayland/Qt/Firefox, dunst/polkit, `swayidle`, эффекты и а�
 #11, карта приложений §2.2 без `open-maximized`, трекбол и русская раскладка,
 XWayland-приложения через `xwayland-satellite`. Остальные WM проверены
 статическим паритетом и живой регрессией без изменений.
+
+Обновлённые вотчер/рантайм и скрипты повторно проверены live на тестовом ws4:
+niri 1/2/3 окна, закрытие среднего/активного тайла, перенос окна из другого
+стола и обратно с половинными ширинами + nudge viewport и точным фокусом,
+niri↔max toggle вместе с восстановлением `modes.json`/`workspaces.kdl`,
+открытие/закрытие в max, одиночное окно max↔niri, fullscreen
+(вход/закрытие соседа/выход без перехода в manual), `cycle-window.sh`; фокус
+возвращён на рабочий стол пользователя; 18/18 PASS. Дополнительно —
+синтетические проверки устойчивости (реконнект/таймауты/ручные колонки/
+fullscreen/ctl).
 
 ## 8. Уроки: добавление WM
 

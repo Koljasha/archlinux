@@ -28,7 +28,8 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 - i3 (`~/.config/i3`): `{keys.conf,config,apps.conf}`.
 - Hyprland: `~/.config/hypr/{keys.lua,input.lua,apps.lua,workspaces.lua,layout-cycle.sh}`.
 - Qtile: `~/.config/qtile/{keys.py,groups.py,common.py,config.py}`.
-- Niri: `~/.config/niri/keys.kdl`, `overview-zoom.sh` (масштаб обзора).
+- Niri: `~/.config/niri/keys.kdl`, `cycle-window.sh`, `focus-workspace.sh`,
+  `overview-zoom.sh` (масштаб обзора).
 - Openbox: `~/.config/openbox/{keyboard.xml,mouse.xml,rc.xml}`.
 - Метки столов 1…10: `~/.config/scripts/settings.sh`.
 
@@ -80,7 +81,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 | `W-S-Space` | режим resize | режим resize | сабмап resize | аккорд resize | — | UnmaximizeFull + MoveResizeTo 100% (не max) |
 | `W-C-Space` | режим gaps | режим gaps | сабмап gaps | аккорд gaps | — | — |
 | `W-m` (свернуть) | — | — | — | `toggle_minimize()` | — | — |
-| `W-minus`/`W-equal` | — | — | — | — | zoom обзора (0.25…0.75, шаг 0.05, 11 значений, только в обзоре) | — |
+| `W-minus`/`W-equal` | — | — | — | — | zoom обзора (0.25…0.75, шаг 0.05, 11 значений, `repeat=false`, только в обзоре) | — |
 
 ## 4. Фокус, перемещение, размер
 
@@ -144,3 +145,5 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 - Qtile `(X11)` = `x11_only()`; `W-d` не помечен `x11_only()`, хотя dmenu — X11-приложение.
 - Openbox: `W-F1…F4` — столы, не голос; `A-S-Up`/`A-S-Down` мышью не биндятся
   (конфликт с `A-Shift`, в `mouse.xml` закомментированы).
+- Niri: `W-minus`/`W-equal` с `repeat=false` — один шаг масштаба на нажатие,
+  без автоповтора при удержании.
