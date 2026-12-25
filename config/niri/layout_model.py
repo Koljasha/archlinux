@@ -113,11 +113,13 @@ class LayoutModel:
             self.bootstrapped = True
             self.ready = True
             for col in self.columns.values():
-                col.state = "adopted"
+                col.state = "normal"
+                col.managed = col.observed if col.observed is not None else 0.0
                 col.pending = None
             self.outbox.clear()
             self.sent_targets.clear()
             self.logs.append("snapshot adopted; outputs fresh")
+            self.reconcile(now)
             return
         if self.workspaces and self.active_ws not in self.workspaces:
             self.active_ws = next(
@@ -547,7 +549,9 @@ class LayoutModel:
             elif len(usable) >= 2:
                 for key in usable:
                     col = self.columns[key]
-                    if col.state == "auto_full":
+                    if col.state == "auto_full" or (
+                        col.state == "normal" and is_full(col.managed) and is_full(col.observed)
+                    ):
                         self._aim(key, col, HALF, "normal", now)
 
     def toggle_error(self) -> str | None:

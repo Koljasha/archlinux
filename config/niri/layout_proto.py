@@ -10,7 +10,7 @@ TOL = 0.02
 FULL_RATIO = 0.95
 HALF_LO, HALF_HI = 0.40, 0.60
 FULL, HALF = 1.0, 0.5
-PENDING = 0.5
+PENDING = 2.0
 PRIORITY = {
     "manual": 5,
     "adopted": 4,

@@ -19,6 +19,7 @@ import layout_proto as proto
 
 BACKOFF = (0.5, 1.0, 2.0, 5.0)
 CTL_TIMEOUT = 2.0
+INFLIGHT_TIMEOUT = 1.0
 
 
 def log(message: str) -> None:
@@ -210,7 +211,7 @@ class NiriIPC:
             return
         if not self.inflight and self.queue:
             token, payload, kind, ws = self.queue.popleft()
-            self.inflight = (token, kind, now + 0.5, ws)
+            self.inflight = (token, kind, now + INFLIGHT_TIMEOUT, ws)
             self.sending = payload
             self.sent = 0
         if self.inflight and self.sending:

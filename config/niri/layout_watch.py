@@ -25,6 +25,7 @@ GapsFile = rt.GapsFile
 log = rt.log
 
 WAYBAR_ZOOM_SIGNAL = int(signal.SIGRTMIN) + 12
+MOVE_VIEWPORT_DELAY = 0.3
 
 
 def signal_waybar_zoom() -> int:
@@ -109,6 +110,8 @@ class Watcher:
         self.viewport_fix_ws: int | None = None
         self.viewport_fix_armed = False
         self.config_loaded_pending = False
+        self.move_viewport_ws: int | None = None
+        self.move_viewport_at = 0.0
         self.reload_seq = 0
         self.reload_token = 0
         self.rpipe, self.wpipe = os.pipe()
@@ -230,6 +233,8 @@ class Watcher:
         self.viewport_fix_ws = None
         self.viewport_fix_armed = False
         self.config_loaded_pending = False
+        self.move_viewport_ws = None
+        self.move_viewport_at = 0.0
 
     def _apply_viewport_fix(self) -> None:
         """Вернуть viewport после LoadConfigFile парой нudge-действий фокуса."""
@@ -301,6 +306,7 @@ class Watcher:
                 break
         if events:
             before_windows = set(self.model.windows.keys())
+            before_ws = {wid: win.get("workspace_id") for wid, win in self.model.windows.items()}
             before = json.dumps(self.model.dump(), sort_keys=True)
             rejected = self.model.feed(events, time.monotonic())
             if rejected:
@@ -313,19 +319,33 @@ class Watcher:
             if self.persisted != self.model.persistent_modes():
                 self.persisted = self.model.persistent_modes()
                 self.store.save_modes(self.persisted)
-            # Закрытие тайлового окна: Niri оставляет новый фокус в правой
-            # колонке viewport, а левую не показывает — нudge до ConfigLoaded.
+            # Закрытие тайлового окна или возврат окна с другого стола:
+            # Niri оставляет фокус в правой колонке, а левую не показывает —
+            # нudge до ConfigLoaded/после width-действий.
             cur_ws = self.model.active_ws
-            if (
-                closed_active_tile
-                and cur_ws is not None
-                and cur_ws == closed_ws
+            moved_in_active = False
+            if cur_ws is not None and before_ws:
+                for wid, win in self.model.windows.items():
+                    if (
+                        not win.get("is_floating")
+                        and win.get("workspace_id") == cur_ws
+                        and wid in before_ws
+                        and before_ws[wid] != cur_ws
+                    ):
+                        moved_in_active = True
+                        break
+            viewport_ws = (
+                cur_ws is not None
                 and self.model.active_mode() == proto.MODE_NIRI
                 and not self.model.overview_open
                 and self.viewport_fix_ws != cur_ws
                 and self.model.viewport_fix_needed(cur_ws)
-            ):
+            )
+            if closed_active_tile and cur_ws == closed_ws and viewport_ws:
                 self._nudge_viewport(cur_ws)
+            elif moved_in_active and cur_ws is not None:
+                self.move_viewport_ws = cur_ws
+                self.move_viewport_at = time.monotonic() + MOVE_VIEWPORT_DELAY
             if config_failed:
                 if self.viewport_fix_ws is not None:
                     rt.log("config load failed; viewport fix cancelled")
@@ -397,6 +417,8 @@ class Watcher:
             times.extend((self.ipc.retry_at, self.ipc.outputs_retry_at))
             if self.ipc.inflight:
                 times.append(self.ipc.inflight[2])
+        if self.move_viewport_ws is not None:
+            times.append(self.move_viewport_at)
         if self.ctl is not None:
             times.extend(c.deadline for c in self.ctl.clients.values())
         times = [t for t in times if t and t > 0]
@@ -443,6 +465,18 @@ class Watcher:
             ):
                 self.ipc.enqueue(0, "Outputs", "outputs", 0, self.selector)
             self._drain()
+            if self.move_viewport_ws is not None and now >= self.move_viewport_at:
+                ws = self.move_viewport_ws
+                self.move_viewport_ws = None
+                self.move_viewport_at = 0.0
+                if (
+                    ws == self.model.active_ws
+                    and self.model.active_mode() == proto.MODE_NIRI
+                    and not self.model.overview_open
+                    and self.viewport_fix_ws != ws
+                    and self.model.viewport_fix_needed(ws)
+                ):
+                    self._nudge_viewport(ws)
             self._publish()
             self.ctl.expire(self.selector, now)
             # Реконнект и timeout control управляются таймером, не selector.
