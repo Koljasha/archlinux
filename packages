@@ -1463,7 +1463,7 @@ main() {
         neovim python-pynvim nodejs npm
         python-pyxdg python-dbus-next python-xlib
         python-requests python-beautifulsoup4
-        file-roller gnome-calculator gnome-terminal
+        file-roller gnome-calculator
         gtk-vnc samba x11vnc
         vlc vlc-plugins-all
         obsidian

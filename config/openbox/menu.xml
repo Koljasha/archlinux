@@ -16,13 +16,13 @@
                 <execute>cmake-gui</execute>
             </action> </item>
             <item label="CMake curses GUI (ccmake)"> <action name="Execute">
-                <execute>gnome-terminal -e ccmake</execute>
+                <execute>alacritty -e ccmake</execute>
             </action> </item>
             <item label="IDLE (Python IDE)"> <action name="Execute">
                 <execute>idle</execute>
             </action> </item>
             <item label="Python"> <action name="Execute">
-                <execute>gnome-terminal -e python</execute>
+                <execute>alacritty -e python</execute>
             </action> </item>
         </menu>
         <menu id="2" label="Editors">
@@ -30,10 +30,10 @@
                 <execute>gvim</execute>
             </action> </item>
             <item label="Neovim"> <action name="Execute">
-                <execute>gnome-terminal -e nvim</execute>
+                <execute>alacritty -e nvim</execute>
             </action> </item>
             <item label="Vim"> <action name="Execute">
-                <execute>gnome-terminal -e vim</execute>
+                <execute>alacritty -e vim</execute>
             </action> </item>
         </menu>
         <menu id="18" label="Games">
@@ -93,16 +93,16 @@
                 <execute>pcmanfm</execute>
             </action> </item>
             <item label="GIT"> <action name="Execute">
-                <execute>gnome-terminal -e git</execute>
+                <execute>alacritty -e git</execute>
             </action> </item>
             <item label="ranger"> <action name="Execute">
-                <execute>gnome-terminal -e ranger</execute>
+                <execute>alacritty -e ranger</execute>
             </action> </item>
             <item label="ranger"> <action name="Execute">
-                <execute>gnome-terminal -e alacritty --command ranger</execute>
+                <execute>alacritty --command ranger</execute>
             </action> </item>
             <item label="Terminal"> <action name="Execute">
-                <execute>gnome-terminal</execute>
+                <execute>alacritty</execute>
             </action> </item>
             <item label="Terminator"> <action name="Execute">
                 <execute>terminator</execute>
@@ -158,7 +158,7 @@
                 <execute>avahi-discover</execute>
             </action> </item>
             <item label="fish"> <action name="Execute">
-                <execute>gnome-terminal -e fish</execute>
+                <execute>alacritty -e fish</execute>
             </action> </item>
             <item label="GParted"> <action name="Execute">
                 <execute>gparted</execute>
@@ -167,19 +167,19 @@
                 <execute>lstopo</execute>
             </action> </item>
             <item label="Htop"> <action name="Execute">
-                <execute>gnome-terminal -e htop</execute>
+                <execute>alacritty -e htop</execute>
             </action> </item>
             <item label="menu"> <action name="Execute">
                 <execute>~/.config/scripts/menu.sh</execute>
             </action> </item>
             <item label="pstree"> <action name="Execute">
-                <execute>gnome-terminal -e pstree</execute>
+                <execute>alacritty -e pstree</execute>
             </action> </item>
             <item label="Pstree"> <action name="Execute">
-                <execute>gnome-terminal -e pstree.x11</execute>
+                <execute>alacritty -e pstree.x11</execute>
             </action> </item>
             <item label="Top"> <action name="Execute">
-                <execute>gnome-terminal -e top</execute>
+                <execute>alacritty -e top</execute>
             </action> </item>
         </menu>
         <menu id="38" label="Utilities">
@@ -190,7 +190,7 @@
                 <execute>gnome-calculator</execute>
             </action> </item>
             <item label="Info"> <action name="Execute">
-                <execute>gnome-terminal -e info</execute>
+                <execute>alacritty -e info</execute>
             </action> </item>
             <item label="picom"> <action name="Execute">
                 <execute>picom</execute>
@@ -199,7 +199,7 @@
                 <execute>plank</execute>
             </action> </item>
             <item label="Xev"> <action name="Execute">
-                <execute>gnome-terminal -e xev</execute>
+                <execute>alacritty -e xev</execute>
             </action> </item>
             <item label="Xkill"> <action name="Execute">
                 <execute>xkill</execute>

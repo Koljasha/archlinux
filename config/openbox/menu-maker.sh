@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# mmaker
-mmaker -f -t GNOME-terminal OpenBox3
+# mmaker: MenuMaker поддерживает Alacritty (-t Alacritty), терминал GNOME не требуется
+mmaker -f -t Alacritty OpenBox3
 
 # начало файла
 sed -i '3a\ \t\t<item label="Terminator"> <action name="Execute">' ~/.config/openbox/menu.xml
@@ -28,4 +28,3 @@ sed -i '/name="Exit"/ a\ \t\t\t<item label="Power Off"> <action name="Execute">'
 sed -i '/name="Exit"/ a\ \t\t\t</action> </item>' ~/.config/openbox/menu.xml
 sed -i '/name="Exit"/ a\ \t\t\t\t<execute>systemctl -i reboot</execute>' ~/.config/openbox/menu.xml
 sed -i '/name="Exit"/ a\ \t\t\t<item label="Reboot"> <action name="Execute">' ~/.config/openbox/menu.xml
-
