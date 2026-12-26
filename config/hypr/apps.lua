@@ -54,6 +54,8 @@ end
 float("terminator",       "^[Tt]erminator$")
 float("gnome-screenshot", "^Gnome[-]screenshot$")
 float("calculator",       "^org[.]gnome[.]Calculator$|^gnome[-]calculator$")
+-- Диалог GnuPG pinentry (pinentry-gtk / Pinentry-gtk)
+float("pinentry",         "^[Pp]inentry([-].*)?$")
 
 -- Превью ranger: ueberzugpp создаёт xdg_toplevel class/title ueberzugpp_<id>.
 -- Его собственные windowrule по старому синтаксису в 0.57 не применяются,

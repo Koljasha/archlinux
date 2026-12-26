@@ -76,6 +76,12 @@ window-rule {
     open-floating true
 }
 
+// Диалог GnuPG pinentry (pinentry-gtk / Pinentry-gtk): плавающий, естественного размера.
+window-rule {
+    match app-id=r#"^[Pp]inentry([-].*)?$"#
+    open-floating true
+}
+
 // Превью ranger (ueberzugpp): не забирать фокус, без скруглений и рамки.
 // Позиция окна относительно ranger в Niri не настраивается — проверить live.
 window-rule {
