@@ -216,6 +216,11 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 окно (`ueberzugpp_*` исключены) фокусирует вотчер через `FocusWindow`, другой
 стол остаётся текущим с urgent от `wsbar.py`; `ueberzugpp_*` не фокусируется
 никогда. Без `open-maximized` (полная ширина — от режима Max через вотчер).
+Диалог GnuPG pinentry (`app_id`/class `pinentry-gtk`/`Pinentry-gtk`, регекс
+`^[Pp]inentry([-].*)?$`) плавает во всех WM: в Qtile явное правило в
+`groups.py:108`, в X11 также дефолтные правила dialog/фиксированного размера;
+в Niri/Sway/Hyprland/i3 добавлены явные floating-правила. В Niri фиксированный
+размер не нужен — диалог естественного размера (~428×129).
 
 ### 2.3 Скрипты: контракт
 
@@ -773,6 +778,8 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
   `~/.config/scripts/settings.sh` с `$workspace1..10`, остальные include,
   exec), `appearance.conf`, `keys.conf`, `apps.conf` (assign/for_window);
   режимы resize/gaps/мышь — в `keys.conf`.
+- `apps.conf`: в списке плавающих (`floating enable`) — Terminator,
+  Gnome-screenshot, gnome-calculator и pinentry (`^[Pp]inentry([-].*)?$`).
 - `$mod`/`$alt` заданы в entry; `$workspace1..10` — в общем
   `~/.config/scripts/settings.sh` (include в `config`), не дублируются.
 - Проверка: `i3 -C -c config`; IPC `i3-msg`.
@@ -834,7 +841,8 @@ Sway принят пользователем после живой сессии.
   `layout tabbed` сохранён (вариант B, как в i3), поэтому окна открываются в
   tabbed, но с одним окном без шапки.
   Плавающие: terminator (`app_id` + `class`), org.gnome.Calculator
-  (`app_id` + `class`), Gnome-screenshot. В конце `for_window [app_id=".*"] urgent enable`
+  (`app_id` + `class`), Gnome-screenshot и pinentry (`^[Pp]inentry([-].*)?$`,
+  `app_id` + `class`). В конце `for_window [app_id=".*"] urgent enable`
   и `[class=".*"] urgent enable` — аналог Qtile W `make_urgent`: новое окно на
   неактивном столе получает urgent, Sway сбрасывает его при фокусе. Работает и
   для native Wayland Transmission, и для XWayland VLC. Sway не поддерживает
@@ -899,8 +907,10 @@ activeworkspace` + jq, без создания каталога состояни
   `workspace = ws .. " silent"` (без перевода фокуса); на столе 4 правил нет;
   плавающие правила используют `class` (RE2), а не `initial_class`: тот
   применяется слишком поздно на фокусном monocle-столе — окно сначала
-  получало размер `full`, и float растягивался на весь экран. Отдельного
-  urgent-правила нет — urgent определяет `wsbar.py` по новым окнам на
+  получало размер `full`, и float растягивался на весь экран.
+  Плавающие (`float()`, class RE2): terminator, gnome-screenshot, calculator
+  и pinentry (`^[Pp]inentry([-].*)?$`).
+  Отдельного urgent-правила нет — urgent определяет `wsbar.py` по новым окнам на
   неактивном столе (§2.5); `special:*` — не обычный стол. Превью ranger —
   правило `ueberzugpp-preview` (class `^ueberzugpp_.*$`, float,
   `no_initial_focus/no_focus/no_follow_mouse/no_anim/no_dim`, `border_size=0`,
@@ -966,7 +976,9 @@ activeworkspace` + jq, без создания каталога состояни
   не даёт Niri фокусировать новое окно; на активном столе его фокусирует вотчер
   (§2.2), другой стол остаётся текущим с urgent от `wsbar.py`; `open-focused
   false` также у `ueberzugpp` (никогда не фокусируется); плавающие
-  terminator/скриншот/калькулятор; `ueberzugpp` — float, no-focus, radius 0,
+  terminator/скриншот/калькулятор/pinentry (`^[Pp]inentry([-].*)?$`,
+  `open-floating true`; фиксированный размер не нужен — естественные ~428×129,
+  проверено live `is_floating=true`); `ueberzugpp` — float, no-focus, radius 0,
   focus-ring off (позиция окна не настраивается). `open-maximized`
   не используется: полная ширина — от режима Max через вотчер, иначе окно
   становится exempt и выпадает из режимов стола.
@@ -1328,6 +1340,9 @@ niri↔max toggle вместе с восстановлением `modes.json`/`w
 возвращён на рабочий стол пользователя; 18/18 PASS. Дополнительно —
 синтетические проверки устойчивости (реконнект/таймауты/ручные колонки/
 fullscreen/ctl).
+Плавающий диалог `pinentry-gtk` проверен live в Niri (`is_floating=true`,
+~428×129, фокус возвращён на рабочий стол); для Sway/Hyprland/i3 проведена
+только валидация синтаксиса (без live-запуска).
 
 ## 8. Уроки: добавление WM
 
