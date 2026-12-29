@@ -1,0 +1,27 @@
+# 80-evdev-remap.rules — access and classification for the evdev-remap daemon.
+# The "evdev-remap" system group must be created before installing this file.
+
+# uinput: daemon creates the mirror and chord virtual pointers.
+SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="evdev-remap", MODE="0660", OPTIONS+="static_node=uinput"
+
+# Physical Kensington Expert Mouse (047d:1020): grab + pointer classification.
+# ATTRS{phys}!="evdev-remap:*" keeps the mirror out of this rule.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="047d", ATTRS{id/product}=="1020", \
+  ATTRS{name}=="Kensington Expert Mouse", ATTRS{phys}!="evdev-remap:*", \
+  GROUP="evdev-remap", MODE="0660", ENV{ID_INPUT_TRACKBALL}="1", ENV{ID_INPUT_MOUSE}="1"
+
+# Keyboards: read-only modifier tracking (never grabbed).
+# Compositor/logind receives keyboard fds from root-owned logind, so 0640 is safe.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", \
+  GROUP="evdev-remap", MODE="0640"
+
+# Mirror virtual pointer: keeps the physical identity so WM scroll config and
+# files/xorg.conf.d/70-trackball.conf still apply; phys marks it as virtual.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{phys}=="evdev-remap:mirror", \
+  ATTRS{name}=="Kensington Expert Mouse", ATTRS{id/vendor}=="047d", ATTRS{id/product}=="1020", \
+  GROUP="evdev-remap", MODE="0660", ENV{ID_INPUT_TRACKBALL}="1", ENV{ID_INPUT_MOUSE}="1"
+
+# Chord helper virtual pointer: access only, deliberately NOT a trackball.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{phys}=="evdev-remap:chord", \
+  ATTRS{name}=="evdev-remap chord helper", \
+  GROUP="evdev-remap", MODE="0660"

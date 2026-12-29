@@ -1,0 +1,17 @@
+# evdev-remap.service — Kensington Expert Mouse evdev remap daemon (user service)
+# Requires the evdev-remap system group and 80-evdev-remap.rules to be installed.
+
+[Unit]
+Description=Kensington Expert Mouse evdev remap daemon
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.config/evdev-remap/evdev-remap
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target
