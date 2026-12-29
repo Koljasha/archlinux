@@ -319,7 +319,7 @@ add_link "$STORAGE_MOUNT/local/settings/password-store" "$HOME/.password-store" 
 add_link "$STORAGE_MOUNT/local/settings/ssh" "$HOME/.ssh" dir
 
 # Общие конфиги ~/.config (Arch + Mint)
-for name in fish htop mozilla google-chrome chromium ranger screen terminator tmux vim; do
+for name in fish htop mozilla google-chrome chromium chromium-headless google-chrome-headless ranger screen terminator tmux vim; do
     add_link "$STORAGE_MOUNT/local/config/$name" "$HOME/.config/$name" dir
 done
 
