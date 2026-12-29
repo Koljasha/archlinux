@@ -1461,7 +1461,7 @@ main() {
 
         gvim
         neovim python-pynvim nodejs npm
-        python-pyxdg python-dbus-next python-xlib
+        python-pyxdg python-dbus-next python-xlib python-evdev
         python-requests python-beautifulsoup4
         file-roller gnome-calculator
         gtk-vnc samba x11vnc
@@ -1710,7 +1710,7 @@ main() {
         # gsimplecal jgmenu mc qutebrowser zellij herdr)
         [[ -d config ]] || die "каталог config не найден — нечего копировать"
         local koljasha_configs=(
-            alacritty cliphist colorschemes docs dunst fish gtk-3.0 gtk-4.0
+            alacritty cliphist colorschemes docs dunst evdev-remap fish gtk-3.0 gtk-4.0
             htop hypr i3 Kvantum niri nvim openbox picom plank polybar
             qt5ct qt6ct qtile ranger rofi ruff screen scripts shellcheck
             shfmt swappy sway systemd terminator tmux vim waybar xbindkeys
@@ -1754,6 +1754,15 @@ main() {
 
         install_root_file files/smb.conf /etc/samba/smb.conf 0644
         install_root_file files/rules.d/55-arch.rules /etc/polkit-1/rules.d/55-arch.rules 0644
+
+        # доступ демона evdev-remap к /dev/uinput и физическому трекболу
+        sudo_run groupadd -f evdev-remap
+        sudo_run usermod -aG evdev-remap "$username"
+        install_root_file files/udev/rules.d/80-evdev-remap.rules \
+            /etc/udev/rules.d/80-evdev-remap.rules 0644
+        sudo_run udevadm control --reload-rules
+        sudo_run_soft udevadm trigger --action=change --name-match=uinput
+        sudo_run_soft udevadm trigger --action=change --subsystem-match=input
 
         # сессии рабочих столов
         for s in i3 openbox qtile; do
@@ -1855,6 +1864,7 @@ main() {
         fi
         run_soft systemctl --user enable clipmenud.service
         run_soft systemctl --user enable clip-mirror.service
+        run_soft systemctl --user enable evdev-remap.service
 
         # ссылка screen
         link_user ".config/screen/screenrc.v5" "$HOME/.screenrc"
