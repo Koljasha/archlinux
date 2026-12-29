@@ -654,10 +654,11 @@ sway `input <identifier> { … }`, Hyprland `input { device { … } }`, niri
 `scroll_button`, `scroll_button_lock`, `pointer_accel` (в Hyprland —
 `sensitivity`, в Niri — `accel-speed`), `scroll_factor` (sway и hyprland; в
 Qtile W 0.37.1 поля нет, в Niri — только глобальный `window-rule scroll-factor`).
-`ScrollPixelDistance` и `ButtonMapping` в sway/libinput не
-задаются: `files/hwdb.d/70-mouse-remap.hwdb` и `files/evsieve/evsieve.example`
-— заготовки, на этой системе не проверены. Реестр идентификаторов — в этом
-разделе, чтобы не искать.
+`ScrollPixelDistance` и `ButtonMapping` в sway/libinput не задаются; рабочий
+механизм замены кнопок — демон `evdev-remap` (см. ниже).
+`files/hwdb.d/70-mouse-remap.hwdb` и `files/evsieve/evsieve.example` — старые
+неиспользуемые заготовки, на этой системе не проверены. Реестр идентификаторов —
+в этом разделе, чтобы не искать.
 
 | X11 | Wayland / libinput |
 |---|---|
@@ -668,7 +669,7 @@ Qtile W 0.37.1 поля нет, в Niri — только глобальный `w
 | `ScrollPixelDistance 25` | в sway/libinput задать нельзя; аналог — `scroll_factor 0.4` (подобрано live; 0.6 ещё быстро); в Qtile Wayland 0.37.1 недоступно |
 | `ScrollPixelDistance 30` (Elecom/Orbit) | задать нельзя — скролл будет чуть быстрее |
 | `ScrollButtonLock` | sway: `scroll_button_lock enabled`; hyprland: `scroll_button_lock=true` у устройства; в qtile `InputConfig` нет |
-| `ButtonMapping` | аналога в libinput нет; при необходимости — `evsieve` |
+| `ButtonMapping` | аналога в libinput нет; рабочий механизм — `evdev-remap` на уровне evdev |
 
 Идентификатор — `vendor:product:name` (qtile `qtile cmd-obj -o core -f
 get_inputs`; sway `swaymsg -t get_inputs`; Hyprland `hyprctl devices`).
@@ -715,6 +716,41 @@ Kensington Orbit Fusion, Logitech MX Ergo, Nordic 2.4G — правила дер
   libinput); известный пробел/кандидат на патч/upstream. В `config.py` у блока
   трекбола стоит комментарий с фактом и ссылкой на X11 (25) / sway (0.4);
   прочие указатели — `type:pointer` с `0x117`.
+
+Демон `evdev-remap` (архитектура B, Python + `python-evdev`) решает задачу на
+уровне evdev, не меняя `70-trackball.conf`. Запускается пользовательским
+юнитом `evdev-remap.service` (`config/systemd/user/evdev-remap.service`),
+launcher — `~/.config/evdev-remap/evdev-remap`, код — `~/.config/evdev-remap/`
+(`config/evdev-remap/` в репо). Доступ к `/dev/uinput` и устройствам ввода
+даёт системная группа `evdev-remap` (`groupadd -f`, `usermod -aG`) и правило
+`files/udev/rules.d/80-evdev-remap.rules` → `/etc/udev/rules.d/`.
+
+Физический Kensington Expert (`047d:1020`) захватывается через `EVIOCGRAB`;
+виртуальный uinput-mirror повторяет имя, VID/PID, bustype и version физического
+устройства и отличается только `phys=evdev-remap:mirror`. Поэтому существующие
+настройки скролла WM и X11 `70-trackball.conf` (`MatchProduct`) продолжают
+действовать без изменений. Отдельный указатель `evdev-remap chord helper`
+(`phys=evdev-remap:chord`, своя идентичность) излучает только синтетический
+`BTN_RIGHT` (273).
+
+Триггер ресайза — `Super+Ctrl+ЛКМ`: физический `BTN_LEFT` подавляется, на
+chord helper уходит `BTN_RIGHT`, а настоящие `Super+Ctrl` остаются нажатыми,
+поэтому WM видит нативный `Super+ПКМ` (`Ctrl` игнорируется; без `Shift` это
+свободный ресайз, не пропорциональный). Комбинации с `Shift` или `Alt`
+отклоняются; физическая правая кнопка остаётся кнопкой скролла.
+
+По WM: в Hyprland добавлен бинд `Super+CONTROL+mouse:273` (`keys.lua`), а
+параметры устройства применяются к обоим именам `kensington-expert-mouse` и
+`kensington-expert-mouse-1` (дубликат от mirror получает суффикс `-1`);
+в Qtile — `Drag([mod, "control"], "Button3", ...)` в `keys.py`; в Sway/i3 —
+нативный `floating_modifier $mod`; в Niri — нативный `Mod+RMB` (работает с
+`Ctrl`); в Openbox хорда ресайза нет, но скролл работает через mirror, а
+`70-trackball.conf` не трогается.
+
+При остановке или падении демона захват и виртуальные устройства освобождаются:
+физический ввод возвращается композитору. Модульные тесты —
+`config/evdev-remap/tests`, запуск
+`python3 -m unittest discover -s ~/.config/evdev-remap/tests -v`.
 
 Проверка: скролл назначенной кнопкой, ускорение как в X11, скорость скролла
 как в X11 (или зафиксировано ограничение WM), курсор не «улетает».
@@ -993,8 +1029,9 @@ activeworkspace` + jq, без создания каталога состояни
 `focus-workspace.sh` (`A-C-Left/Right`, h/l), `layout_proto.py`,
 `layout_model.py`, `layout_runtime.py`, `layout_watch.py`, `overview-zoom.sh`;
 в `~/.config/waybar/` — `zoom.sh`, `layout.sh`. Тестовый файл вотчера
-(`test_layout_watch.py`) после приёмки удалён — тесты в дереве конфигов
-не держим.
+(`test_layout_watch.py`) после приёмки удалён — разовые тесты в дереве конфигов
+не держим; исключение — модульные тесты `evdev-remap` в
+`config/evdev-remap/tests`.
 
 Клавиши и раскладка: вместо сабмапов — нативные действия. `W-w` =
 `layout.sh click niri` (переключение режима niri↔max), `W-S-w` =
@@ -1383,8 +1420,9 @@ Wayland), русскую и английскую раскладки, клави�
 - Аудит/поиск ссылок и дублей — по явному списку файлов/каталогов, не
   рекурсивным `grep -R` по всему `~/.config` (большое дерево и симлинки —
   риск зависания).
-- Тестовый файл вотчера Niri после приёмки удалён: тест в дереве конфигов
-  не держим.
+- Разовые тесты (вроде файла вотчера Niri) после приёмки удаляем: в дереве
+  конфигов их не держим; модульные тесты `evdev-remap` живут в
+  `config/evdev-remap/tests`.
 - Проверять `check.sh`, `-C`/валидаторы конфигов, скриншоты и замеры;
   слепок `~/tmp/archlinux` — только по отдельной явной команде (§1).
 

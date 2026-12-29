@@ -171,15 +171,22 @@
     * `files/xorg.conf.d/70-trackball.conf` → `/etc/X11/xorg.conf.d/`
     * список: `xinput list`
     * информация: `xinput list-props <id>`
-2. **Xorg**, **Wayland**: [evsieve](https://github.com/KarsMulder/evsieve)
-3. **Xorg**, **Wayland**: [Input Remapper](https://github.com/sezanzeb/input-remapper/)
-4. **Xorg**, **Wayland** *(сложный способ)*:
+2. **Xorg**, **Wayland**: `evdev-remap` (Python + `python-evdev`, рабочий демон):
+    * `config/evdev-remap/` → `~/.config/evdev-remap/` (launcher, код, тесты)
+    * `files/udev/rules.d/80-evdev-remap.rules` → `/etc/udev/rules.d/`
+    * группа: `sudo groupadd -f evdev-remap`, `sudo usermod -aG evdev-remap "$USER"`
+    * `config/systemd/user/evdev-remap.service` → `~/.config/systemd/user/`
+    * включить: `systemctl --user enable --now evdev-remap.service`
+    * хорд `Super+Ctrl+ЛКМ` меняет размер плавающих окон; `70-trackball.conf` не меняется
+3. **Xorg**, **Wayland**: [evsieve](https://github.com/KarsMulder/evsieve)
+4. **Xorg**, **Wayland**: [Input Remapper](https://github.com/sezanzeb/input-remapper/)
+5. **Xorg**, **Wayland** *(сложный способ)*:
     * `files/hwdb.d/70-mouse-remap.hwdb` → `/etc/udev/hwdb.d/`
     * список: `sudo libinput list-devices`
     * информация: `sudo udevadm info /dev/input/event<id>`
     * нажатия кнопок: `sudo evtest`
     * включить: `sudo systemd-hwdb update` и `sudo udevadm trigger`
-5. *другой способ*: [Arch Wiki](https://wiki.archlinux.org/title/Input_remap_utilities)
+6. *другой способ*: [Arch Wiki](https://wiki.archlinux.org/title/Input_remap_utilities)
 ***
 
 #### Нормальные зеркала в России (глобальные медленные — оператор режет скорость)
