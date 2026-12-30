@@ -154,7 +154,7 @@ keys = [
     # Key([mod, "shift"], "v", lazy.spawn(f"{scripts['wireguard']} change"), desc="Включить|Выключить VPN"),
     # Key([mod, "shift"], "v", lazy.spawn(f"{scripts['openvpn']} change"), desc="Включить|Выключить VPN"),
     # Обновление системы
-    Key([mod, "shift"], "u", lazy.spawn(scripts["updates"]), desc="Обновление системы"),
+    Key([mod, "shift"], "u", lazy.spawn(f"{scripts['updates']} change"), desc="Обновление системы"),
     ######### Приложения #########
     # Терминал
     Key([mod], "Return", lazy.spawn(f"{scripts['shell']} alacritty"), desc="Запустить терминал"),
