@@ -25,7 +25,8 @@
 адаптировать или отключить;
 `WM_NAME=hyprland`; env при нужде импортировать в systemd --user
 (`wm-parity.md` §2.6, §2.10). Сессионные файлы и правила слепка —
-`wm-parity.md` §1, §4.3. Обе кандидатки пока не установлены.
+`wm-parity.md` §1, §4.3. Обе кандидатки пока не установлены (в `extra`:
+dux-shell 2.2.2, noctalia 5.8.0).
 
 Smoke перед приёмкой shell-сессии: нет дублей баров/уведомлений, `W-C-b`,
 `W-c`, календарь, громкость/яркость, lock, столы, taskbar, переключение сессии
@@ -48,7 +49,8 @@ blur на iGPU выключен (`wm-parity.md` §3.5/§7.2).
    для niri не подходит; эксперимент.
 4. **Wayle** (`wayle`/`wayle-bin`) — Rust/GTK4, преемник HyprPanel; Hyprland/
    Niri/Mango, Sway «скоро»; AUR, молодой — наблюдаем.
-5. **Ambxst** — Python/Fabric, преемник Ax-Shell, Hyprland-only, нет в Arch/AUR.
+5. **Ambxst** — QML/Quickshell + Go, преемник Ax-Shell, Hyprland и Niri,
+   нет в Arch/AUR.
 
 Панели (замена только waybar), ранжирование:
 
@@ -61,11 +63,12 @@ blur на iGPU выключен (`wm-parity.md` §3.5/§7.2).
 6. **Zebar** (`zebar-bin`, `AUR`) — кроссплатформенный нишевый бар.
 
 Фреймворки: Quickshell (`extra`) — база dux-shell/Caelestia, не оболочка;
-AGS + Astal (`AUR`, `ags`) — конструктор своего GTK-shell.
+AGS — `aylurs-gtk-shell` + Astal `libastal-*` (`AUR`), конструктор своего
+GTK-shell (`ags` в AUR — Adventure Game Studio).
 
 Композиторы-идеи (не приняты): **Mango** — очень активен, но модель тегов вместо
 10 именованных столов (менять инвариант); **Scroll** (`sway-scroll`, AUR) —
-лента в Sway-конфиге, альтернатива уже реализованному niri (§7.3); **Umbriel** —
+лента в Sway-конфиге, альтернатива уже реализованному niri (§3.6); **Umbriel** —
 нативная пара с Noctalia, но молодой, свой umbrielfx и своя модель раскладок.
 Малый интерес: **labwc** (у нас уже Openbox X11), **River** (модульный,
 сложнее), **DWL** (минимализм+патчи), **Miracle WM** (Mir, AUR), **Wayfire**
@@ -74,7 +77,7 @@ AGS + Astal (`AUR`, `ags`) — конструктор своего GTK-shell.
 ### dux-shell (ранее DankMaterialShell/DMS)
 
 <https://github.com/duxlabs-dev/dux-shell> — оболочка на Quickshell (Go,
-dux-qt-base) для Wayland-композиторов, не WM: заменяет waybar, swaylock,
+dux-qt-runtime) для Wayland-композиторов, не WM: заменяет waybar, swaylock,
 swayidle, mako, fuzzel, polkit и обвязку (панель, лаунчер, уведомления, MPRIS,
 календарь, буфер, lock/idle, темы от обоев, плагины); niri/Hyprland/Sway и др.,
 MIT. Конфиг — `settings.json` + `config.d`; виджеты — QML-плагины в
@@ -99,12 +102,10 @@ desktop widgets; niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel. Св�
 виджеты — Luau-плагины или встроенные `text`/`custom_button`. Не композитор;
 занимает те же слои, что dux-shell, — см. инвариант выше; нативная пара с Umbriel.
 
-## Идеи по плавающим окнам и барам (2026-12-30)
+## Идеи по плавающим окнам и барам
 
-По итогам сессии 2026-12-30 единый floating toggle (75% полного монитора по
-центру с исключениями) и виджет `` во всех тайлинговых барах реализованы
-(`wm-parity.md` §2.1.2, §2.5.1); бейдж WM во всех барах добавлен без действия.
-Осталось на обсуждение:
+Реализовано: floating toggle (75%, исключения), виджет `` и бейдж WM без
+действия (`wm-parity.md` §2.1.2, §2.5.1, §7.3). Осталось на обсуждение:
 
 1. **Заголовок и кнопки окна только в плавающем режиме** на тайлинговых WM:
    у тайловых окон декораций/строки заголовка нет, у плавающих — есть заголовок

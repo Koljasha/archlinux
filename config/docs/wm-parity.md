@@ -26,39 +26,26 @@
 
 ## 1. Контекст системы
 
-- Arch Linux, LightDM; конфиги — в `~/.config` (рабочие файлы).
-- `~/tmp/archlinux` — ручной слепок: не менять без отдельной явной команды,
-  после работы сообщить список изменённых файлов для переноса.
-- Окружения постоянные: предыдущие сессии не удаляются (выбор в LightDM);
-  откат — по git-истории слепка.
-- Перед следующим шагом — проверить текущее окружение в живой сессии,
-  исправить найденное живой проверкой и обновить docs; слепок — только по
-  отдельной явной команде (§8.3).
-- Версии и наличие пакетов — живые (`pacman -Q`, документация), не по памяти;
-  версионные ограничения зафиксированы там, где важны: §2.1, §2.5, §2.9,
-  §3.4–§3.6, §6.1.
-- Сессии — живые имена: `X11 • I3 • Polybar`, `X11 • Openbox • Polybar`,
+- Arch Linux, LightDM; рабочие конфиги — в `~/.config`; `~/tmp/archlinux` —
+  ручной слепок (ветка `master`), не менять без отдельной явной команды, после
+  работы сообщить список изменённых файлов для переноса. Предыдущие сессии не
+  удаляются, откат — по git-истории слепка; перед следующим шагом проверить
+  живое окружение и обновить docs (§8.3).
+- Версии/пакеты — живые (`pacman -Q`, документация); версионные ограничения:
+  §2.1, §2.5, §2.9, §3.4–§3.6, §6.1.
+- Сессии: `X11 • I3 • Polybar`, `X11 • Openbox • Polybar`,
   `X11 • Qtile • QtileBar`, `Wayland • Hyprland • Waybar`,
   `Wayland • Sway • Waybar`, `Wayland • Qtile • QtileBar` (скрыта),
-  `Wayland • Niri • Waybar` (I3 — заглавными; у Qtile суффикс QtileBar).
-  Наши session-файлы — из `files/sessions/` слепка
-  `~/tmp/archlinux`, копируются `packages` в `/usr/share/xsessions/` и
-  `/usr/share/wayland-sessions/`; в репо только ветка `master`. У niri наш
-  `files/sessions/niri.desktop` совпадает по полям с пакетным: `packages`
-  копирует его поверх пакетного, обновление пакета вернёт родной файл —
-  `packages` перезапишет его снова (`Exec`/`TryExec=niri-session`,
-  `DesktopNames=niri`).
-  Стандарт полей:
-  `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`, `DesktopNames=<wm>`;
-  `qtile-wayland.desktop` в `files/sessions/` остаётся, но `packages` копирует
-  его сразу как `/usr/share/wayland-sessions/qtile-wayland.desktop.hide`
-  (Qtile Wayland скрыт; видимый старый файл `packages` удаляет).
-  `i3-with-shmlog.desktop`, если его поставил пакет, `packages` переименовывает
-  в `.hide`. `/usr/share/wayland-sessions/hyprland.desktop`:
-  `Exec`/`TryExec=start-hyprland`,
-  `DesktopNames=Hyprland`; `hyprland-uwsm.desktop` удаляется в `packages`
-  (uwsm не стоит, LightDM-альтернатива не нужна). Бэдж
-  `hyprland_badge-symbolic.svg` — в `files/badge/`, ставится `packages`.
+  `Wayland • Niri • Waybar` (I3 заглавными, у Qtile суффикс QtileBar).
+  Session-файлы — из `files/sessions/` слепка, `packages` копирует их в
+  `/usr/share/xsessions/` и `/usr/share/wayland-sessions/`; стандарт полей:
+  `Name`, `Comment`, `Exec`, `TryExec`, `Type=Application`, `DesktopNames=<wm>`.
+  Наш `niri.desktop` совпадает по полям с пакетным (`Exec`/`TryExec=niri-session`,
+  `DesktopNames=niri`) и перезаписывается поверх после обновления пакета.
+  `qtile-wayland.desktop` ставится сразу `.hide`, `i3-with-shmlog.desktop`
+  переименовывается в `.hide`, `hyprland-uwsm.desktop` удаляется; пакетный
+  `hyprland.desktop` использует `start-hyprland`/`DesktopNames=Hyprland`, бэдж
+  `hyprland_badge-symbolic.svg` ставится из `files/badge/`.
 
 ### 1.1 Wayland: отличия
 
@@ -159,57 +146,57 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
 ### 2.1.1 Отступы от краёв до окон
 
 Бар занимает верхние 25 px; у sway/hyprland/niri waybar имеет
-`margin-top/left/right = 1` (одинаково, как margin 1 у bar в qtile),
-скругление `border-radius: 5px`; у i3 polybar — `radius = 5` в
-`polybar/base.ini` (такое же скругление бара). Окно начинается ниже бара
-и отступает от боковых краёв. Floating-окна можно двигать вплотную к краю —
-это норма. Скругление рамок окон — у Hyprland (`decoration.rounding=5`) и Niri
+`margin-top/left/right = 1` и `border-radius: 5px` → резерв сверху **26 px**
+(25 + 1; как margin 1 у bar в qtile); у i3 polybar — `radius = 5`,
+`[global/wm] margin-top/bottom = 3` (`polybar/base.ini`). Окно начинается ниже
+бара и отступает от боковых краёв; floating-окна можно двигать вплотную к краю.
+Скругление рамок окон — у Hyprland (`decoration.rounding=5`) и Niri
 (`geometry-corner-radius 5`); sway и i3 окна прямоугольные.
 
 ### 2.1.2 Единый floating toggle и геометрия Terminator
 
-`W-S-f` и клик по виджету `` в баре вызывают
+`W-S-f` (= Super+Shift+F) и клик по виджету `` вызывают
 `~/.config/scripts/toggle-floating.py <wm>` для i3/sway/hyprland/niri (аргумент
-необязателен — автоопределение WM); в Qtile — нативные функции
-`toggle_floating_uniform_now`/`toggle_floating_uniform` в `common.py`
-(клавиша `W-S-f` и клик по `TextBox`). Поведение единое:
+необязателен — автоопределение WM); в Qtile — нативные
+`toggle_floating_uniform_now`/`toggle_floating_uniform` в `common.py`. Поведение:
 
 - тайловое окно → floating: неисключённое получает 75% **полного** монитора
   по центру (на 1920×1080 — 1440×810 при x=240, y=135); уже плавающее →
-  tiling: переключение (в Niri — с нормализацией ширины колонки);
-- исключения сохраняют естественный размер/позицию: `pinentry*`,
-  `gnome-calculator`/`org.gnome.Calculator`, `gnome-screenshot`/
-  `org.gnome.Screenshot`, `flameshot`, `ueberzugpp_*`; Terminator — обычное
-  окно, не исключение;
-- `Ctrl`/`Shift` в `W-S-f` не участвуют: `W-Ctrl-ЛКМ` — отдельная хорда ресайза
-  от `evdev-remap` (§2.9).
+  tiling: переключение;
+- исключения (`pinentry*`, `gnome-calculator`/`org.gnome.Calculator`,
+  `gnome-screenshot`/`org.gnome.Screenshot`, `flameshot`, `ueberzugpp_*`):
+  75%-геометрия не применяется; естественный размер/позицию сохраняют окна,
+  которые уже плавают или открыты плавающими. Тайловое исключение в Niri при
+  переключении через `toggle-floating.py` попадает в ту же ветку
+  unfloat/нормализации и получает целевую ширину колонки `50%`/`100%`
+  (→ 955 при 1920×1080 для `50%`), при необходимости выравнивается viewport,
+  а не естественный размер; в остальных WM переключение нативное. Terminator —
+  обычное окно, не исключение;
+- `Ctrl` не участвует (в `W-S-f` входит `Shift`): `Super+Ctrl+ЛКМ` —
+  отдельная хорда ресайза `evdev-remap` (§2.9).
 
-Детали реализаций: i3/sway — поиск фокусного узла в дереве и
-`resize set … px` + `move absolute position`; Sway распознаёт типы
-`con`/`floating_con`; Qtile вычитает `2 * border` из внешних 75% при
-`set_size_floating` (внешняя рамка остаётся 75%), а позицию считает по внешнему
-прямоугольнику; Hyprland — один `hyprctl eval` с Lua-выражением для активного
-окна; Niri — фиксированные px + `TOP_RESERVE=26` (бар 25 + margin 1) относительно
-рабочей области (`x=240`, `y=109` от рабочей области = 135 от монитора).
-Фиксированные px-правила рассчитаны на 1920×1080 (i3 при открытии использует
-`75 ppt`, move — px; Sway и Niri — px).
+Реализации (детали — в §3.x и живых конфигах): i3/sway — фокусный узел дерева +
+`resize set … px`/`move absolute position` (Sway различает `con`/`floating_con`);
+Qtile вычитает `2 * border` при `set_size_floating` (внешняя рамка остаётся 75%);
+Hyprland — `hyprctl eval` с Lua-выражением; Niri — фиксированные px с
+`TOP_RESERVE=26` относительно рабочей области (`x=240`, `y=109` = 135 от
+монитора). px-правила рассчитаны на 1920×1080 (i3 при открытии — `75 ppt`,
+move — px; Sway и Niri — px).
 
 Защита от гонок: `wm_lock` держит эксклюзивный `flock` на
 `$XDG_RUNTIME_DIR/toggle-floating-<wm>.lock` (фолбэк `/tmp/toggle-floating-<uid>`,
 проверка владельца/прав, `O_NOFOLLOW`, `0600`) на весь цикл чтения состояния и
-последующих действий — частые `W-S-f` и клики `` не пересекаются.
+действий — частые `W-S-f` и клики `` не пересекаются.
 
 В Niri floating→tiling перед toggle ширина плавающего выставляется в целевое
 значение (`50%` при режиме niri и ≥2 колонках, иначе `100%`), после toggle
-`set-window-width <target>` повторяется уже для тайловой колонки (конвертирует
+`set-window-width <target>` повторяется для тайловой колонки (конвертирует
 `Fixed(px)` в `Proportion` → 955 при 1920×1080, без переполнения вывода); при
-`50%` при необходимости выравнивается viewport (`focus-column-first` →
-`focus-window` фокусного окна). Переход tile→floating проверяет `is_floating`
-(до 6×50 мс) перед 1440×810 и `move-floating-window`, чтобы не применить
-фиксированные px к тайловой колонке при параллельном переключении.
+`50%` при необходимости выравнивается viewport. Переход tile→floating проверяет
+`is_floating` (до 6×50 мс) перед 1440×810 и `move-floating-window`.
 
 Terminator плавает по умолчанию во всех тайлинговых WM с той же геометрией
-75% по центру:
+75% по центру (правила — в живых конфигах):
 
 | WM | Правило |
 |---|---|
@@ -217,65 +204,54 @@ Terminator плавает по умолчанию во всех тайлинго
 | Qtile | хук `client_managed` → `float_terminator_uniform` в `common.py` |
 | Sway | `apps.conf`: `floating enable, resize set 1440 px 810 px, move absolute position 240 px 135 px` |
 | Hyprland | `apps.lua`: `size="monitor_w*0.75 monitor_h*0.75"`, `move="(monitor_w-window_w)/2 (monitor_h-window_h)/2"` |
-| Niri | `apps.kdl`: `open-floating true`, `default-column-width { fixed 1440; }`, `default-window-height { fixed 810; }`, `default-floating-position x=240 y=109` (рабочая область, reserve 26) |
+| Niri | `apps.kdl`: `open-floating true`, `default-column-width { fixed 1440; }`, `default-window-height { fixed 810; }`, `default-floating-position x=240 y=109` (reserve 26) |
 
 | WM | Бар | Отступы и рамки | Геометрия окна |
 |---|---|---|---|
-| sway (Wayland) | waybar 25 px сверху, margin 1, radius 5 | `gaps inner 3`; outer не задан → 0; `default_border pixel 0` и `default_floating_border pixel 0` | x=3..край−3, y=28 (25+3), низ — 3 px от края |
-| hyprland (Wayland) | waybar 25 px сверху, margin 1, radius 5 | `border_size=1` (#757575 / #222222); gaps на стол: monocle `gaps_out=1`, dwindle 3/3, scrolling `gaps_in=3`, `gaps_out={top=3,right=0,bottom=3,left=0}` (внешние 3, между колонками 6) | dwindle/scrolling — внешние 3 px, monocle — 1 px (как Max 1px в qtile) |
-| i3 (X11) | polybar 25 px, radius 5 (`polybar/base.ini`) | `gaps inner 3`; в `polybar/base.ini` `[global/wm] margin-top/bottom=3` — на фактическую геометрию не влияет | x=3.., y=28.. |
-| niri (Wayland) | waybar 25 px сверху, margin 1, radius 5 | `layout gaps 3` глобально; дефолт 1–4 — `gaps 3`, 5–10 — `gaps 1` (фактические gaps в `workspaces.kdl` — по сохранённым режимам `modes.json`, например ws7 niri `gaps 3`); focus-ring 1px #757575/#222222, border off, rounding 5 | обычная колонка 1/2 экрана, Max — полная ширина с gaps 1 |
-| qtile X11/Wayland | бар `size=25`, `margin=(1,1,1,1)` | группы 1–4: `layout.Columns(margin=3, border_width=1)`; группы 5–10: `layout.Max(margin=1)` (border_width не задан) | группы 5–10 объявлены с `layout="max"`; Columns даёт 3 px вокруг окна |
-| Openbox | `<margins><top>5</top>` | inner gaps нет; рамка 1 px (тема Arc-Dark-OSX: `border.width: 1`, `keepBorder=yes`) | верхний margin 5 px, рамка 1 px |
+| sway | waybar 25 + margin 1 (резерв 26), radius 5 | `gaps inner 3`; outer 0; `default_border pixel 0`, `default_floating_border pixel 0` | отступ 3 px внутри доступной области ниже бара |
+| hyprland | waybar 25 + margin 1 (резерв 26), radius 5 | `border_size=1` (#757575/#222222); monocle `gaps_out=1`, прочие `gaps_in=3`, `gaps_out={top=3,right=0,bottom=3,left=0}` | внешние gaps 3 px (monocle 1 px), между колонками 6 |
+| i3 | polybar 25, radius 5, `[global/wm] margin-top/bottom=3` | `gaps inner 3`, `border pixel 0` | отступ 3 px + заданные polybar margins |
+| niri | waybar 25 + margin 1 (резерв 26), radius 5 | `layout gaps 3`; niri → `gaps 3`, max → `gaps 1` (фактические значения — в `workspaces.kdl`, генерируемом из `modes.json`); focus-ring 1px, border off, rounding 5 | niri — колонки 1/2 экрана, max — полная ширина с gaps 1 |
+| qtile X11/Wayland | бар `size=25`, `margin=(1,1,1,1)` | группы 1–4 `Columns(margin=3, border_width=1)`, 5–10 `Max(margin=1)` | Columns — 3 px вокруг окна, max — 1 px |
+| Openbox | `<margins><top>5</top>` | inner gaps нет, рамка 1 px (Arc-Dark-OSX) | верхний margin 5 px, рамка 1 px |
 
 Alacritty (`~/.config/alacritty/alacritty.toml`): `[window.padding] x=4 y=3`
-глобально для всех WM. При gaps 1 (Max) и gaps 3 (Niri) ширина полного окна
-отличается на 1–4 px; padding x=4 удерживает сетку 238 колонок, чтобы `W-w`
-с одним окном не слал `SIGWINCH` и не скроллил текст.
+глобально. При gaps 1 (Max) и gaps 3 (Niri) ширина полного окна отличается на
+1–4 px; padding x=4 удерживает сетку 238 колонок, чтобы `W-w` с одним окном не
+слал `SIGWINCH` и не скроллил текст.
 
 ### 2.2 Рабочие столы
 
-10 столов с номерами и иконками: `1: … 10: ` (иконка — приватный глиф Nerd Font).
-`~/.config/scripts/settings.sh` — include в i3/sway; парсят его `wm.sh`,
-`setbg.sh`, `workspaces.lua` (hyprland) и `groups.py` (qtile). У Niri метки
-захардкожены в `layout_proto.NAMED_WORKSPACES` (и в `apps.kdl`) и синхронизируются
-с `settings.sh` вручную; вотчер генерирует `workspaces.kdl` из этого кортежа.
-Меню столов — общий скрипт `scripts/workspaces.sh change|move`; контракт
-`wm_workspaces` — `display<TAB>target<TAB>is_current`: display — метка с
-иконкой для меню/`-select` во всех WM, target — нативный селектор WM
-(qtile/i3/sway/niri — метка, hyprland — числовой id, openbox — индекс wmctrl).
-Режимы по умолчанию (где они есть): у Qtile группы 1–4 — Columns, 5–10 —
-`max`; у Hyprland 1–4 `scrolling`, 5–10 `monocle` (`is_max = i >= 5`);
-у Niri дефолт 1–4 `gaps 3`, 5–10 `gaps 1` (полная ширина без `open-maximized`);
-фактический `workspaces.kdl` следует сохранённым режимам `modes.json` и с
-слепком не синхронизируется.
-У Sway/i3 пер-столовых режимов нет: везде default split, назначенные
-приложения получают `for_window layout tabbed` (§3.2, §3.4). У Openbox
-4 десктопа без режимов и правил приложений (§3.3). У hyprland столы не
-persistent: создаются при использовании; бар показывает только существующие
-плюс активный. Метки задаёт `hl.workspace_rule.default_name` из общего файла;
-W-1..W-0 остаются числовыми. Пара по умолчанию — niri-max; `W-w`/`W-S-w`
-меняют правило текущего стола через `layout-cycle.sh cycle|toggle-pair`.
-У Niri столы persistent, по одному объявлению на имя (дубли не mergeятся);
-одиннадцатый безымянный #11 обязателен для overview и скрыт в wsbar.
+10 столов `1: … 10: ` с приватными глифами Nerd Font; метки в
+`~/.config/scripts/settings.sh` (include в i3/sway, парсят `wm.sh`, `setbg.sh`,
+`workspaces.lua`, `groups.py`). У Niri метки захардкожены в
+`layout_proto.NAMED_WORKSPACES` (и `apps.kdl`), синхронизируются вручную;
+вотчер генерирует `workspaces.kdl`. Меню — `scripts/workspaces.sh change|move`;
+контракт `wm_workspaces` — `display<TAB>target<TAB>is_current` (`display` — метка
+для меню/`-select`, `target` — нативный селектор: метка в qtile/i3/sway/niri,
+числовой id в hyprland, индекс wmctrl в openbox).
 
-Назначение приложений (во всех WM, кроме Openbox — у него нет правил по
-столам): Firefox → 5; pcmanfm + Obsidian → 6 (переехали с 4); VLC → 7;
-Transmission → 8; VirtualBox/Boxes/Telegram → 9;
+Режимы: Qtile 1–4 Columns / 5–10 `max`; Hyprland 1–4 `scrolling` / 5–10
+`monocle` (не persistent, метки через `hl.workspace_rule.default_name`,
+`W-1..W-0` числовые, пара niri-max меняется `layout-cycle.sh
+cycle|toggle-pair`, `W-w`/`W-S-w`); Niri дефолт 1–4 `gaps 3` / 5–10 `gaps 1`
+по `modes.json` (persistent, по одному объявлению на имя, #11 для overview
+скрыт в wsbar); Sway/i3 — default split + `for_window layout tabbed` для
+назначенных приложений; Openbox — 4 десктопа без режимов (§3.3).
+
+Назначение приложений (кроме Openbox): Firefox → 5; pcmanfm + Obsidian → 6
+(в Qtile группа 6 — `max` + `[Pp]cmanfm`/Obsidian, в Sway/i3 `$workspace6`);
+VLC → 7; Transmission → 8; VirtualBox/Boxes/Telegram → 9;
 Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений нет.
-У Qtile группа 4 — обычная Columns, группа 6 — `max` плюс совпадения
-`[Pp]cmanfm` и Obsidian. У Sway/i3 правила перенесены на `$workspace6`.
-У Niri `apps.kdl` — `open-on-workspace` + `open-focused false`: `false`
-перекрывает pre-map xdg-activation-токены (Telegram/Chrome/Obsidian) и не
-даёт Niri самой фокусировать новое окно; на активном столе новое не-helper
-окно (`ueberzugpp_*` исключены) фокусирует вотчер через `FocusWindow`, другой
-стол остаётся текущим с urgent от `wsbar.py`; `ueberzugpp_*` не фокусируется
-никогда. Без `open-maximized` (полная ширина — от режима Max через вотчер).
-Диалог GnuPG pinentry (`app_id`/class `pinentry-gtk`/`Pinentry-gtk`, регекс
-`^[Pp]inentry([-].*)?$`) плавает во всех WM: в Qtile явное правило в
-`groups.py:108`, в X11 также дефолтные правила dialog/фиксированного размера;
-в Niri/Sway/Hyprland/i3 добавлены явные floating-правила. В Niri фиксированный
-размер не нужен — диалог естественного размера (~428×129).
+У Niri `apps.kdl`: `open-on-workspace` + `open-focused false` перекрывает
+xdg-activation-токены (Telegram/Chrome/Obsidian) и фокус WM; новое не-helper
+окно на активном столе фокусирует вотчер (`FocusWindow`), другой стол остаётся
+текущим с urgent от `wsbar.py`; `ueberzugpp_*` не фокусируется никогда;
+`open-maximized` не используется (полная ширина — режим Max через вотчер).
+Диалог GnuPG pinentry (`pinentry-gtk`/`Pinentry-gtk`,
+`^[Pp]inentry([-].*)?$`) плавает во всех WM: Qtile `groups.py:108`, X11 —
+дефолтные dialog-правила, Niri/Sway/Hyprland/i3 — явные; в Niri естественный
+размер (~428×129), фиксированный не нужен.
 
 ### 2.3 Скрипты: контракт
 
@@ -284,339 +260,231 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 
 | Скрипт | Аргументы / поведение |
 |---|---|
-| `wm.sh` | source-only: реестр WM, детекция, команды WM и панели (§4.3), `wm_bar_restart` (W-r), `wm_workspaces` (контракт §2.2) |
-| `bar-restart.sh` | без аргументов: `wm_bar_restart`; W-r в i3/niri/openbox/sway/hyprland (в qtile — no-op, клавиша не биндится) |
-| `settings.sh` | общий файл настроек: метки `$workspace1..10`, `WALLPAPER_DIR`, `WALLPAPER_DEFAULT`; include в i3/sway, парсится `wm.sh`/`setbg.sh`/`workspaces.lua`/`groups.py` (не source; метки Niri — в `layout_proto.NAMED_WORKSPACES`) |
-| `workspaces.sh` | `change\|move\|move-prev\|move-next`; меню (rofi) или перенос активного окна на соседний из 10 столов с заворотом; данные/действия — через `wm.sh` |
-| `menu.sh` | rofi-dmenu, тема `menu.rasi`, 13 строк (10 пунктов + 3 разделителя) |
-| `calendar.sh` | rofi-dmenu (`cal`, ◀/▶), тема `cal.rasi`, правый край; X11 и Wayland |
-| `screenshot.sh` | `full\|region\|edit`; X11 — `maim`, Wayland — `grim`/`slurp`; правка — `swappy` |
-| `volume.sh` | без аргумента — громкость: один `wpctl get-volume @DEFAULT_AUDIO_SINK@` и парсинг в bash, фолбэк `pactl`; `change` — меню (без изменений) |
-| `brightness.sh` | без аргумента — вывод; `change` — яркость; `temperature` — redshift / gammastep |
-| `power.sh` | меню; `exit\|suspend\|reboot\|poweroff` — действие без меню |
-| `password.sh` | меню; `generate` — `openssl` + буфер (`wl-copy` / `xsel`) |
-| `vpn-singbox.sh` | без аргумента — статус: один `systemctl is-active sing-box.service`; формат waybar — быстро по `WAYLAND_DISPLAY` + сокету WM (`WM_NAME`: sway→`SWAYSOCK`, hyprland→`HYPRLAND_INSTANCE_SIGNATURE`, niri→`NIRI_SOCKET`), иначе `wm_bar_kind` (qtile/i3/openbox, stray env); `change` — toggle |
-| `updates.sh` | формат по `wm_bar_kind`: polybar/waybar — статус / `change` — `terminator -x yay -Su --removemake --cleanafter`; qtile — только `change`, без аргумента — пусто |
-| `memory.sh` | `memory.sh [compact]`: один awk по `/proc/meminfo`, как htop (`Meter_humanUnit`: total=MemTotal, used=total−(MemFree+Buffers+Cached+SReclaimable)+Shmem, точность 2/1/0 с округлением-клампом); без аргумента — например `2.09 Gb•7.65 Gb` (polybar `memory_htop`), с `compact` — например `2.09G•7.65G` (waybar `custom/memory` `exec … compact`, interval 2; qtile `MyGenPollText` вызывает `scripts["memory"]` с `compact`, interval 2); `MyMemory`/psutil не используются |
-| `shell.sh` | `alacritty\|terminator`: каталог из `/tmp/whereami`, только если такой терминал уже запущен, иначе `$HOME` |
-| `mouse-utils.sh` | `left_right\|scroll_button` |
-| `utils.sh` | `picom\|lock\|desktop`; lock: обои из кэша, `i3lock` / `swaylock`; desktop — openbox |
-| `kblock.py` | блокировка клавиатуры (`XGrabKeyboard`), только X11 |
-| `keyboard.sh` | `change` — смена раскладки по клику; индикатор в sway/hyprland/niri — нативные модули (канон — §2.5), в qtile — свой виджет; sway: `swaymsg input type:keyboard xkb_switch_layout next`, hyprland: `hyprctl switchxkblayout <main> next`, niri: `niri msg action switch-layout next` (индикатор — `niri msg --json keyboard-layouts` с фолбэком на LED `input4`), X11: `xkb-switch --next`; qtile Wayland: `qtile cmd-obj -o core -f set_keymap` (оба ключа `layout` и `options` — в одном `-k`: два `-k` перезаписывают kwargs в qtile 0.37.1) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, только `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; `Alt+Shift` — через XKB; Wayland-ветка `autostart.sh` при `wm=qtile` удаляет файл порядка на старте сессии (сброс к `us,ru` из конфига) |
-| `clipboard.sh` | только Wayland (sway/hyprland/niri/qtile Wayland, `W-c`): `cliphist list` → rofi → `wl-copy`; в X11 (`i3`/qtile X11/openbox) `W-c` → `clipmenu` напрямую, `clipboard.sh` не используется (выходит rc0) |
-| `clip-mirror.sh` | CLIPBOARD → PRIMARY, один юнит на обе сессии: X11 — `clipnotify` + `xclip` (без изменений); Wayland — `wl-paste --watch` → mirror: MIME — первая строка `timeout 1 wl-paste --list-types` (фолбэк `text/plain;charset=utf-8`) в `wl-copy --primary --type`, не `xdg-mime` (тот висит на xprop из-за stale `/tmp/.X11-unix/X0`); stale `WAYLAND_DISPLAY` → самый свежий живой сокет `wayland-*` (проба `timeout 0.3 wl-paste --watch true`, rc=124); env импортирует autostart.sh в обеих ветвях |
-| `setbg.sh` | обои: случайные (старт X11/sway/hyprland/niri, `W-C-b`; старт qtile Wayland — `config.py`) или `default` из `settings.sh` (парсер, не source); X11 `feh`, Wayland `wm_set_wallpaper`; кэш |
-| `firefox-bookmarks-backup.sh` | rsync закладок Firefox по таймеру; от WM не зависит |
-| `session-type.sh` | `x11\|wayland`: `loginctl show-user -p Display` → `show-session <sid> -p Type`, фолбэки `wayland-*`/`wm_x11_running`; для systemd/вне сессии |
-| `autostart.sh` | `<wm>`; панель — `wm_bar_start`, `export WM_NAME`; X11/Wayland — см. §2.6; запускает `vnc-session.sh` в каждой сессии |
-| `vnc-session.sh` | без аргументов: `session-type.sh` → Wayland `wayvnc 0.0.0.0:5900`, X11 `x11vnc -auth guess -loop -forever -shared -rfbport 5900` (лог в кэше); без пароля, только домашняя LAN; дубли гасит `pgrep` внутри скрипта |
-| `xbindkeys.sh` | X11-only, запускается из autostart |
-| `cycle-window.sh`, `focus-workspace.sh` | Niri: `A-Tab` (полный цикл по окнам активного стола) и `A-C-Left/Right` (h/l) по активным/непустым именованным столам, пропуск #11; jq и `timeout --kill-after=1 3`, `flock -w 2` на `${XDG_RUNTIME_DIR:-/tmp}/niri-cycle-window.lock`/`niri-focus-workspace.lock` (таймаут → exit 0; без flock — без блокировки); cycle-window: один `windows` (фолбэк `workspaces` только без фокусного окна), helper `ueberzugpp_*` без учёта регистра; focus-workspace: быстрый путь при `active_window_id != null`, `windows` только при пустом результате |
-| `overview-zoom.sh`, `overview-zoom.kdl` | Niri: `in\|out\|get`, масштаб обзора ±0.05 в 0.25..0.75, только при открытом обзоре; значение сохраняется в KDL, сигнал 12 waybar; состояние/reload — `nc` → `NIRI_SOCKET`, фолбэк `niri msg`; один awk-проход, `flock -w 2` на `${XDG_RUNTIME_DIR:-/tmp}/niri-overview-zoom.lock` только для `in\|out` (`get` без блокировки); `cp -p` бэкап содержимого/прав, reload success = `nc` `"Ok"` без `"Err"` либо `niri msg action load-config-file` (rc0 без `Err`/`Error:`), при отказе атомарный откат без сигнала 12, stderr + exit 1 |
-| `zoom.sh` | Waybar/Niri: печать `NN%` только в обзоре, пусто иначе; только отображение |
-| `layout.sh` | Waybar-адаптер: `icon\|click <wm>` плюс `preset niri` (W-S-w); `icon niri` читает `state.json` без `niri msg`/jq; `click niri` — `nc` → `ctl.sock`, сигнал 10 только при ответе `{"Ok"...}`, фолбэк `layout_watch.py toggle` лишь без `nc` |
-| `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер раскладки (event+control сокеты, `ctl.sock` toggle), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон (`FocusWindow`, кроме `ueberzugpp_*`), nudge viewport (`FocusColumnFirst` → точный `FocusWindow`, фолбэк `FocusColumnLast`) после Max→niri/`ConfigLoaded`, закрытия тайлового окна и возврата окна с другого стола (50 мс затишья / cap 0.5 с); сопоставление action/reload по токенам, отмена фикса при ошибке, 3 с страховка `ConfigLoaded`; устойчивость к ошибкам IPC/записи; §3.6 |
-| `niri_ipc.py`, `hypr_ipc.py`, `sway_ipc.py` | Приватные модули `~/.config/waybar/`: снимки прямо по NIRI_SOCKET / `.socket.sock` / SWAYSOCK i3-ipc; события — `NiriStream`/socket2/`SwayEventStream` (SUBSCRIBE) без дочерних CLI; фолбэки — `niri msg`, `hyprctl -j`, `swaymsg` |
-| `slot-cat.sh` | `slot-cat.sh kind N`: ровно 2 аргумента (иначе rc2); читает готовый JSON слотов встроенным `read` без `cat` и без лишних форков (канон hot-path — §2.5, §8.2) |
-| `toggle-floating.py` | `[i3\|sway\|hyprland\|niri]` (по умолчанию автоопределение): `W-S-f` и клик `` в баре; `flock` на `$XDG_RUNTIME_DIR`, тайловое окно → 75% полного монитора по центру, плавающее → tiling (в Niri — с нормализацией ширины/viewport), исключения — нативного размера (§2.1.2) |
+| `wm.sh` | source-only: реестр/детекция WM, команды WM и панели (§4.3), `wm_bar_restart` (W-r), `wm_workspaces` (§2.2) |
+| `bar-restart.sh` | без аргументов: `wm_bar_restart`; W-r в i3/niri/openbox/sway/hyprland (в qtile — no-op, не биндится) |
+| `settings.sh` | общие `$workspace1..10`, `WALLPAPER_DIR`, `WALLPAPER_DEFAULT`; include в i3/sway, парсится `wm.sh`/`setbg.sh`/`workspaces.lua`/`groups.py` (не source; метки Niri — `layout_proto.NAMED_WORKSPACES`) |
+| `workspaces.sh` | `change\|move\|move-prev\|move-next`: меню или перенос окна на соседний стол с заворотом; через `wm.sh` |
+| `menu.sh`, `calendar.sh` | rofi-dmenu, темы `menu.rasi`/`cal.rasi`; календарь (`cal`, ◀/▶) справа, обе сессии |
+| `screenshot.sh` | `full\|region\|edit`; X11 `maim`, Wayland `grim`/`slurp`, правка `swappy` |
+| `volume.sh` | без аргумента — один `wpctl get-volume @DEFAULT_AUDIO_SINK@` + парсинг в bash, фолбэк `pactl`; `change` — меню |
+| `brightness.sh`, `power.sh`, `password.sh` | яркость: вывод/`change`/`temperature`; power: меню или `exit\|suspend\|reboot\|poweroff`; password: меню/`generate` (`openssl` + `wl-copy`/`xsel`) |
+| `vpn-singbox.sh` | без аргумента — статус (один `systemctl is-active sing-box.service`); быстрый формат waybar по `WAYLAND_DISPLAY` + `WM_NAME` (`sway`→`SWAYSOCK`, `hyprland`→`HYPRLAND_INSTANCE_SIGNATURE`, `niri`→`NIRI_SOCKET`), иначе `wm_bar_kind`; `change` — toggle |
+| `updates.sh` | формат по `wm_bar_kind`: polybar/waybar — статус / `change` — `terminator -x yay -Su --removemake --cleanafter`; qtile (в т.ч. `W-S-u` в `keys.py`) вызывает только `change`, без аргумента — пусто |
+| `memory.sh` | `[compact]`: один awk по `/proc/meminfo` по формуле htop `Meter_humanUnit` (total=MemTotal, used=total−(MemFree+Buffers+Cached+SReclaimable)+Shmem, точность 2/1/0); `2.09 Gb•7.65 Gb` (polybar) / `2.09G•7.65G` (waybar interval 2, qtile `MyGenPollText` interval 2); не `MyMemory`/psutil |
+| `shell.sh`, `mouse-utils.sh` | `alacritty\|terminator` (каталог из `/tmp/whereami` только если терминал запущен, иначе `$HOME`); `left_right\|scroll_button` |
+| `utils.sh`, `kblock.py` | `picom\|lock\|desktop` (lock: обои из кэша, `i3lock`/`swaylock`; desktop — openbox); `kblock.py` — `XGrabKeyboard`, только X11 |
+| `keyboard.sh` | `change` — смена раскладки; sway `xkb_switch_layout next`, hyprland `switchxkblayout <main> next`, niri `switch-layout next` (индикатор — `niri msg --json keyboard-layouts`, фолбэк LED `input4`), X11 `xkb-switch --next`; qtile Wayland — `qtile cmd-obj -o core -f set_keymap` (оба ключа в одном `-k`) + файл порядка `${XDG_RUNTIME_DIR:-/tmp}/qtile-keyboard-layout.order` (0600, `us,ru`/`ru,us`, иначе `us,ru`) и LED `input4`; сброс файла в `autostart.sh` при `wm=qtile` |
+| `clipboard.sh`, `clip-mirror.sh` | Wayland `W-c`: `cliphist list` → rofi → `wl-copy` (в X11 `clipmenu`, скрипт rc0). CLIPBOARD→PRIMARY, один юнит на обе сессии: X11 `clipnotify`+`xclip`; Wayland `wl-paste --watch` → MIME из первой строки `timeout 1 wl-paste --list-types` (фолбэк `text/plain;charset=utf-8`), не `xdg-mime`; stale `WAYLAND_DISPLAY` → свежий живой `wayland-*` (`timeout 0.3 wl-paste --watch true`, rc=124) |
+| `setbg.sh`, `firefox-bookmarks-backup.sh` | случайные обои (старт X11/sway/hyprland/niri и `W-C-b`; qtile W — `config.py`) или `default` из `settings.sh`; X11 `feh`, Wayland `wm_set_wallpaper`, кэш; закладки Firefox — rsync по таймеру |
+| `session-type.sh`, `autostart.sh` | `x11\|wayland` через `loginctl` (фолбэки `wayland-*`/`wm_x11_running`) для systemd/вне сессии; `autostart.sh <wm>` проверяет `wm_supported`, экспортирует `WM_NAME`, зовёт `wm_bar_start` и `vnc-session.sh` (§2.6) |
+| `vnc-session.sh` | без аргументов: `session-type.sh` → Wayland `wayvnc 0.0.0.0:5900`, X11 `x11vnc -auth guess -loop -forever -shared -rfbport 5900` (лог в кэше); дубли гасит `pgrep`. **Без аутентификации и слушает на всех интерфейсах (0.0.0.0)** — безопасность только за счёт firewall/доверенной LAN; для удалённого доступа привязать к localhost (`wayvnc 127.0.0.1:5900`, `x11vnc -localhost`) и/или добавить пароль/tunnel |
+| `xbindkeys.sh` | X11-only, из autostart |
+| `cycle-window.sh`, `focus-workspace.sh` | Niri: `A-Tab` (цикл по окнам активного стола) и `A-C-Left/Right` (h/l) по именованным столам, пропуск #11; jq, `timeout --kill-after=1 3`, `flock -w 2` (таймаут → rc0, без flock — без блокировки); helper `ueberzugpp_*` без учёта регистра; focus-workspace: быстрый путь при `active_window_id != null`, `windows` только при пустом результате |
+| `overview-zoom.sh`, `overview-zoom.kdl` | Niri: `in\|out\|get`, масштаб ±0.05 в 0.25..0.75 только в обзоре; состояние/reload — `nc` → `NIRI_SOCKET`, фолбэк `niri msg`; один awk, `flock -w 2` только для `in\|out`, `cp -p` бэкап содержимого/прав; reload success = `nc` `"Ok"` без `"Err"` либо `niri msg action load-config-file` (rc0 без `Err`/`Error:`), при отказе атомарный откат без сигнала 12, stderr + exit 1 |
+| `zoom.sh` | Waybar/Niri: печать `NN%` только в обзоре, иначе пусто; только отображение |
+| `layout.sh` | Waybar-адаптер: `icon\|click <wm>` и `preset niri` (W-S-w); `icon niri` читает `state.json` без `niri msg`/jq; `click niri` — `nc` → `ctl.sock`, сигнал 10 только при `{"Ok"...}`, фолбэк `layout_watch.py toggle` лишь без `nc` |
+| `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер (event+control сокеты, `ctl.sock`), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон и nudge viewport (§3.6); токены action/reload, отмена фикса при ошибке, 3 с страховка `ConfigLoaded`; устойчивость к IPC/ошибкам записи |
+| `niri_ipc.py`, `hypr_ipc.py`, `sway_ipc.py` | Приватные модули `~/.config/waybar/`: снимки прямо по `NIRI_SOCKET`/`.socket.sock`/`SWAYSOCK`, события — `NiriStream`/socket2/`SwayEventStream` без дочерних CLI; фолбэки `niri msg`/`hyprctl -j`/`swaymsg` |
+| `slot-cat.sh` | `kind N`: ровно 2 аргумента (иначе rc2); читает готовый JSON встроенным `read` без `cat`/лишних форков (hot-path — §2.5, §8.2) |
+| `toggle-floating.py` | `[i3\|sway\|hyprland\|niri]` (автоопределение): `W-S-f` и клик ``; `flock`, 75% полного монитора по центру, возврат в tiling (в Niri — с нормализацией ширины/viewport), исключения — без 75%-геометрии (естественный размер у уже плавающих/открытых плавающими; в Niri тайловое исключение проходит нормализацию `50%`/`100%`, §2.1.2) |
 
-Рантайм-зависимости (ставятся `packages`): `rofi` (темы `menu.rasi`/`cal.rasi`),
-`cal`, `dmenu`, `magick`, `swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`,
-`clipnotify`/`xclip`/`clipmenud`, `cliphist`/`wl-copy`/`wl-paste`,
-`grim`/`slurp`/`swappy`/`maim`, `pactl`/`brightnessctl`, `xdotool`/`wmctrl`/`jq`,
-`openssl`/`pass`/`gpg`/`xsel`, `python`, `wpctl` (pipewire, громкость),
-`pactl` (фолбэк), `xdg-terminal-exec` (с `~/.config/xdg-terminals.list` =
-`terminator.desktop`); desktop-записи с `Terminal=true` открываются в
-terminator (плавающий по умолчанию, 75% монитора по центру — §2.1.2),
-переопределение ranger — `alacritty --command ranger` (§2.7).
+Рантайм-зависимости (ставятся `packages`): `rofi`, `cal`, `dmenu`, `magick`,
+`swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`, `clipnotify`/`xclip`/
+`clipmenud`, `cliphist`/`wl-copy`/`wl-paste`, `grim`/`slurp`/`swappy`/`maim`,
+`pactl`/`brightnessctl`/`wpctl`, `xdotool`/`wmctrl`/`jq`, `openssl`/`pass`/
+`gpg`/`xsel`, `python`, `xdg-terminal-exec` (`~/.config/xdg-terminals.list` =
+`terminator.desktop`). Desktop-записи с `Terminal=true` открываются в terminator
+(75% по центру — §2.1.2), переопределение ranger — `alacritty --command ranger`.
 
 Тип сессии: в сессионных скриптах — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh`
-— для systemd (`ExecCondition`) и того, что переживает смену сессии. WM —
-только через `scripts/wm.sh` (`wm_name`; override `WM_NAME` — для тестов).
-Панель выбирается по `wm_bar_kind`, а не по факту запущенного процесса панели;
-активный WM — первый по приоритету `WM_ORDER` (§4.3).
+— для systemd (`ExecCondition`) и вне сессии. Основной канал детекции WM —
+`scripts/wm.sh` (`wm_name`; override `WM_NAME` для тестов), но уже есть
+прямые исключения: `toggle-floating.py` (автоопределение по
+`XDG_CURRENT_DESKTOP`/`WM_NAME`), `polybar/wm-icon.sh` (`WM_NAME`/`pgrep`) и
+`waybar/layout.sh` с явным аргументом `<wm>`. Панель выбирается по
+`wm_bar_kind`, а не по процессу панели; активный WM — первый по `WM_ORDER` (§4.3).
 
 `move-window.sh` — в `~/.config/i3/`, не в `scripts/` (§3.2).
 
 ### 2.4 Палитра
 
-Основной источник цветов — `~/.config/colorschemes/palette.ini`, секция `[colors]`;
-цвета берутся только оттуда, кроме явных исключений (полный список — §2.4.1):
+Источник — `~/.config/colorschemes/palette.ini`, `[colors]`; цвета берутся только
+оттуда, кроме явных исключений (§2.4.1). Роли: `gray #757575` — рамки/фокус,
+`panel_gray #444444` — панель, `light_gray #f3f4f5` — стек, `yellow #ffb52a` —
+статус/акценты, `red #bd2c40` — меню/раскладка/urgent, `green #55aa55` —
+подчёркивание active, `light_blue #99d3ff` — часы/бейдж/активное окно;
+полный набор значений — в `palette.ini`. Исключение: `#666666` неактивного слота
+taskbar задаётся в `~/.config/waybar/style.css` (§2.5).
 
-`yellow #ffb52a`, `red #bd2c40`, `green #55aa55`, `light_blue #99d3ff`,
-`blue #215578`, `gray #757575` (рамки/фокус), `panel_gray #444444` (панель),
-`light_gray #f3f4f5` (стек), `dark_gray #222222`, `white #dfdfdf`, `black #000000`.
-Например, `#666666` неактивного слота taskbar (§2.5) в палитре нет —
-задаётся в `style.css` у `#custom-taskbar-N` (§2.5).
-
-polybar подключает файл через `include-file`, qtile читает `configparser`;
-i3 не умеет читать INI — там цвета продублированы вручную с комментарием sync.
-Waybar (GTK CSS) тоже не поддерживает `include-file`: цвета дублируются вручную
-в `~/.config/waybar/style.css` с комментарием sync, в CSS-синтаксисе (`#rrggbb`);
-конфиг/высота/точки входа — канон §2.5.
+polybar — `include-file`, qtile — `configparser`; i3 и waybar (GTK CSS) INI не
+читают, поэтому цвета в `i3/appearance.conf` и `~/.config/waybar/style.css`
+продублированы вручную (комментарий sync). Конфиг/высота/точки входа — §2.5.
 
 ### 2.4.1 Единый стиль (обязателен)
 
-Все WM и их панели должны выглядеть как одна система: цвета — только из
-`palette.ini` (§2.4), кроме явных исключений: `#666666` неактивного слота
-taskbar (§2.4/§2.5), `#ffff00`/`#ffff0080` рамок групп hyprland
-(`hypr/appearance.lua`, §3.5) и стека в qtile (`qtile/groups.py`, §3.1),
-индикатора вкладок niri (`niri/appearance.kdl`, §3.6), `#e5e9f0`/`#2b303b`
-подсветки сегодняшнего дня в `~/.config/scripts/calendar.sh`; одинаковые
-иконки, акценты и подчёркивания для одинаковых смыслов (меню и индикатор
-раскладки клавиатуры — красный `#bd2c40`, глиф раскладки окон — жёлтый
-`#ffb52a`, статус — жёлтый `#ffb52a`, разделители/подчёркивания — как в §2.5),
-без «своего стиля» в новой WM.
-Пример синхронизации: красная иконка клавиатуры `U+F11C` в waybar — нативные
-`sway/language`/`hyprland/language`/`niri/language` (CSS-селектор `#language`), в polybar —
-`[module/xkeyboard]`, в qtile — `bar.py`; глиф `custom/layout` (waybar) и
-polybar `i3_layout`, а также виджет плавающего окна `` — жёлтый `#ffb52a`;
-бейдж WM после часов — `#99d3ff`, как часы. Канон индикаторов — §2.5.
+Все WM и панели — одна система: цвета только из `palette.ini` (§2.4), кроме
+исключений: `#666666` (неактивный слот taskbar), `#ffff00`/`#ffff0080` (рамки
+групп hyprland, стек qtile, индикатор вкладок niri — §3.1, §3.5, §3.6),
+`#e5e9f0`/`#2b303b` (сегодня в `scripts/calendar.sh`). Одинаковые смыслы —
+одинаковые иконки/акценты: меню и индикатор раскладки — красный `#bd2c40`,
+глиф раскладки окон и `` — жёлтый `#ffb52a`, бейдж WM после часов —
+`#99d3ff`, разделители/подчёркивания — §2.5. Синхронизация: красный `U+F11C`
+в waybar (`sway/language`, `hyprland/language`, `niri/language`, CSS `#language`),
+polybar `[module/xkeyboard]` и qtile `bar.py`; без «своего стиля» в новой WM.
 
 ### 2.5 Панель
 
-Панель — отдельный слой, о нём нельзя забыть при переносе.
+Панель — отдельный слой; канон файлов/значений — в живых конфигах.
 
-- **X11:** polybar.
-  - `polybar/base.ini` — палитра через `include-file`, `[bar/base]`, все модули;
-    `modules-center = polywins`, `modules-right` начинается с `xkeyboard`
-    (красная иконка клавиатуры `U+F11C`);
-    мёртвые (`cpu/memory/vpn/openvpn/wireguard/date`) — в конце,
-    закомментированы; `wm-restack` выключен;
-  - `polybar/<wm>.conf` — небольшой файл: `include-file = base.ini`,
-    `[bar/polybar]`, `inherit = bar/base`, `modules-left` — свой у WM:
-    `i3.conf` — `menu i3_layout i3_float i3_workspaces i3_mode i3`,
-    `openbox.conf` — `menu minimize ewmh` (без изменений);
-  - запуск: `polybar/polybar.sh <wm>` через `wm_bar_start` из `wm.sh`;
-  - рестарт (W-r): `wm_bar_restart` шлёт `polybar-msg cmd restart` (IPC в
-    `base.ini`); если панели нет или IPC недоступен — `polybar.sh <wm>`, plank
-    не трогается;
-  - `set-configs.sh` подставляет имена интерфейсов в `base.ini`.
-- **Модули (смысл сохранять):** слева — `menu.sh` (rofi-dmenu, тема
-  `~/.config/rofi/menu.rasi`), раскладка, `` (плавающее окно), столы,
-  индикатор режимов i3; центр — `polywins`; справа —
-  `xkeyboard`, громкость, яркость, температура, память, диск, VPN, обновления,
-  часы, бейдж WM; трей — справа. Имена — в `base.ini`, `modules-left` — в `<wm>.conf`.
-- **Клики:** столы — `workspaces.sh change|move`; раскладка — `i3_layout`
-  (polybar: `i3-msg layout toggle tabbed split`) и `custom/layout` (waybar:
-  `waybar/layout.sh click sway|hyprland|niri`) эмулируют W-w; `i3_float`,
-  `custom/float` и `TextBox` `` в Qtile — единый floating toggle (§2.5.1);
-  громкость —
-  mute/меню/
-  шаг (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
-  диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
-  `MouseDPrimary`), календарь — одиночный левый.
-- **Новая X11 WM:** `<wm>.conf` + ветка в `polybar.sh` + блок в `wm.sh`
-  (`wm_bar_kind/start/restart/refresh_updates`, §4.3); `autostart.sh` не ветвится.
-  Если у WM свой бар (как у qtile) — решить: свой или polybar, не держать два.
-- **Wayland (sway, hyprland, niri): waybar** — `~/.config/waybar/base.jsonc`
-  (общие опции и модули), точки входа `config-sway`, `config-hyprland` и
-  `config-niri`, общий `style.css` (§2.4). Старого `~/.config/waybar/config`
-  нет; все три видят один и тот же бар, отличаются только модули WM.
-  - конфиг — JSONC (русские `//`-комментарии), стиль — GTK CSS (`/* */`);
-    `"height": 25`, `"spacing": 0`, `"fixed-center": false` — центр taskbar
-    в свободном промежутке между левой и правой группами, не по центру экрана;
-    если ширина не влезает — эвристика Gtk; `margin-top/left/right: 1` в
-    `base.jsonc` — одинаково для sway, hyprland и niri (как margin 1 у qtile bar);
-    слоты taskbar — `custom/taskbar-0..9`;
+- **X11 (polybar):** `polybar/base.ini` — палитра через `include-file`, все
+  модули (`modules-center = polywins`, `modules-right` начинается с `xkeyboard`
+  с красным `U+F11C`; мёртвые модули закомментированы в конце, `wm-restack`
+  выключен); `polybar/<wm>.conf` — `inherit = bar/base` и `modules-left`
+  (`i3.conf`: `menu i3_layout i3_float i3_workspaces i3_mode i3`,
+  `openbox.conf`: `menu minimize ewmh`). Запуск — `polybar/polybar.sh <wm>`
+  через `wm_bar_start`; W-r — `wm_bar_restart` (`polybar-msg cmd restart`,
+  фолбэк `polybar.sh <wm>`, plank не трогается); `set-configs.sh` подставляет
+  интерфейсы в `base.ini`.
+- **Порядок модулей (смысл сохранять):** слева — меню, раскладка, ``, столы,
+  режимы i3; центр — `polywins`; справа — `xkeyboard`, громкость, яркость,
+  температура, память, диск, VPN, обновления, часы, бейдж WM; трей справа.
+- **Клики:** столы — `workspaces.sh change|move`; `i3_layout` (polybar) и
+  `custom/layout` (waybar) эмулируют W-w; `i3_float`/`custom/float`/`TextBox `
+  — floating toggle (§2.5.1); громкость — mute/меню/шаг (в qtile), в polybar
+  только меню; часы — `calendar.sh`; память — htop; диск — ncdu (qtile).
+  Пункт меню — двойной клик (rofi `MouseDPrimary`), календарь — одиночный левый.
+- **Новая X11 WM:** `<wm>.conf` + ветка `polybar.sh` + блок `wm.sh`
+  (`wm_bar_kind/start/restart/refresh_updates`, §4.3). В `autostart.sh` новую
+  X11 WM не добавлять; существующие ветки/исключения (qtile) уже есть. Если у
+  WM свой бар (как у qtile) — выбрать один, не держать два.
+- **Wayland: waybar** — дефолт для новых Wayland-WM (исключение — qtile с
+  встроенным баром, §2.1). Канон: `~/.config/waybar/base.jsonc`, точки входа
+  `config-sway`, `config-hyprland`, `config-niri`, общий `style.css` (§2.4);
+  JSONC (`//`), GTK CSS (`/* */`), `height: 25`, `spacing: 0`,
+  `fixed-center: false` (taskbar в свободном промежутке между группами, не по
+  центру экрана), `margin-top/left/right: 1`, без анимаций/переходов.
   - порядок: слева `custom/menu` → `custom/layout` → `custom/float` →
-    `custom/workspaces` → `sway/mode` (у hyprland — `hyprland/submap`,
-    у niri — `custom/zoom`) → `custom/ws-0..9`; центр `custom/taskbar-0..9`;
-    справа нативная раскладка
+    `custom/workspaces` → `sway/mode` (`hyprland/submap`, `custom/zoom` у niri) →
+    `custom/ws-0..9`; центр `custom/taskbar-0..9`; справа нативная раскладка
     (`sway/language`/`hyprland/language`/`niri/language`) → `pulseaudio` →
-    `backlight` → `temperature` → `custom/memory` → `disk` → `custom/singbox`
-    → `custom/updates` → `clock` → `custom/wm` → `tray`; палитра §2.4,
-    без анимаций/переходов;
-  - раскладка — канон: все три точки входа переопределяют `modules-right` и
-    используют нативный модуль (`sway/language`, `hyprland/language`,
-    `niri/language`) с одинаковым
+    `backlight` → `temperature` → `custom/memory` → `disk` → `custom/singbox` →
+    `custom/updates` → `clock` → `custom/wm` → `tray`;
+  - раскладка event-driven, без polling: все три точки входа переопределяют
+    `modules-right`, нативный модуль с
     `format: "<span foreground='#bd2c40'></span>  {shortDescription}"`
-    (красный `U+F11C` + короткий код), `on-click` —
-    `~/.config/scripts/keyboard.sh change`, `tooltip: false`. Модуль
-    event-driven, без polling; waybar 0.16 поддерживает `{shortDescription}`
-    во всех трёх модулях. Общего `custom/*` для раскладки в `base.jsonc` нет,
-    CSS — `#language` (не `#custom-keyboard`, см. также CSS-пункт ниже);
-  - нативные `sway/workspaces`, `hyprland/workspaces` и `niri/workspaces`/
-    `niri/window` заменены во всех трёх точках входа на `custom/ws-0..9`
-    (`wsbar.py` + `slot-cat.sh`, слоты 0..9 → SIGRTMIN+13..+22): единый вид,
-    только существующие столы, urgent и клик по активному — на предыдущий;
-  - `tooltip: false` у всех модулей, где опция есть; у слотов taskbar и wsbar
-    `tooltip: false`, `tooltip-format` не используется;
-  - клики: `custom/menu` → `menu.sh`; `custom/layout` (все три точки входа) —
-    `~/.config/waybar/layout.sh icon|click sway|hyprland|niri`: Waybar-сторона
-    в `waybar/`, WM-логика — в конфиге WM. Sway: split → `\uf0db`,
-    tabbed/stacked → `\uf0c9`, клик и W-w — `swaymsg layout toggle split
-    tabbed`; Hyprland: `\uf2d0`/`\uf0db`/`\uf0c9`, клик — `layout-cycle.sh
-    cycle` (=W-w); Niri — по §3.6. `signal: 10` (SIGRTMIN+10) у всех трёх точек
-    входа: `layout-cycle.sh`/helper, `layout.sh click/preset` и `wsbar.py` при
-    любом изменённом состоянии/слотах (hyprland/sway/niri, включая смену
-    активного стола); taskbar 10 не шлёт; `interval: 3600`, опроса раз в
-    секунду нет;
-    `custom/float` (в `base.jsonc`: `printf ''`) — в точках входа on-click
-    `~/.config/scripts/toggle-floating.py sway|hyprland|niri` (§2.5.1);
-    `custom/workspaces` (`printf ''`) — левый `workspaces.sh change`,
-    правый `move`; `sway/mode`/`hyprland/submap` — нативные режимы; слоты
-    taskbar — левый `taskbar.py click N` (см. ниже), средний/правый — без
-    действия; раскладка — канон выше (`keyboard.sh change` по клику);
-    `pulseaudio` — левый mute, правый `volume.sh change`, scroll-step 2 (2 %);
-    `backlight` — `brightness.sh change`, interval 5;
-    `temperature` — hwmon1 (`/sys/devices/platform/coretemp.0/hwmon/hwmon1/temp1_input`),
-    critical 80, `format-critical`, interval 2; `custom/memory` —
-    `exec = ~/.config/scripts/memory.sh compact`, interval 2, формат с жёлтым
-    глифом `` (`#ffb52a`, §2.4) и `{}`, вывод например `2.09G•7.65G`,
-    клик `terminator -x htop`;
-    `disk` — `paths: ["/"]`, `{used:G}G•{total:G}G` (например `31.3G•48.9G`),
-    interval 5, клик `terminator -x ncdu`; разделитель `•` (U+2022) без
-    пробелов — во всех панелях и скриптах;
-    `custom/singbox`/`custom/updates` — `return-type: json`, `escape: false`,
+    (`U+F11C` + короткий код; waybar 0.16 поддерживает `{shortDescription}` во
+    всех трёх), `on-click` — `scripts/keyboard.sh change`, CSS `#language`;
+  - нативные `sway/workspaces`, `hyprland/workspaces`, `niri/workspaces` и
+    `niri/window` не используются: везде `custom/ws-0..9` (`wsbar.py` +
+    `slot-cat.sh`, слоты 0..9 → SIGRTMIN+13..+22) и `custom/taskbar-0..9`
+    (`taskbar.py` + `slot-cat.sh`). В waybar 0.16 модулей `niri/layout` и
+    `niri/overview` нет; `niri/workspaces` и `niri/window` присутствуют, но
+    заменены кастомными. Столы — только существующие, urgent, клик по активному
+    — на предыдущий (в i3 такого нет). `tooltip: false` у всех модулей, где
+    опция есть, `tooltip-format` не используется;
+  - клики/сигналы: `custom/menu` → `menu.sh`; `custom/layout` →
+    `~/.config/waybar/layout.sh icon|click sway|hyprland|niri` (WM-логика в
+    конфиге WM; Sway `split↔tabbed`, Hyprland `layout-cycle.sh cycle`,
+    Niri §3.6). `signal: 10` (SIGRTMIN+10) у всех трёх точек входа шлют
+    `layout-cycle.sh`/helper, `layout.sh click/preset` и `wsbar.py` при любом
+    изменённом состоянии/слотах (включая смену активного стола); taskbar 10 не
+    шлёт; `interval: 3600`, опроса раз в секунду нет;
+    `custom/float` → `toggle-floating.py <wm>`; `custom/workspaces` — левый
+    `workspaces.sh change`, правый `move`; `sway/mode`/`hyprland/submap` —
+    нативные; слоты taskbar — левый `taskbar.py click N`, средний/правый без
+    действия; `pulseaudio` — левый mute, правый `volume.sh change`, scroll-step 2;
+    `backlight` — `brightness.sh change`, interval 5; `temperature` — hwmon1
+    (`coretemp.0/hwmon/hwmon1/temp1_input`), critical 80, interval 2;
+    `custom/memory` — `memory.sh compact`, interval 2, жёлтый `` + `{}`,
+    клик `terminator -x htop`; `disk` — `paths: ["/"]`, interval 5, клик
+    `terminator -x ncdu`; разделитель `•` (U+2022) без пробелов везде;
+    `custom/singbox`/`custom/updates` — JSON (`escape: false`),
     классы JSON: singbox `active|inactive`, updates `updates|no-updates`;
-    singbox interval 5, updates interval 1800 + `signal: 8`, клик `change`;
-     singbox определяет формат waybar быстро по `WAYLAND_DISPLAY` + сокету WM
-     (§2.3), при несовпадении — через `wm_bar_kind`;
+    singbox interval 5 (быстрый формат по `WAYLAND_DISPLAY` + `WM_NAME`, §2.3),
+    updates interval 1800 + `signal: 8`, клик `change`;
     `clock` — interval 1, locale `ru_RU.UTF-8`,
     формат с `%S`, клик `calendar.sh`; `custom/wm` — бейдж WM (§2.5.1,
     без действия); `tray` — SNI справа;
-  - `all-outputs` не используется: `true` лечит пропажу вкладок (`wlr/taskbar`
-    в `tabbed/stacking` показывает только активную — Sway шлёт `output_leave`
-    скрытым), но показывает окна других рабочих столов — отклонено; скрытые
-    вкладки показывает кастомный taskbar (см. ниже). У hyprland штатный
-    `hyprland/workspaces` не видит «тихие» окна на неактивных столах — поэтому
-    столы тоже кастомные;
-    дополнительное поведение клика по активному столу — переход на предыдущий
-    (в i3 такого нет);
-  - CSS: точные значения — в `~/.config/waybar/style.css` (канон §2.4):
-    корень `window#waybar`, `border-radius: 5px`, шрифт 12 px; `height`
-    задаётся в JSONC, не в CSS. Разделитель — градиент
-    `linear-gradient(#99d3ff,#99d3ff)` слоем `1px 16px` (`right center`,
-    `no-repeat`), не `border`; подчёркивание — второй слой `2px`×85%
-    (`center bottom`) цвета модуля, у каждого виджета своя линия с зазорами,
-    не `border-bottom`; `#custom-float` и `#custom-workspaces` — жёлтый
-    `#ffb52a`, `#custom-wm` вместе с `#clock` — `#99d3ff` (разделитель и
-    подчёркивание как у часов). `#custom-ws-N.active` и `#custom-taskbar-N.active` —
-    зелёная линия 85 %, у active taskbar цвет `#99d3ff` и прозрачный фон;
-    urgent — `#bd2c40`, текст `#f3f4f5`; `#custom-taskbar-N` — `#666666`
-    (неактивное окно, исключение §2.4), пустые слоты скрыты, tooltip
-    стилизован. Селектор раскладки — `#language` (не `#custom-keyboard`);
-    `* { border: none }`, отдельные `border-*: none` не нужны (`tooltip` —
-    канон выше);
-  - запуск — `wm_bar_start` из `wm.sh` (§2.6): во всех трёх Wayland-ветвях
-    перед waybar стартуют `taskbar.py watch` (detached, `setsid nohup`, лог
-    `/tmp/waybar-taskbar.log`) и `wsbar.py watch` (лог `/tmp/waybar-wsbar.log`);
-    `flock` не допускает дублей, `watch.pid` пишется только после начального
-    снимка. Вотчеры стартуют параллельно, `wm_bar_start` ждёт маркеры taskbar
-    и wsbar до 5 с (100×0.05) и layout_watch до 1 с, затем поднимает
-    waybar с `-c config-sway|config-hyprland|config-niri` (общий `style.css`,
-    `-s` не передаётся). `SigCgt`-ожидание (`/proc/<pid>/status`, до ~1 с,
-    шаг 0.02, с пропуском исчезнувшего процесса) применяют только вотчеры
+  - CSS (точные значения — `~/.config/waybar/style.css`, канон §2.4):
+    `window#waybar`, `border-radius: 5px`, шрифт 12 px, `height` из JSONC.
+    Разделитель — градиент `1px 16px` справа, подчёркивание — градиент `2px`×85 %
+    снизу (не `border`); `#custom-float`/`#custom-workspaces` — `#ffb52a`,
+    `#custom-wm` и `#clock` — `#99d3ff`; `#custom-ws-N.active` и
+    `#custom-taskbar-N.active` — зелёная линия 85 % (у active taskbar цвет
+    `#99d3ff`, прозрачный фон); **`#custom-ws-N.urgent`** — фон `#bd2c40`,
+    текст `#f3f4f5`; `#custom-taskbar-N` — `#666666` (исключение §2.4);
+    селектор раскладки — `#language`; пустые слоты скрыты; `* { border: none }`;
+  - запуск (`wm_bar_start`, §2.6): параллельно стартуют detached
+    `taskbar.py watch` (`/tmp/waybar-taskbar.log`) и `wsbar.py watch`
+    (`/tmp/waybar-wsbar.log`), `flock` против дублей, `watch.pid` — только после
+    начального снимка; `wm_bar_start` ждёт маркеры taskbar/wsbar до 5 с
+    (100×0.05) и `layout_watch` до 1 с, затем поднимает waybar с
+    `-c config-sway|config-hyprland|config-niri` (общий `style.css`).
+    `SigCgt`-ожидание (`/proc/<pid>/status`, до ~1 с) — только у вотчеров
     `taskbar.py`/`wsbar.py` перед сигналами своих слотов (+9/+11, +13..+22,
-    +23..+30); отправки +10 (`layout.sh`, `layout-cycle.sh`), +8 (обновления)
-    и +12 (zoom) отдельно обработчики не ждут (у wsbar +10 идёт в той же
-    пачке после ожидания). Так свежий
-    waybar не гибнет от сигналов слотов с действием по умолчанию.
-    `wm_bar_refresh_updates` шлёт SIGRTMIN+8, при фолбэке перезапускает waybar
-    с тем же конфигом WM.
-    Рестарт (W-r): `wm_bar_restart` убивает waybar, ждёт до 1 с (20×0.05) и
-    зовёт `_wm_waybar_launch`; если панели не было — старт сразу, без дубля,
-    лог `/tmp/waybar.log`.
+    +23..+30), чтобы свежий waybar не гибнул от сигналов с действием по
+    умолчанию; `wsbar.py` добавляет +10 в ту же пачку `wait_for_handlers` и
+    ждёт его вместе со слотами, +8/+12 отдельно не ждутся.
+    `wm_bar_refresh_updates` шлёт SIGRTMIN+8 (фолбэк — перезапуск waybar);
+    W-r — `wm_bar_restart` убивает waybar, ждёт до 1 с и зовёт
+    `_wm_waybar_launch` (без дубля, лог `/tmp/waybar.log`).
 
-  Кастомный taskbar (sway, hyprland и niri) — детали:
+  Кастомный taskbar (`~/.config/waybar/taskbar.py`, Python 3 stdlib) и столы
+  (`wsbar.py`) — общие для sway, hyprland и niri; причина — `all-outputs` и
+  скрытые вкладки/«тихие» окна. Приватные IPC-модули `sway_ipc.py`,
+  `hypr_ipc.py`, `niri_ipc.py`: снимки и события прямо по `SWAYSOCK`
+  (i3-ipc + SUBSCRIBE), `.socket.sock`/`.socket2.sock` и `NIRI_SOCKET`
+  (`NiriStream`), фолбэки `swaymsg`/`hyprctl -j`/`niri msg --json`, без
+  дочерних CLI на событиях. Приоритет бэкенда: override
+  `TASKBAR_BACKEND`/`WSBAR_BACKEND` (не экспортируются в шелл, а передаются
+  как per-command env при запуске вотчеров в `wm.sh`, §2.6) → `WM_NAME` →
+  socket env; по умолчанию taskbar — sway, wsbar — hyprland. Hyprland не
+  фильтрует `hidden`, исключает `special:*`, фокус и порядок по адресу окна.
 
-  - причина — см. пункт `all-outputs` выше;
-  - файлы: `~/.config/waybar/taskbar.py` (Python 3 stdlib, executable),
-    `base.jsonc` + все три точки входа и `style.css`, приватные
-    `sway_ipc.py`/`hypr_ipc.py`/`niri_ipc.py`. Три бэкенда: `SwayBackend`
-    (снимки `get_workspaces`/`get_tree` прямо по SWAYSOCK i3-ipc, фолбэк —
-    `swaymsg`; события — прямой SUBSCRIBE-поток `SwayEventStream`, без
-    дочернего `swaymsg`), `HyprlandBackend` (снимки activeworkspace/
-    `clients[]`/activewindow из `.socket.sock` socket1 через `hypr_ipc.py`,
-    фолбэк — `hyprctl -j`; события — `.socket2.sock`; `clients[]`, `address`,
-    `hidden`, `workspace.type/name`) и `NiriBackend` (снимки `Workspaces`/
-    `Windows` по `NIRI_SOCKET` через `niri_ipc.py`, фолбэк — `niri msg --json`;
-    события — `NiriStream`). Бэкенд выбирается по приоритету: override
-    `TASKBAR_BACKEND`/`WSBAR_BACKEND` (явно экспортирует `wm.sh`), затем
-    `WM_NAME`, затем socket env (`NIRI_SOCKET`/`HYPRLAND_INSTANCE_SIGNATURE`/
-    `SWAYSOCK`); без всех трёх по умолчанию taskbar — sway, wsbar — hyprland.
-    Hyprland показывает все вкладки (`hidden` не фильтруется, как в sway),
-    исключает `special:*`, фокус — по адресу окна, порядок стабилен по
-    адресу; MRU/overflow/CLI/MRU-клик без изменений относительно sway;
-  - откат (sway): старые config и style.css → `~/.config/waybar/`, wm.sh →
-    `~/.config/scripts/` из git-истории слепка `~/tmp/archlinux` (до коммита
-    taskbar) или из своего бэкапа; остановить вотчер по `watch.pid` (SIGTERM),
-    удалить `taskbar.py`, reload/restart waybar — вернётся stock
-    `wlr/taskbar`;
-  - модули: `modules-center` = `custom/taskbar-0..9`; каждый `exec =
-    ~/.config/waybar/slot-cat.sh taskbar N` (канон §2.3, без Python и `cat`
-    в горячем пути), `on-click = ... taskbar.py click N`; сигналы: слоты 0..7 →
-    SIGRTMIN+23..+30, 8 → +9, 9 → +11 (только изменённые); +8 —
-    `custom/updates`, +10 — layout, +12 — zoom; `return-type: json`,
-    `escape: false`, `hide-empty-text: true`, `tooltip: false`, без `interval`,
-    без middle/right click; `render 99`/плохой аргумент → exit 2, без
-    traceback;
-  - состояние: `$XDG_RUNTIME_DIR/waybar-taskbar/` (0700, файлы 0600, фолбэк
-    `$XDG_CACHE_HOME`), atomic write, симлинки отвергаются: `state.json`,
-    `slot-0..9.json`, `watch.lock`, `watch.pid`. Вотчер-синглтон через `flock`,
-    событийный (`window`/`workspace`/`output`), дебаунс 10 мс; пачка `recv` —
-    один снимок/сигнал; старт/EOF — все сигналы слотов, далее только
-    изменённые; пара state+слотов без изменений не пишется (MRU — до
-    сравнения). Поиск waybar — быстрый `os.listdir('/proc')` + `st_uid`/`comm`;
-    SIGTERM/SIGINT — уборка, EOF — очистка слотов и выход, без busy-loop;
-  - данные: активный стол из `get_workspaces` (focused), фолбэк —
-    сфокусированный лист дерева; DFS `nodes` + `floating_nodes`; все окна
-    стола, включая скрытые tabbed/stacking и плавающие текущего стола;
-    исключаются `__i3_scratch` и `scratchpad_state != none`; стабильный порядок
-    дерева. Имя: `node.name` → `window_properties.title` → app_id/class/
-    instance → «окно»; нормализация пробелов, обрезка до 20 кодпоинтов + `…`,
-    Pango-escape `& < >`, Unicode/кавычки сохраняются. Глиф — монохромный
-    FontAwesome по app_id/class (браузеры, терминалы, файлменеджеры, Obsidian,
-    VLC, Telegram, VirtualBox/Boxes, Remmina, калькулятор, скриншот), фолбэк
-    `\uf2d2`;
-  - фильтр: `taskbar.py` игнорирует вспомогательные окна `ueberzugpp_*` (превью
-    ranger) и в дереве sway, и в `clients[]` hyprland — это не пользовательские
-    окна; правила и причина — §3.5;
-  - слоты: ≤10 — по одному окну в стабильном порядке, активный с классом
-    `.active`, пустые скрыты; >10 — слоты 0..8 первые 9 окон, слот 9 `+N`
-    (класс `overflow` + `active`, если фокус на скрытом окне). Клик по
-    неактивному слоту — фокус его окна, по активному — предыдущее MRU окно
-    того же стола (если >1, иначе no-op); по неактивному overflow — новейшее
-    скрытое MRU, по активному — предыдущее. MRU — в памяти вотчера по столам.
-  - живая приёмка sway — §7.1, hyprland — §7.2, niri — §7.3.
+  - модули: `custom/taskbar-0..9` через `slot-cat.sh taskbar N` (без Python и
+    `cat` в горячем пути, rc2 при неверных аргументах; `taskbar.py render 99`
+    → exit 2 без traceback, тогда как `wsbar.py render 99` — пустой JSON и
+    rc0, мягкий no-op), `on-click` → `taskbar.py click N`; слоты 0..7 → +23..+30,
+    8 → +9, 9 → +11 (только изменённые); `custom/ws-0..9` через
+    `slot-cat.sh wsbar N`, слоты 0..9 → +13..+22, +10 — `custom/layout` при
+    любом изменённом состоянии/слотах (включая смену активного стола; ещё
+    `layout.sh click/preset`), taskbar +10 не шлёт; `return-type: json`,
+    `escape: false`, `hide-empty-text: true`, `tooltip: false`, без `interval`;
+  - состояние: `$XDG_RUNTIME_DIR/waybar-taskbar/` и `waybar-wsbar/` (0700,
+    файлы 0600, фолбэк `$XDG_CACHE_HOME`), atomic write, симлинки отвергаются,
+    `watch.pid` — после начального снимка. Синглтон через `flock`, событийный
+    (`window`/`workspace`/`output`), debounce 10 мс у taskbar / 5 мс у wsbar;
+    пачка `recv` → один снимок/сигнал, старт/EOF — все сигналы слотов, далее
+    только изменённые; неизменившаяся пара state+слотов не пишется. Поиск
+    waybar — `os.listdir('/proc')` + `st_uid`/`comm`; SIGTERM/SIGINT — уборка,
+    EOF — очистка слотов и выход;
+  - данные taskbar: Sway — все окна активного стола, включая скрытые
+    tabbed/stacking и плавающие; исключаются `__i3_scratch`,
+    `scratchpad_state != none` и вспомогательные `ueberzugpp_*` (превью ranger,
+    §3.5); имя — `node.name` → title → app_id/class → «окно», до 20 кодпоинтов
+    + `…`, Pango-escape; глиф — монохромный FontAwesome по app_id/class,
+    фолбэк `\uf2d2`; Hyprland/Niri-бэкенды собирают окна иначе (`clients[]` /
+    `niri msg --json windows`, свои `hidden`/`special:*` и helper-фильтр), но
+    контракт слотов/MRU и форматирования общий (§2.5, §3.5, §3.6);
+  - слоты/MRU: ≤10 — по одному окну в стабильном порядке, пустые скрыты; >10 —
+    слоты 0..8 первые 9 окон, слот 9 `+N` (`overflow`, плюс `active`, если фокус
+    на скрытом окне). Клик по неактивному — фокус окна, по активному —
+    предыдущее MRU того же стола (если >1, иначе no-op); overflow — новейшее
+    скрытое MRU / предыдущее. MRU — в памяти вотчера;
+  - wsbar: только существующие столы (у hyprland non-persistent), имя дословно,
+    активный важнее urgent; клик по активному — на предыдущий. Urgent: sway —
+    `for_window ... urgent enable` (§3.4), сброс при фокусе; hyprland — новое
+    окно на неактивном существующем столе помечает вотчер; клики/фокус у
+    hyprland — `hyprctl`, `activewindow*` не берутся;
+  - Niri: тот же контракт с бэкендом `NIRI_SOCKET` (§3.6); #11 и пустые
+    неактивные столы скрыты, активный виден всегда (`snapshot_niri`).
+  - откат (sway): старые config/style.css и `wm.sh` из git-истории слепка
+    `~/tmp/archlinux` (или бэкапа), остановить вотчер по `watch.pid`, удалить
+    `taskbar.py`, reload waybar → stock `wlr/taskbar`. Живая приёмка — §7.1–§7.3.
 
-  Кастомные столы (sway, hyprland и niri) — детали:
-
-  - файлы `~/.config/waybar/wsbar.py` (watcher + `render N`/`click N`) и тот же
-    `slot-cat.sh wsbar N` в `exec` слотов `custom/ws-0..9`; слоты 0..9 →
-    SIGRTMIN+13..+22 (только изменённые; старт/EOF — все), 10 — `custom/layout`
-    при любом изменённом состоянии/слотах (hyprland/sway/niri, включая смену
-    активного стола; ещё `layout.sh click/preset`); taskbar 10 не
-    шлёт; +8 — обновления, +9/+11 — слоты taskbar, +12 — zoom; состояние в
-    `$XDG_RUNTIME_DIR/waybar-wsbar/` (atomically, `watch.pid` после снимка);
-  - только существующие столы (у hyprland non-persistent), имя печатается
-    дословно; активный важнее urgent. Sway urgent — из JSON `get_workspaces`
-    (прямо по SWAYSOCK, фолбэк — `swaymsg`; `for_window ... urgent enable`,
-    §3.4), сброс при фокусе; у hyprland отдельного urgent-правила нет — новое
-    окно на неактивном существующем столе помечает вотчер, сброс при фокусе;
-    клик по активному столу — переход на предыдущий;
-  - снимки/события — по тем же IPC-бэкендам, что у `taskbar.py` (см. выше;
-    канон §2.5), клики/фокус у hyprland — `hyprctl`, `activewindow*` не
-    берутся. Одна пачка `recv` → один debounce 5 мс/снимок/сигнал (у hypr wsbar
-    сохраняет адреса urgent из пачки), пропуск неизменившихся состояний и
-    сигналов; `slot-cat.sh` — ровно 2 аргумента, иначе rc2, читает JSON
-    встроенным `read` без `cat` (§2.3), Python в горячем пути не запускается.
-    Иконка sway осталась на `swaymsg -t get_tree | jq`: `nc` висит на
-    постоянном соединении, импорт Python дорог (§2.5).
-
-   - Niri: тот же контракт `wsbar.py`/`taskbar.py` с бэкендом `NIRI_SOCKET`
-     (§3.6); нативные `niri/workspaces` и `niri/window` в waybar 0.16 не
-     используются. Слоты, urgent и клики те же; #11 и пустые неактивные столы
-     скрыты, активный виден всегда (`snapshot_niri`).
-
-  Ограничения текущей панели (waybar 0.16 + taskbar.py/wsbar.py):
-
-  - фиксированные 10 слотов: при >10 окнах слот 9 — `+N`, скролла нет;
-  - иконки — монохромные глифы FontAwesome, не реальные картинки приложений;
-  - средний клик (закрытие) и правый (меню) не задействованы;
-  - MRU сбрасывается при перезапуске вотчера (справедливо для sway,
-    hyprland и niri).
+  Ограничения waybar 0.16 + taskbar.py/wsbar.py: 10 фиксированных слотов
+  (`+N` при >10, скролла нет); монохромные глифы вместо иконок приложений;
+  средний/правый клик не задействованы; MRU сбрасывается при рестарте вотчера.
 - **Меню/календарь в Wayland** (`menu.sh`, `calendar.sh`): повторный клик по
   виджету закрывает rofi; sway, hyprland и niri → `y-offset: 0px` (Waybar через
   layer-shell уже учитывает высоту бара), qtile/i3/openbox → 25px из темы.
@@ -628,270 +496,168 @@ polybar `i3_layout`, а также виджет плавающего окна `�
 
 ### 2.5.1 Виджет `` и бейдж WM
 
-**Виджет плавающего окна `` (U+F0C5)** — во всех тайлинговых барах, третий
-слева (`menu` → индикатор раскладки → `` → столы); клик повторяет `W-S-f`
-(§2.1.2). Жёлтый `#ffb52a` + подчёркивание, как у селектора столов. В Openbox
-виджета нет (там все окна плавающие).
+`` (U+F0C5) — третий слева во всех тайлинговых барах (`menu` → раскладка →
+`` → столы), жёлтый `#ffb52a` с подчёркиванием, клик = `W-S-f` (§2.1.2);
+в Openbox виджета нет. Рядом слева в i3 — `i3_layout` (`polybar/i3-layout.sh`,
+interval 1, опрос: у i3 нет IPC-события раскладки) и `i3_mode`.
 
-- i3 (polybar): `i3_float` (`custom/text`) в `polybar/base.ini`,
-  `click-left = ~/.config/scripts/toggle-floating.py i3 &`; рядом `i3_layout`
-  — динамический `custom/script` (`~/.config/polybar/i3-layout.sh`, interval 1,
-  `` для splith/splitv, `` для tabbed/stacked, как в sway; опрос, т.к.
-  у i3 нет IPC-события раскладки), `i3_mode` (`internal/i3`) оставлен
-  индикатором режимов i3.
-- sway/hyprland/niri (waybar): `custom/float` в `base.jsonc`
-  (`exec = printf ''`, `interval: 3600`), `on-click` в `config-sway`/
-  `config-hyprland`/`config-niri` вызывает `toggle-floating.py <wm>`;
-  CSS `#custom-float` жёлтый с подчёркиванием.
-- Qtile: `widget.TextBox` с `` жёлтым между `CurrentLayout` и
-  `widget.TextBox` столов, `mouse_callbacks` → `toggle_floating_uniform_now`
-  из `common.py`.
+| Бар | `` | Бейдж WM (после часов, до трея, `#99d3ff`, без клика) |
+|---|---|---|
+| polybar (i3/Openbox) | `i3_float` в `polybar/base.ini` → `toggle-floating.py i3 &` | `wm_icon` → `polybar/wm-icon.sh`: глиф i3 `U+F35A`, Openbox — куб `U+F1B2`; SVG в текстовых модулях не рендерится |
+| waybar (sway/hyprland/niri) | `custom/float` (`printf ''`) → `toggle-floating.py <wm>` | `custom/wm`, локальные SVG `~/.config/waybar/icons/wm/<wm>_badge-symbolic.svg`, `icon-size: 13` |
+| qtile (встроенный бар) | `widget.TextBox` → `toggle_floating_uniform_now` (`common.py`) | `widget.Image` `~/.config/qtile/icons/wm/qtile_badge-symbolic.svg`, `margin=6` |
 
-**Бейдж WM** — после часов, перед треем, во всех барах, включая Openbox;
-пока без действия (клик не привязан). Цвет `#99d3ff` и подчёркивание/разделитель
-как у часов (у Qtile подчёркивания нет).
-
-- sway/hyprland/niri (waybar): `custom/wm` с локальными тонированными SVG
-  `~/.config/waybar/icons/wm/{sway,hyprland,niri}_badge-symbolic.svg`,
-  `icon-size: 13`, `format: "{}"`; CSS `#custom-wm` вместе с `#clock`
-  (`#99d3ff`, разделитель и подчёркивание как у часов).
-- Qtile: `widget.Image` с `~/.config/qtile/icons/wm/qtile_badge-symbolic.svg`,
-  `margin=6` (~13 px), после `Clock` с `widget.Sep` до/после, тонирован
-  `#99d3ff`.
-- i3/Openbox (polybar): `wm_icon` (`custom/script`, `~/.config/polybar/wm-icon.sh`,
-  `interval: 1`) в `modules-right` после `date_click` перед треем, `font-2 =
-  Symbols Nerd Font`: глиф i3 `U+F35A` (`nf-linux-i3`), фолбэк для Openbox —
-  куб `U+F1B2` FontAwesome (отдельного WM-глифа нет); `#99d3ff` текст и
-  подчёркивание как у `date_click`. Polybar не рендерит SVG/PNG в текстовых
-  модулях — поэтому глифы; SVG-ассеты лежат локально для своего бара,
-  без смешивания.
+Ассеты лежат локально для своего бара, без смешивания; у Qtile подчёркивания
+у бейджа нет, в waybar `#custom-wm` оформлен как `#clock`.
 
 ### 2.6 Автозапуск
 
-`~/.config/scripts/autostart.sh <wm>`: проверка `wm_supported`, `export WM_NAME`,
-панель `wm_bar_start`. Общие апплеты — polkit-gnome, `dunst`, `blueman-applet`.
-X11-ветка: numlockx, `xset`, `xbindkeys.sh`, picom, `nm-applet`, `wm_bar_start`,
-`setbg.sh` (случайные обои на старте), redshift, restart `clipmenud` и `clip-mirror`.
-Wayland-ветка: `gammastep`, `wl-paste --watch cliphist store`, restart
-`clip-mirror`, stop `clipmenud`, `nm-applet --indicator`, `wm_bar_start`.
-В обеих ветвях запускается `vnc-session.sh` (Wayland — `wayvnc`, X11 —
-`x11vnc`; тип сессии — `session-type.sh`, без пароля, только домашняя LAN).
-`gammastep` — только в Wayland; `pkill -x gammastep` — один раз до ветвления.
-Импорт окружения в systemd --user (до рестартов буфера): X11 — `DISPLAY`,
+`~/.config/scripts/autostart.sh <wm>`: `wm_supported`, `export WM_NAME`,
+`wm_bar_start`; общие апплеты — polkit-gnome, `dunst`, `blueman-applet`.
+X11: numlockx, `xset`, `xbindkeys.sh`, picom, `nm-applet`, `setbg.sh`, redshift,
+restart `clipmenud`/`clip-mirror`. Wayland: `gammastep`, `wl-paste --watch cliphist
+store`, restart `clip-mirror`, stop `clipmenud`, `nm-applet --indicator`.
+В обеих ветвях — `vnc-session.sh` (**без аутентификации, слушает 0.0.0.0:5900**;
+безопасность только за firewall/доверенной LAN, привязка к localhost
+рекомендуется — §2.3). `pkill -x gammastep` — один раз до ветвления.
+
+Импорт env в systemd --user (до рестартов буфера): X11 — `DISPLAY`,
 `XAUTHORITY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`; Wayland —
-`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` (иначе юниты
-наследуют stale `DISPLAY`/`WAYLAND_DISPLAY` прошлой сессии). sway дополнительно
-импортирует `DISPLAY`/`SWAYSOCK`/`WAYLAND_DISPLAY` из
-`/etc/sway/config.d/50-systemd-user.conf` (у hyprland, niri и qtile W — только
-autostart); проверить `systemctl --user show-environment`.
-Общие пути (`WALLPAPER_DIR`, `WALLPAPER_DEFAULT`) и метки столов — `scripts/settings.sh`;
-WM-локальные `autostart.sh` — тонкие обёртки: sway →
-`scripts/autostart.sh sway`, hyprland → `scripts/autostart.sh hyprland`
-(вызывается из `hl.on("hyprland.start")` в `hyprland.lua`), niri →
-`scripts/autostart.sh niri` (`spawn-sh-at-startup` в `config.kdl`). Общий скрипт
-ветвится по типу сессии и по WM там, где поведение WM-специфично:
-`autostart.sh` при `wm=qtile` сбрасывает файл порядка раскладки (§2.3),
-`menu.sh`/`calendar.sh` в Wayland при `wm=sway|hyprland|niri` ставят
-`y-offset: 0px` (§2.5). Новая WM добавляется аргументом; при добавлении
-также задать бэкенд/конфиг панели (`wm_bar_kind`, `_wm_waybar_config`, §4.3)
-и обновить эти WM-исключения — старые ветки не переписываются.
+`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` (иначе stale
+переменные прошлой сессии); sway дополнительно из
+`/etc/sway/config.d/50-systemd-user.conf`. Проверять
+`systemctl --user show-environment`. Пути/метки — `scripts/settings.sh`;
+WM-обёртки — тонкие (`sway`, `hyprland` из `hl.on("hyprland.start")`, `niri` из
+`spawn-sh-at-startup`). WM-исключения в общих скриптах: сброс порядка раскладки
+при `wm=qtile`, `y-offset: 0px` в `menu.sh`/`calendar.sh` при
+`wm=sway|hyprland|niri` (§2.3, §2.5). Новая WM — аргумент + `wm_bar_kind`/
+`_wm_waybar_config` (§4.3); старые ветки не переписываются.
 
-Вотчеры и выбор бэкенда — канон §2.5; `wm.sh` явно экспортирует
-`TASKBAR_BACKEND="$wm"`/`WSBAR_BACKEND="$wm"` (устойчиво к stale env), приоритет
-override → `WM_NAME` → socket env зафиксирован там же.
-
-Конфиг sway (`~/.config/sway/config`) — точка входа, полная разбивка — §3.4;
-блока `bar {}` нет, панель только waybar (§2.5). `swayidle` не ставим
-(idle/автоблокировка не нужны); эффектов и анимаций у sway нет; у hyprland
-blur/glow выключены, анимации/fade отключены (§3.5); у niri `animations off`
-и `blur off` (§3.6). Обои на старте —
-случайные: X11 — `setbg.sh` из autostart.sh; qtile Wayland —
-`common.startup_wallpaper()` в `config.py`/`Screen`
-(до IPC-сокета, кэш для локера); sway и hyprland — `setbg.sh` в конфиге через
-`wm_set_wallpaper` + общий `swaybg` в `wm.sh` (один `swaybg` пользователя, лог
-`/tmp/swaybg.log`), фолбэк `setbg.sh`/sway — `WALLPAPER_DEFAULT`; при отказе
-`setbg.sh` у hyprland стартует напрямую `swaybg` тоже с `WALLPAPER_DEFAULT` из
-`settings.sh` (лог `/tmp/swaybg-hyprland.log`); niri —
-`spawn-sh-at-startup ~/.config/scripts/setbg.sh` (тот же общий `swaybg`).
-Смена — `W-C-b` → `setbg.sh` без аргумента во всех WM.
+`wm.sh` передаёт `TASKBAR_BACKEND="$wm"`/`WSBAR_BACKEND="$wm"` только как
+per-command env при запуске вотчеров (не экспортирует в шелл); выбор бэкенда и
+запуск вотчеров — §2.5. `swayidle` не ставится; эффекты/анимации выключены
+(§3.5, §3.6). Обои на старте: X11 — `setbg.sh`, qtile Wayland —
+`common.startup_wallpaper()` в `config.py` (фолбэк `WALLPAPER_DEFAULT`),
+sway и niri — `setbg.sh` (общий `swaybg` из `wm.sh`), hyprland —
+`setbg.sh || swaybg -i WALLPAPER_DEFAULT -m fill` из `hyprland.lua` с логом
+`/tmp/swaybg-hyprland.log` (§3.1, §3.4–§3.6); смена — `W-C-b` → `setbg.sh`.
 
 ### 2.7 Терминалы и приложения
 
-alacritty — основной (`W-Return`), terminator — второй (`W-S-Return`,
-в openbox `terminator -m`), `W-C-Return` — ranger. Firefox и htop — на своих
-клавишах (таблица 2.1). Alacritty `[window.padding] x=4 y=3` глобально для всех
-WM (причина — §2.1.1). `xdg-terminal-exec` + `~/.config/xdg-terminals.list` =
-`terminator.desktop`: desktop-записи с `Terminal=true` открываются в
-terminator; исключение — `~/.local/share/applications/ranger.desktop`
-(`Exec=alacritty --command ranger`). Terminator остаётся плавающим по умолчанию
-и открывается 75% полного монитора по центру правилами WM (§2.1.2), без
-обёртки и фиксированного `--geometry`.
+alacritty — основной (`W-Return`), terminator — второй (`W-S-Return`, в openbox
+`terminator -m`), `W-C-Return` — ranger; Firefox и htop — на своих клавишах
+(`wm-keys.md`). Alacritty `[window.padding] x=4 y=3` глобально (§2.1.1).
+`xdg-terminal-exec` + `~/.config/xdg-terminals.list` = `terminator.desktop`:
+desktop-записи с `Terminal=true` открываются в terminator; исключение —
+`~/.local/share/applications/ranger.desktop` (`Exec=alacritty --command ranger`).
+Terminator плавает по умолчанию и открывается 75% полного монитора по центру
+правилами WM (§2.1.2); `/usr/share/applications/terminator.desktop` имеет
+`Exec=terminator` (без `-m`/`--geometry`, без обёртки), а `-m` используется
+только в Openbox на `W-S-Return` (§3.3).
 
 ### 2.8 Сервисы (systemd --user)
 
-`clipmenud` — только X11: `ExecCondition=%h/.config/scripts/session-type.sh x11`;
-в sway Wayland юнит не стартует. `clip-mirror` — зеркало CLIPBOARD → PRIMARY
-для `Shift+Insert` после копирования из TUI: один юнит на X11 и Wayland, ветку
-выбирает скрипт по `session-type.sh`. `autostart.sh` перезапускает его в каждой
-сессии (юнит один раз при старте user-manager) и в Wayland останавливает
+`clipmenud` — только X11 (`ExecCondition=%h/.config/scripts/session-type.sh x11`);
+`clip-mirror` — зеркало CLIPBOARD → PRIMARY для `Shift+Insert` после TUI: один
+юнит на обе сессии, ветку выбирает скрипт по `session-type.sh`;
+`autostart.sh` перезапускает его в каждой сессии и в Wayland останавливает
 `clipmenud`. WM в systemd-юнитах не перечисляют: действия — через `wm.sh`
-(§4.3). `yay_update`, `firefox-bookmarks-backup`, `gigaam-dictate` — от WM не
-зависят. Сессионные скрипты — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh` —
-для юнитов (`loginctl show-user -p Display` → `show-session <sid> -p Type`,
-фолбэки `wayland-*`/`wm_x11_running`), `clip-mirror` и вне сессии.
-Импорт окружения в systemd/D-Bus — канон §2.6 (проверить
-`systemctl --user show-environment`).
+(§4.3); `yay_update`, `firefox-bookmarks-backup`, `gigaam-dictate` от WM не
+зависят. Сессионные скрипты — `${XDG_SESSION_TYPE:-x11}`, `session-type.sh` —
+для юнитов (`loginctl` → `show-session`, фолбэки `wayland-*`/`wm_x11_running`)
+и вне сессии. Импорт env — §2.6 (`systemctl --user show-environment`).
 
 ### 2.9 Устройства ввода: трекбол (обязательно)
 
-Главный принцип — максимально сохранить работоспособность трекбола как в
-X11-эталоне `/etc/X11/xorg.conf.d/70-trackball.conf`: кнопки, метод скролла,
-ускорение, lock и скорость скролла. По каждому WM фиксировать, что перенесено,
-а что невозможно (с проверкой по исходникам). Трекбол — часть рабочего места,
-а не опция. `70-trackball.conf` в X11-сессии не трогать.
-
-В X11 один файл на все указатели: `/etc/X11/xorg.conf.d/70-trackball.conf` —
-`InputClass` на каждое устройство (`ScrollMethod button`, `ScrollButton`,
-`ScrollPixelDistance`, `AccelSpeed`, `ScrollButtonLock`, `ButtonMapping`).
-Глобального файла в Wayland нет: правила живут в конфиге композитора и
-задаются на идентификатор устройства — qtile `wl_input_rules` в `config.py`,
-sway `input <identifier> { … }`, Hyprland `input { device { … } }`, niri
-`input { … }` в KDL (только по типу `trackball`, per-device match в 26.04 нет).
-
-Соответствие параметров — один раз в таблице ниже; в конфигах композитора
-держать только параметры проекта — по строке на устройство: `scroll_method`,
-`scroll_button`, `scroll_button_lock`, `pointer_accel` (в Hyprland —
-`sensitivity`, в Niri — `accel-speed`), `scroll_factor` (sway и hyprland; в
-Qtile W 0.37.1 поля нет, в Niri — только глобальный `window-rule scroll-factor`).
-`ScrollPixelDistance` и `ButtonMapping` в sway/libinput не задаются; рабочий
-механизм замены кнопок — демон `evdev-remap` (см. ниже).
-`files/hwdb.d/70-mouse-remap.hwdb` и `files/evsieve/evsieve.example` — старые
-неиспользуемые заготовки, на этой системе не проверены. Реестр идентификаторов —
-в этом разделе, чтобы не искать.
+Цель — сохранить поведение X11-эталона `/etc/X11/xorg.conf.d/70-trackball.conf`
+(кнопки, метод скролла, ускорение, lock, скорость); в X11-сессии его не трогать.
+В Wayland глобального файла нет: правила живут в конфиге композитора —
+qtile `wl_input_rules` (`config.py`), sway `input <identifier> { … }`,
+Hyprland `hl.device({ name = "...", ... })` (`input.lua`), niri `input { … }`
+в KDL (только по типу `trackball`; per-device match в 26.12 нет).
 
 | X11 | Wayland / libinput |
 |---|---|
 | `ScrollMethod button` | `scroll_method on_button_down` |
 | `ScrollButton 3` (Kensington) | `scroll_button 0x111` (BTN_RIGHT) |
-| `ScrollButton 9` (Elecom/Orbit) | в шаблонах `input.conf`/qtile принят `279` (`0x117`/BTN_TASK); если кнопка 9 мапится иначе — проверить `0x114` |
-| `AccelSpeed 0.10` | `pointer_accel 0.10` (тот же диапазон) |
-| `ScrollPixelDistance 25` | в sway/libinput задать нельзя; аналог — `scroll_factor 0.4` (подобрано live; 0.6 ещё быстро); в Qtile Wayland 0.37.1 недоступно |
-| `ScrollPixelDistance 30` (Elecom/Orbit) | задать нельзя — скролл будет чуть быстрее |
-| `ScrollButtonLock` | sway: `scroll_button_lock enabled`; hyprland: `scroll_button_lock=true` у устройства; в qtile `InputConfig` нет |
+| `ScrollButton 9` (Elecom/Orbit) | в шаблонах принят `279` (`0x117`/BTN_TASK); если мапится иначе — проверить `0x114` |
+| `AccelSpeed 0.10` | `pointer_accel 0.10` (в Hyprland `sensitivity`, в Niri `accel-speed`) |
+| `ScrollPixelDistance 25` | задать нельзя; аналог `scroll_factor 0.4` (live; 0.6 быстро); в Qtile W 0.37.1 недоступно |
+| `ScrollPixelDistance 30` (Elecom/Orbit) | задать нельзя — скролл чуть быстрее |
+| `ScrollButtonLock` | sway `scroll_button_lock enabled`; hyprland `scroll_button_lock=true`; в qtile `InputConfig` нет |
 | `ButtonMapping` | аналога в libinput нет; рабочий механизм — `evdev-remap` на уровне evdev |
 
-Идентификатор — `vendor:product:name` (qtile `qtile cmd-obj -o core -f
-get_inputs`; sway `swaymsg -t get_inputs`; Hyprland `hyprctl devices`).
-Реестр: Kensington Expert (1149:4128), Elecom Deft Pro, Elecom Huge,
-Kensington Orbit Fusion, Logitech MX Ergo, Nordic 2.4G — правила держать на
-каждое, а не на «мышь».
+Идентификатор: `vendor:product:name` (`qtile cmd-obj -o core -f get_inputs`,
+`swaymsg -t get_inputs`, `hyprctl devices`). **Известный VID:PID — только
+Kensington Expert (`1149:4128` / `047d:1020`)**; для Elecom Deft Pro, Elecom
+Huge, Kensington Orbit Fusion, Logitech MX Ergo и Nordic 2.4G в
+`sway/input.conf` и `hypr/input.lua` даны шаблоны с `VID:PID`/нормализованным
+именем — заполнить по факту подключения, правила держать на устройство, не на
+«мышь». `files/hwdb.d/70-mouse-remap.hwdb` и `files/evsieve/evsieve.example` —
+неиспользуемые заготовки.
 
 Дельты по WM (общие значения — из таблицы):
 
-- Sway (`~/.config/sway/input.conf`): идентификатор
-  `VID:PID:Name_With_Underscores` (пробелы → `_`), сверить `swaymsg -t
-  get_inputs`; основной блок — `input "1149:4128:Kensington_Expert_Mouse"`
-  (сверено live), у него `ScrollButtonLock` в X11 выключен, поэтому параметр
-  не задан. Остальные трекболы — шаблоны с `VID:PID:Name_With_Underscores`:
-  восполнить VID:PID и имя, затем раскомментировать; где в X11
-  `ScrollButtonLock 1` — sway `scroll_button_lock enabled`. Шаблоны
-  используют `279` (`0x117`, BTN_TASK, X11 кнопка 9); при подключении
-  проверить `0x114`, если мапится иначе.
-- Hyprland: имя нормализуется — нижний регистр, пробелы/запятые и переводы
-  строк → `-`; `hyprctl devices` печатает `kensington-expert-mouse`, не
-  sway-идентификатор. Блок `hl.device({ name = "...", ... })` в
-  `~/.config/hypr/input.lua`; глобально `sensitivity=0` (скорость меняется
-  только устройством), `follow_mouse=1`, `cursor.no_warps=true` — клик по
-  taskbar и фокус с клавиатуры не двигают курсор. `scroll_button_lock` и
-  `scroll_factor` на уровне устройства поддерживаются (в отличие от Qtile W).
-  Остальные — шаблоны в `input.lua` с нормализованными именами
-  (`kensington-orbit-fusion`, `deft-pro-trackball`, `huge-trackball`,
-  `logitech-mx-ergo`, `nordic-2.4g-wireless-receiver-mouse`); точное имя и
-  суффикс дубликата `-1` сверить `hyprctl devices`.
-- Niri (`~/.config/niri/input.kdl`): `layout "us,ru"` с
-  `grp:alt_shift_toggle,grp_led:scroll`, numlock;
-  `focus-follows-mouse max-scroll-amount="0%"` — фокус за мышью только на
-  полностью видимых окнах, без прокрутки вида; блок задан **типом**
-  устройства (`trackball`), не VID:PID — per-device совпадений в 26.04 нет.
-  Поля `scroll-factor` в блоке нет: `mouse.scroll_factor` действует только на
-  `AxisSource::Wheel`, `touchpad.scroll_factor` — на `Finger`, а нажатие кнопки
-  трекбола даёт `AxisSource::Continuous` (коэффициент всегда 1.0), поэтому
-  правки 0.2/0.4 здесь не работали. Скорость — глобальным `window-rule {
-  scroll-factor 0.4 }` в `appearance.kdl`, он охватывает все источники,
-  включая on-button-down (см. также §3.6).
-- Qtile Wayland 0.37.1: в `InputConfig` (`libqtile/backend/wayland/inputs.py`,
-  проверено по исходникам) нет `scroll_factor`/`ScrollPixelDistance` — скорость
-  скролла конфигом не настраивается (`scroll_factor` — множитель Sway, не API
-  libinput); известный пробел/кандидат на патч/upstream. В `config.py` у блока
-  трекбола стоит комментарий с фактом и ссылкой на X11 (25) / sway (0.4);
-  прочие указатели — `type:pointer` с `0x117`.
+- **Sway** (`input.conf`): `input "1149:4128:Kensington_Expert_Mouse"` (live; у
+  него в X11 `ScrollButtonLock` выключен, параметр не задан); остальные —
+  шаблоны `VID:PID:Name_With_Underscores` (пробелы → `_`), раскомментировать
+  после заполнения; где в X11 `ScrollButtonLock 1` → `scroll_button_lock enabled`;
+- **Hyprland** (`input.lua`): имя в нижнем регистре, пробелы/запятые → `-`;
+  `hl.device({ name = "kensington-expert-mouse", ... })` и для дубликата
+  `-1` (от mirror); глобально `sensitivity=0`, `follow_mouse=1`,
+  `cursor.no_warps=true` (клик по taskbar и фокус с клавиатуры не двигают
+  курсор); `scroll_button_lock` и `scroll_factor` на уровне устройства
+  поддерживаются; шаблоны для остальных — по `hyprctl devices`;
+- **Niri** (`input.kdl`): `layout "us,ru"` с
+  `grp:alt_shift_toggle,grp_led:scroll`, numlock,
+  `focus-follows-mouse max-scroll-amount="0%"`; блок по типу `trackball` без
+  `scroll-factor` (`mouse`/`touchpad` не влияют на `AxisSource::Continuous`);
+  скорость — глобальным `window-rule { scroll-factor 0.4 }` в `appearance.kdl`;
+- **Qtile Wayland 0.37.1**: в `InputConfig` (`libqtile/backend/wayland/inputs.py`)
+  нет `scroll_factor`/`ScrollPixelDistance` — скорость скролла конфигом не
+  настраивается (известный пробел); прочие указатели — `type:pointer` с `0x117`.
 
-Демон `evdev-remap` (архитектура B, Python + `python-evdev`) решает задачу на
-уровне evdev, не меняя `70-trackball.conf`. Запускается пользовательским
-юнитом `evdev-remap.service` (`config/systemd/user/evdev-remap.service`),
-launcher — `~/.config/evdev-remap/evdev-remap`, код — `~/.config/evdev-remap/`
-(`config/evdev-remap/` в репо). Доступ к `/dev/uinput` и устройствам ввода
-даёт системная группа `evdev-remap` (`groupadd -f`, `usermod -aG`) и правило
-`files/udev/rules.d/80-evdev-remap.rules` → `/etc/udev/rules.d/`.
+Демон `evdev-remap` (Python + `python-evdev`) решает задачу на уровне evdev, не
+меняя `70-trackball.conf`. Установка (код, launcher, udev, группа
+`evdev-remap`, `evdev-remap.service`) — по `~/tmp/archlinux/README.md`,
+«Настройка трекбола»: нужны системная группа, `80-evdev-remap.rules` и
+пользовательский юнит. Физический Kensington Expert захватывается через
+`EVIOCGRAB`; uinput-mirror повторяет имя/VID/PID/bustype/version (отличается
+`phys=evdev-remap:mirror`), поэтому правила WM и `MatchProduct` в X11
+продолжают действовать. Отдельный `evdev-remap chord helper`
+(`phys=evdev-remap:chord`) излучает только синтетический `BTN_RIGHT` (273).
 
-Физический Kensington Expert (`047d:1020`) захватывается через `EVIOCGRAB`;
-виртуальный uinput-mirror повторяет имя, VID/PID, bustype и version физического
-устройства и отличается только `phys=evdev-remap:mirror`. Поэтому существующие
-настройки скролла WM и X11 `70-trackball.conf` (`MatchProduct`) продолжают
-действовать без изменений. Отдельный указатель `evdev-remap chord helper`
-(`phys=evdev-remap:chord`, своя идентичность) излучает только синтетический
-`BTN_RIGHT` (273).
+Триггер ресайза — `Super+Ctrl+ЛКМ`: `BTN_LEFT` подавляется, на chord helper
+уходит `BTN_RIGHT`, настоящие `Super+Ctrl` остаются нажатыми → WM видит
+`Super+ПКМ` (свободный ресайз, не пропорциональный). `Shift`/`Alt`
+отклоняются; правая кнопка остаётся кнопкой скролла. Бинды: Hyprland
+`Super+CONTROL+mouse:273` (`keys.lua`), Qtile `Drag([mod, "control"],
+"Button3", ...)` (`keys.py`), Sway/i3 `floating_modifier $mod`, Niri
+`Mod+RMB`; Openbox хорды нет, но скролл через mirror работает. Остановка/падение
+демона освобождает захват и виртуальные устройства.
 
-Триггер ресайза — `Super+Ctrl+ЛКМ`: физический `BTN_LEFT` подавляется, на
-chord helper уходит `BTN_RIGHT`, а настоящие `Super+Ctrl` остаются нажатыми,
-поэтому WM видит нативный `Super+ПКМ` (`Ctrl` игнорируется; без `Shift` это
-свободный ресайз, не пропорциональный). Комбинации с `Shift` или `Alt`
-отклоняются; физическая правая кнопка остаётся кнопкой скролла.
-
-По WM: в Hyprland добавлен бинд `Super+CONTROL+mouse:273` (`keys.lua`), а
-параметры устройства применяются к обоим именам `kensington-expert-mouse` и
-`kensington-expert-mouse-1` (дубликат от mirror получает суффикс `-1`);
-в Qtile — `Drag([mod, "control"], "Button3", ...)` в `keys.py`; в Sway/i3 —
-нативный `floating_modifier $mod`; в Niri — нативный `Mod+RMB` (работает с
-`Ctrl`); в Openbox хорда ресайза нет, но скролл работает через mirror, а
-`70-trackball.conf` не трогается.
-
-При остановке или падении демона захват и виртуальные устройства освобождаются:
-физический ввод возвращается композитору. Модульные тесты —
-`config/evdev-remap/tests`, запуск
-`python3 -m unittest discover -s ~/.config/evdev-remap/tests -v`.
-
-Проверка: скролл назначенной кнопкой, ускорение как в X11, скорость скролла
-как в X11 (или зафиксировано ограничение WM), курсор не «улетает».
+Тесты: `python3 -m unittest discover -s ~/.config/evdev-remap/tests -v`.
+Проверка: скролл назначенной кнопкой, ускорение и скорость скролла как в X11
+(или зафиксировано ограничение WM), курсор не «улетает».
 
 ### 2.10 Переменные окружения (`~/.profile`)
 
-Живой `~/.profile` (в репо — `files/profile`, синхронизируется на слепке):
-условие — единый поддерживаемый список WM `qtile|i3|openbox|sway|hyprland|niri`
-(комментарий: новые WM добавлять сюда; шаблон матчит и `qtile-wayland`).
-В Wayland `XDG_CURRENT_DESKTOP` НЕ перезаписывается, если уже задан; иначе
-`${XDG_SESSION_DESKTOP%%-wayland}` (`qtile-wayland` → `qtile`, `sway` → `sway`).
-Наши session-файлы задают `DesktopNames=<wm>` (`sway`, `hyprland` → `Hyprland`,
-`qtile`, ...), откуда берётся `XDG_CURRENT_DESKTOP` (у hyprland живое значение
-`XDG_SESSION_DESKTOP=hyprland`, `XDG_CURRENT_DESKTOP=Hyprland`);
-autostart.sh (§2.6) импортирует его в systemd/D-Bus в обеих сессиях; у sway
-дополнительно `50-systemd-user.conf`. `GDK_BACKEND` не задаётся.
-X11-поведение qtile/i3/openbox не изменилось. Незакреплённый regex может
-матчить похожие имена DE — не регрессия, помнить.
+Живой `~/.profile` (в репо — `files/profile`): список WM
+`qtile|i3|openbox|sway|hyprland|niri` (добавлять новые); в Wayland
+`XDG_CURRENT_DESKTOP` не перезаписывается, если задан (в т.ч. из
+`DesktopNames` session-файла), иначе фолбэк —
+`${XDG_SESSION_DESKTOP%%-wayland}`; `autostart.sh` импортирует его в
+systemd/D-Bus (§2.6). `GDK_BACKEND` не задаётся; X11-ветки не
+изменены; незакреплённый regex может матчить похожие имена DE.
 
-- **Firefox:** с версии 121 сам выбирает Wayland — `MOZ_ENABLE_WAYLAND` не
-  задаётся (`=0` — только чтобы принудительно уйти в XWayland).
-- **Qt:** `QT_QPA_PLATFORM=wayland` оставлен — явно гарантирует native
-  Wayland для Qt6 (Telegram и др.).
-- **Cursor:** `XCURSOR_THEME=Vanilla-DMZ`, `XCURSOR_SIZE=24` — единый указатель
-  во всех WM; без этого Hyprland из-за двух `index.theme` может выбрать
-  Adwaita вместо Vanilla-DMZ. Локальный оверлей
-  `~/.local/share/icons/Vanilla-DMZ/`: 30 alias-симлинков `cursors/*` и
-  `index.theme` с `Name=DMZ (White)` **без** `Inherits` — самонаследование
-  вызывает рекурсию/segfault `libxcb-cursor` у Qtile X11. Без оверлея
-  xcursor-крейт Niri подменял недостающие имена на Adwaita.
-- **Electron** (Obsidian): эти переменные не действуют; у него свой
-  `ELECTRON_OZONE_PLATFORM_HINT` / `--ozone-platform-hint=auto`.
+- **Firefox:** с 121 сам выбирает Wayland — `MOZ_ENABLE_WAYLAND` не задаётся;
+  **Qt:** `QT_QPA_PLATFORM=wayland` гарантирует native Wayland для Qt6;
+  **Electron** (Obsidian): свой `ELECTRON_OZONE_PLATFORM_HINT` /
+  `--ozone-platform-hint=auto`.
+- **Cursor:** `XCURSOR_THEME=Vanilla-DMZ`, `XCURSOR_SIZE=24`; локальный оверлей
+  `~/.local/share/icons/Vanilla-DMZ/` (30 alias-симлинков и `index.theme` с
+  `Name=DMZ (White)` **без** `Inherits`: самонаследование даёт рекурсию/segfault
+  `libxcb-cursor` в Qtile X11, а без оверлея Niri подменяет имена на Adwaita).
 
 ## 3. Существующие WM: что уникально
 
@@ -900,9 +666,12 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
 - Python, блоки: `config.py` (entry, hooks, screens), `common.py` (mod/alt,
   палитра, скрипты), `keys.py`, `groups.py` (группы, ScratchPad, layouts,
   floating), `bar.py` (виджеты и бар).
-- Столы — группы `1: …`, ScratchPad вне нумерации; `W-1..0`/`W-S-1..0` и
-  `A-C`-навигация — `lazy.group`/`lazy.window` в `keys.py`, IPC `qtile cmd-obj`
-  — в `wm.sh` (меню/`workspaces.sh`, §2.3).
+- Столы — группы `1: …`, ScratchPad вне нумерации; `W-1..0`/`W-S-1..0` —
+  `lazy.group[name].toscreen()` / `lazy.window.togroup(name, switch_group=True)`
+  в `keys.py`; `A-C-Left/Right` (h/l) —
+  `lazy.screen.prev_group/next_group(skip_empty=True)`, `A-C-Down/Up` (j/k) —
+  `move_prev_group`/`move_next_group` из `common.py`; IPC `qtile cmd-obj` —
+  в `wm.sh` (меню/`workspaces.sh`, §2.3).
 - `groups.py`: стек внутри Columns — жёлтые рамки `border_focus_stack=["#ffff00", "#ffff00"]`,
   `border_normal_stack=["#ffff0080", "#ffff0080"]` (исключение палитры, §2.4.1;
   как groupbar hyprland и tab-indicator niri).
@@ -964,9 +733,8 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
 
 ### 3.4 sway (Wayland)
 
-Sway принят пользователем после живой сессии.
-Ограничения — §2.5 (кастомный taskbar вместо `wlr/taskbar`) и §2.9 (скорость
-скролла в Qtile W).
+Sway принят пользователем после живой сессии. Ограничения панели — §2.5
+(кастомный taskbar вместо `wlr/taskbar`).
 
 Разбивка `~/.config/sway/`:
 
@@ -995,8 +763,8 @@ Sway принят пользователем после живой сессии.
   tabbed, но с одним окном без шапки.
   Плавающие: terminator (`app_id` + `class`, `resize set 1440 px 810 px,
   move absolute position 240 px 135 px`, §2.1.2), org.gnome.Calculator
-  (`app_id` + `class`), Gnome-screenshot и pinentry (`^[Pp]inentry([-].*)?$`,
-  `app_id` + `class`). `W-S-f` и клик `custom/float` →
+  (`app_id` + `class`), Gnome-screenshot (только `class="Gnome-screenshot"`),
+  pinentry (`^[Pp]inentry([-].*)?$`, `app_id` + `class`). `W-S-f` и клик `custom/float` →
   `toggle-floating.py sway`. В конце `for_window [app_id=".*"] urgent enable`
   и `[class=".*"] urgent enable` — аналог Qtile W `make_urgent`: новое окно на
   неактивном столе получает urgent, Sway сбрасывает его при фокусе. Работает и
@@ -1022,83 +790,62 @@ Lock — `swaylock` (обои из кэша, фолбэк
 ### 3.5 hyprland (Wayland)
 
 Живая сессия принята пользователем. Конфиг только на Lua (`hyprland.conf` не
-создаём): точка входа `~/.config/hypr/hyprland.lua`, модули `require`:
-`appearance`, `input`, `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")`
-вызывает `~/.config/hypr/autostart.sh` → `scripts/autostart.sh hyprland` и
-`setbg.sh` (случайные обои на старте; фолбэк swaybg с `WALLPAPER_DEFAULT`).
-Утилита `layout-cycle.sh` (cycle|toggle-pair) меняет режим текущего стола и
-пишет `.pair`/`.layout`; глиф waybar (read-only) отдаёт `waybar/layout.sh icon
-hyprland`: быстрый путь читает active из `$XDG_RUNTIME_DIR/waybar-wsbar/
-state.json` (backend `hyprland`, active > 0), фолбэк — `hyprctl -j
-activeworkspace` + jq, без создания каталога состояния; без `.layout` глиф:
-1–4 — non-max по `.pair` (по умолчанию niri `\uf0c9`, при tiling `\uf0db`),
-5–10 — monocle `\uf2d0`.
+создаём): `~/.config/hypr/hyprland.lua` с `require` модулей `appearance`,
+`input`, `workspaces`, `apps`, `keys`; `hl.on("hyprland.start")` зовёт
+`autostart.sh` и `setbg.sh || swaybg -i WALLPAPER_DEFAULT -m fill` (лог
+`/tmp/swaybg-hyprland.log`, §2.6). `layout-cycle.sh cycle|toggle-pair` меняет
+режим стола и пишет `.pair`/`.layout`; `waybar/layout.sh icon hyprland` читает
+active из `$XDG_RUNTIME_DIR/waybar-wsbar/state.json` (фолбэк `hyprctl -j
+activeworkspace` + jq), тип стола — из `ws-$id.layout`, а при его отсутствии —
+фолбэк по номеру: 1–4 non-max по `.pair` (`\uf0c9` niri, `\uf0db` tiling),
+5–10 monocle `\uf2d0`.
 
 Карта файлов (значения — в самих файлах; здесь только неочевидное):
 
-- `appearance.lua`: blur/glow выключены на iGPU HD 610 без замера FPS;
-  `dim_inactive=true`, `dim_strength=0.20` (неактивные окна ~20 % темнее);
-  анимации/fade отключены полностью (никаких `fadeIn/fadeOut/fadeSwitch/
-  fadeDim`, slide/popin/workspaces/layers/border/glow/loop); `rounding=5`,
-  `shadow range=8`, `render_power=2`, `border_size=1`, цвета §2.4;
-  `general.layout` и gaps — только фолбэк (`scrolling`, 3/3), реальные
-  значения — в `hl.workspace_rule` на каждый стол (глобал меняет все столы
-  сразу); `dwindle.preserve_split=true`,
-  `scrolling.fullscreen_on_one_column=true`;
-  `groupbar.disable_when_only=true` повторяет sway; режим `master` не
-  используется.
-- `input.lua`: `resolve_binds_by_sym=false` — иначе бинды ломаются в русской
-  раскладке (аналог sway `--to-code`); `follow_mouse=1`,
-  `cursor.no_warps=true`; трекбол — §2.9.
-- `workspaces.lua`: 10 не-persistent столов, только существующие видны в
-  waybar; метки читаются из общего `settings.sh`; 1–4 `scrolling`, 5–10
-  `monocle`, пара niri-max по умолчанию. `hl.workspace_rule` задаёт
-  layout+gaps и `default_name`; `W-w` — цикл текущей пары, `W-S-w` — смена
-  пары niri-max↔tiling-max (в monocle остаётся monocle), `W-e` —
-  `group.toggle`; состояние — `.pair`/`.layout`. Monocle определяется по
-  `hl.get_active_workspace().tiled_layout == "monocle"`, не по
-  `general.layout` (фолбэк).
-- `apps.lua`: правила `initial_class` (RE2) назначают столы 5/6/7/8/9/10 через
-  `workspace = ws .. " silent"` (без перевода фокуса); на столе 4 правил нет;
-  плавающие правила используют `class` (RE2), а не `initial_class`: тот
-  применяется слишком поздно на фокусном monocle-столе — окно сначала
-  получало размер `full`, и float растягивался на весь экран.
-  Плавающие (`float()`, class RE2): terminator (`size =
-  "monitor_w*0.75 monitor_h*0.75"`, `move =
-  "(monitor_w-window_w)/2 (monitor_h-window_h)/2"`, §2.1.2),
-  gnome-screenshot, calculator и pinentry (`^[Pp]inentry([-].*)?$`).
-  `W-S-f` и клик `custom/float` → `toggle-floating.py hyprland`
-  (Lua через `hyprctl eval`).
-  Отдельного urgent-правила нет — urgent определяет `wsbar.py` по новым окнам на
-  неактивном столе (§2.5); `special:*` — не обычный стол. Превью ranger —
-  правило `ueberzugpp-preview` (class `^ueberzugpp_.*$`, float,
+- `appearance.lua`: blur/glow выключены на iGPU HD 610; анимации/fade отключены;
+  `dim_inactive=true`, `dim_strength=0.20`, `rounding=5`, `shadow range=8`,
+  `render_power=2`, `border_size=1`; `general.layout`/gaps — только фолбэк
+  (`scrolling`, 3/3), реальные значения — в `hl.workspace_rule` на каждый стол;
+  `dwindle.preserve_split=true`, `scrolling.fullscreen_on_one_column=true`,
+  `groupbar.disable_when_only=true`, режим `master` не используется;
+- `input.lua`: `resolve_binds_by_sym=false` (аналог sway `--to-code`, иначе
+  бинды ломаются в русской раскладке), `follow_mouse=1`,
+  `cursor.no_warps=true`; трекбол — §2.9;
+- `workspaces.lua`: 10 не-persistent столов (в waybar только существующие),
+  метки из `settings.sh`; 1–4 `scrolling`, 5–10 `monocle`, пара niri-max.
+  `hl.workspace_rule` задаёт layout+gaps и `default_name`; `W-w` — цикл пары,
+  `W-S-w` — niri-max↔tiling-max (в monocle остаётся monocle), `W-e` —
+  `group.toggle`; состояние `.pair`/`.layout`. Monocle — по
+  `hl.get_active_workspace().tiled_layout == "monocle"`, не по `general.layout`;
+- `apps.lua`: `initial_class` (RE2) назначает столы 5/6/7/8/9/10 через
+  `workspace = ws .. " silent"`; на столе 4 правил нет. Плавающие правила
+  используют `class` (RE2), а не `initial_class`: тот применяется слишком
+  поздно на фокусном monocle-столе, и float растягивался на весь экран.
+  `float()`: terminator, gnome-screenshot, calculator, pinentry
+  (`^[Pp]inentry([-].*)?$`), §2.1.2; `W-S-f`/клик `` →
+  `toggle-floating.py hyprland` (через `hyprctl eval`). Urgent определяет
+  `wsbar.py`, `special:*` — не обычный стол. Превью ranger —
+  `ueberzugpp-preview` (class `^ueberzugpp_.*$`, float,
   `no_initial_focus/no_focus/no_follow_mouse/no_anim/no_dim`, `border_size=0`,
-  `rounding=0`, `no_blur/no_shadow`), позиция — динамический колбэк
-  `hl.on("window.open")` → `hl.dsp.window.move({...})` относительно активного
-  терминала. Причина: свои `/keyword windowrule ...` и `/dispatch
-  movewindowpixel ...` ueberzugpp через старый IPC в Hyprland 0.57 Lua не
-  исполняются — иначе tiled/fullscreen и кража фокуса. Перед внешним
-  приложением (например VLC) плагин ranger `clear_preview.py` (хук
-  `execute.before`) снимает превью и выключает его отрисовку на ~1.5 с, чтобы
-  float ueberzugpp не оставался поверх: главный цикл ranger иначе отправил бы
-  `add` повторной перерисовкой; восстановление — фоновым таймером, превью
-  возвращается при следующей перерисовке. На X11/Qtile безвредно, Sway не
-  затронут; фильтр слотов — §2.5.
-- `keys.lua`: канон §2.1 (X11-only-клавиши не биндятся); `A-Tab` —
-  `cycle_next({tiled=true})`, `W-Tab` — rofi window chooser; `W-Up/Down` (k/j)
-  — в группе prev/next, в monocle цикл окон, иначе направленный фокус;
-  `W-Left/Right` (h/l) — обычный направленный фокус,
-  `movefocus_cycles_groupfirst=false`; `A-C-Left/Right` — `m±1` в пределах
+  `rounding=0`, `no_blur/no_shadow`), позиция — `hl.on("window.open")` →
+  `hl.dsp.window.move({...})` относительно активного терминала: старые IPC-
+  команды ueberzugpp в Hyprland 0.57 Lua не исполняются. Плагин
+  `clear_preview.py` (хук `execute.before`) перед внешним приложением снимает
+  превью на ~1.5 с, чтобы float не оставался поверх (фильтр слотов — §2.5);
+- `keys.lua`: канон §2.1; `A-Tab` — `cycle_next({tiled=true})`, `W-Tab` — rofi
+  chooser; `W-Up/Down` (`W-K/J`) — 3 ветви: в группе prev/next вкладок,
+  в monocle цикл тайловых окон (`cycle_next({tiled=true})`), иначе направленный
+  фокус (`hl.dsp.focus`); `movefocus_cycles_groupfirst=false`; `A-C-Left/Right` — `m±1` в пределах
   монитора, `A-C-Down/Up` — `workspaces.sh move-*`; перенос
-  `hl.dsp.window.move` уводит фокус (`follow=true`), как в sway. Сабмап resize
-  — статичные шаги 5 px (канон §2.1); только сабмап gaps читает
-  `hl.get_config("general.gaps_in")` как CssGap-таблицу.
-- панель и вотчеры — §2.5, контракт скриптов — §2.3, проверка — §7.2.
+  `hl.dsp.window.move` уводит фокус (`follow=true`). Сабмап resize — шаги 5 px,
+  сабмап gaps читает `hl.get_config("general.gaps_in")` (CssGap).
+
+Панель/вотчеры — §2.5, скрипты — §2.3, приёмка — §7.2.
 
 ### 3.6 niri (Wayland)
 
 Полноценный WM в матрице приёмки: сессия `Wayland • Niri • Waybar`. Конфиг
-разбит по блокам, как в sway/hyprland. Версионные ограничения — Niri 26.04.
+разбит по блокам, как в sway/hyprland. Версионные ограничения — Niri 26.12.
 
 Точка входа `~/.config/niri/config.kdl` — только `include` на верхнем уровне
 (позиционные, все включённые файлы следятся для live-reload),
@@ -1124,12 +871,12 @@ activeworkspace` + jq, без создания каталога состояни
 - `workspaces.kdl` — 10 именованных persistent-столов: метки захардкожены в
   `layout_proto.NAMED_WORKSPACES` (синхронизируются с `settings.sh` вручную),
   вотчер генерирует файл из этого кортежа атомарно на первой публикации/
-  реконнекте и toggle, только при изменении; дефолт 1–4 `gaps 3`, 5–10
-  `gaps 1`, фактические gaps — по сохранённым режимам `modes.json` (например,
-  переключённый ws7 niri имеет `gaps 3`). Файл — рантайм-состояние (как
-  `overview-zoom.kdl`), с слепком не синхронизируется. По одному объявлению
-  на имя: Niri не объединяет multipart-секции из разных include, дубли дают
-  неверный layout. Безымянный #11 обязателен для overview и скрыт в wsbar.
+  реконнекте и toggle, только при изменении; gaps по режимам `modes.json`
+  (дефолт 1–4 niri → `gaps 3`, 5–10 max → `gaps 1`; фактические значения — в
+  живом `workspaces.kdl`). Файл — рантайм-состояние (как `overview-zoom.kdl`),
+  с слепком не синхронизируется. По одному объявлению на имя: Niri не
+  объединяет multipart-секции из разных include, дубли дают неверный layout.
+  Безымянный #11 обязателен для overview и скрыт в wsbar.
 - `apps.kdl` — `open-on-workspace` + `open-focused false` по карте §2.2:
   `false` перекрывает pre-map xdg-activation-токены Telegram/Chrome/Obsidian и
   не даёт Niri фокусировать новое окно; на активном столе его фокусирует вотчер
@@ -1173,120 +920,94 @@ load-config-file"` (прямое действие в keybind невалидно,
 
 Вотчер `layout_watch.py watch`: event-driven IPC через два Unix-сокета
 (event+control), без polling и subprocess на событие; `ctl.sock` принимает
-toggle от `layout.sh click niri`/`W-w`. Действия и `LoadConfigFile`
-сопоставляются с ответами по токенам (`inflight`/`drop_ws` в
-`layout_runtime.py`), ответ reload связывается с событием `ConfigLoaded`;
-чужой/устаревший ответ игнорируется, а неуспешный ответ reload или
-`ConfigLoaded { failed: true }` отменяет отложенный viewport-фикс.
+toggle от `layout.sh click niri`/`W-w`. Действия и `LoadConfigFile` сопоставляются
+с ответами по токенам (`inflight`/`drop_ws` в `layout_runtime.py`), ответ reload
+связывается с `ConfigLoaded`; чужой/устаревший ответ игнорируется, неуспешный
+reload или `ConfigLoaded { failed: true }` отменяет отложенный viewport-фикс.
 Явные режимы `niri`/`max` персистятся в `modes.json` по стабильному ключу
-имени/idx; дефолт 1–4 niri, 5–10 max.
-`state.json` публикует `ready`, `pid`, `active_ws`, `active_mode`, `modes`,
-`overview_open`, `columns`. Правила: в niri первое окно колонки получает долю
-1.0 (auto-full), второе делит обе колонки по 0.5, третье и дальше — 0.5; в max
-все новые/существующие при toggle получают 1.0. Ручная правка (`W-S-w`,
-`W-C-*`, состояние manual) не перезаписывается, включая одиночное и плавающее
-окно и закрытие → 1; закрытие возвращает 1.0 только если не manual.
-Плавающие окна не участвуют в раскладке; возврат из floating нормализуется
-(`_correct_unfloated`: в niri при ≥2 колонках `SetProportion 50` или
-восстановление припаркованной ручной ширины, в max — 100, одна колонка —
-full/auto_full). Отложенный nudge viewport взводится после float и после
-unfloat на активном niri-столе с ≥2 пригодными колонками (не `exempt_full`, не
-fullscreen): флаги `float_viewport_ws`/`unfloat_viewport_ws` снимает
-`_arm_viewport_reset` (для float — принудительно, даже если ширина уже
-совпадает и width-действий нет; для unfloat без width-действия выравнивание
-делает `toggle-floating.py`); `_floated` разбирается после `_finish_unfloat`
-при обновлении `Outputs`. Nudge ждёт `_ws_settled` (`MOVE_SETTLE`/cap) и
-сохраняет фокус на плавающем окне: при floating-фокусе — левое тайловое окно
-(или `FocusColumnFirst`, если тайловых нет), затем `FocusWindow` плавающего;
-иначе `FocusColumnFirst` → `FocusWindow` фокусного (фолбэк `FocusColumnLast`).
-Закрытие активного тайла и unfloat в одном батче дают один nudge; control-ответ
-(`set_outputs`) тоже взводит его. `TouchpadToggled` игнорируется,
-floating-записи в `WindowLayoutsChanged` пропускаются вместо reject всего
-батча. Одна колонка с табами — одна колонка; запасной exempt для
-`open-maximized` оставлен нетронутым, хотя правила его не используют. Toggle
-через `W-w`/клик записывает state/modes, затем шлёт
-действия и сбрасывает manual; overview берётся из `OverviewOpenedOrClosed`,
-waybar обновляется сигналом 12 (custom/zoom) после публикации состояния;
-`workspaces.kdl` перегенерируется атомарно только на первой публикации (и
-реконнекте) и toggle, только при изменении содержимого. `open-focused false`
-компенсируется вотчером: новое не-helper окно на активном столе фокусируется
-через `FocusWindow` (`ueberzugpp_*` из событий исключаются и не фокусируются
-никогда); на другом столе фокус остаётся текущим, urgent ставит `wsbar.py`.
-Viewport после Max→niri toggle и `ConfigLoaded` восстанавливается парой
-`FocusColumnFirst` → `FocusWindow` на фокусное окно стола при
-`viewport_fix_needed` (режим niri, ≥2 пригодных колонок без `exempt_full` и
-`_fs_keys`, обзор закрыт; true и при floating-фокусе — Max→niri с плавающим
-окном сбрасывает view, и при тайловом фокусе не в левой колонке, когда слева
-есть колонка). `_fs_keys` (множество fullscreen-колонок) пересчитывается на
-bootstrap и при dirty `set_outputs`. Фикс взводится при toggle, подтверждается
-`Ok` reload и ждёт `ConfigLoaded`; 3 с страховка
-(`VIEWPORT_FIX_TIMEOUT`) применяет взведённый фикс или снимает
-неподтверждённый, ошибка reload/`ConfigLoaded { failed: true }` отменяет его.
-Закрытие тайлового окна на активном столе с тем же условием шлёт nudge сразу
-после `_drain`; возврат окна с другого стола взводит event-driven таймер: 50 мс
-тишины (`MOVE_SETTLE`) со сбросом на значимых событиях окон/столов/раскладки/
-фокуса, ожидание `_ws_settled` (нет outbox/очереди/inflight для стола, у
-не-`exempt_full` колонок нет pending и `observed≈managed`) и жёсткий предел
-0.5 с (`MOVE_MAX_DELAY`) с фолбэк-логом; кандидаты переезда хранятся 1 с
-(`MOVE_CANDIDATE_TTL`) между батчами (live ~88 мс после последних действий).
-Состояние viewport-фикса живёт только в памяти (сбрасывается новым toggle/
-ошибкой reload/реконнектом).
+имени/idx (дефолт 1–4 niri, 5–10 max); `state.json` публикует `ready`, `pid`,
+`active_ws`, `active_mode`, `modes`, `overview_open`, `columns`.
 
-Устойчивость рантайма: таймаут control-заявки по типу — `action`/`focus` 1 с,
-`outputs` 2 с, `config` 3 с; транспортная ошибка/таймаут `action` сбрасывает
-очередь стола и восстанавливает его pending через `recover_ws` (ручные колонки
-сохраняются), `reconcile` после реконнекта сразу дренируется в IPC; реконнект
-control сбрасывает retry/backoff, таймер селектора отбрасывает прошедшие
-deadline. Ошибки записи `state.json`/`modes.json`/`workspaces.kdl` логируются
-без падения демона; `state.json`/`watch.pid` повторяются с backoff 1 с;
-неожиданный `OSError` в `CtlServer.accept` ставит слушатель на паузу с backoff
-и восстанавливается; без Niri IPC `ctl.sock` работает: toggle отвечает
-`watcher not connected`, `ctl.expire` работает и при отключении.
-Fullscreen: `_fs_keys` хранит fullscreen-колонки; вход/выход сохраняют
-`manual`/`exempt_full`, закрытие соседней колонки оставляет оставшуюся
-управляемой full (не manual); `_fullscreen` проверяет все окна колонки
-(stacked), а не только первое.
+Правила раскладки: в niri первое окно колонки → 1.0 (auto-full), второе делит
+обе колонки по 0.5, дальше — 0.5; в max все новые/существующие при toggle → 1.0.
+Ручная правка (`W-S-w`, `W-C-*`, manual) не перезаписывается, включая
+одиночное и плавающее окно; закрытие возвращает 1.0 только если не manual.
+Плавающие не участвуют в раскладке; возврат из floating: `_correct_unfloated`
+делает только niri при ≥2 пригодных колонках (`SetProportion 50` или
+восстановление припаркованной manual-ширины), а нормализацию max/одной колонки
+выполняет `reconcile` после `_finish_unfloat`. Toggle через `W-w`/клик пишет
+state/modes, шлёт действия и сбрасывает manual; overview — из
+`OverviewOpenedOrClosed`; `workspaces.kdl` перегенерируется атомарно только на
+первой публикации/реконнекте и toggle, при изменении содержимого. Сигнал 12
+(custom/zoom) шлётся **только при изменении `overview_open` после успешной записи
+`state.json`**; сигнал 10 (layout) шлют `layout.sh click/preset` и `wsbar.py`.
+`open-focused false` компенсируется вотчером: новое не-helper окно на активном
+столе фокусируется через `FocusWindow` (`ueberzugpp_*` исключаются всегда), на
+другом столе фокус не переводится, urgent ставит `wsbar.py`.
 
-Запуск — `_wm_waybar_launch` (`wm.sh`), `flock` защищает от дублей, лог
-`/tmp/niri-layout-watch.log`; `W-r` вотчер не перезапускает. Контракт вотчеров
-панели и выбор бэкенда — §2.5.
+Viewport: nudge взводится после float/unfloat на активном niri-столе с ≥2
+пригодными колонками (не `exempt_full`, не fullscreen); флаги
+`float_viewport_ws`/`unfloat_viewport_ws` снимает `_arm_viewport_reset` (для
+float принудительно; для unfloat без width-действия выравнивает
+`toggle-floating.py`, §2.1.2); `_floated` разбирается после `_finish_unfloat`
+при `Outputs`. Nudge ждёт `_ws_settled` (`MOVE_SETTLE`/cap) и сохраняет фокус:
+при floating-фокусе — `FocusWindow(first tiled)` (или `FocusColumnFirst`, если
+тайловых нет), затем `FocusWindow(focused floating)`; при tiling-фокусе —
+`FocusColumnFirst` → `FocusWindow(focused)` (или `FocusColumnLast`, если фокуса
+нет). Закрытие тайла + unfloat в одном батче дают один nudge; `set_outputs`
+тоже взводит его. `viewport_fix_needed` (Max→niri/`ConfigLoaded`/закрытие
+тайла/возврат окна): режим niri, ≥2 пригодных колонок без `exempt_full` и
+`_fs_keys`, обзор закрыт; true при floating-фокусе или тайловом не в левой
+колонке. `_fs_keys` (fullscreen-колонки) пересчитывается в `_rebuild` и
+`set_outputs`; при dirty `outputs` пересекается с текущими колонками. Фикс
+взводится при toggle, ждёт `ConfigLoaded` после `Ok` reload, 3 с страховка
+(`VIEWPORT_FIX_TIMEOUT`), ошибка reload отменяет фикс. Возврат окна с другого
+стола: 50 мс тишины (`MOVE_SETTLE`) со сбросом на значимых событиях,
+`_ws_settled` и предел 0.5 с (`MOVE_MAX_DELAY`), кандидаты 1 с
+(`MOVE_CANDIDATE_TTL`). `TouchpadToggled` игнорируется, floating-записи в
+`WindowLayoutsChanged` пропускаются; одна колонка с табами — одна колонка;
+запасной exempt для `open-maximized` нетронут. Состояние фикса живёт только в
+памяти (сброс новым toggle/ошибкой reload/реконнектом).
 
-Waybar — точка входа `config-niri` (include `base.jsonc` абсолютным путём).
-Слева `custom/menu` → `custom/layout` → `custom/float` → `custom/workspaces` →
-`custom/zoom` → `custom/ws-0..9`; центр — базовые `custom/taskbar-0..9`; справа
-`niri/language` + базовые модули + `custom/wm` (§2.5.1). `W-S-f` и клик
-`custom/float` → `toggle-floating.py niri` с `TOP_RESERVE=26` (§2.1.2).
-`custom/layout`: `layout.sh icon niri`
-читает `state.json` вотчера (`ready` и живой `pid`, без `niri msg`/jq):
-`\uf0c9` — niri, `\uf2d0` — max; клик — `layout.sh click niri`: `nc -U -N -w 1`
-в `ctl.sock` с `{"cmd":"toggle"}`, сигнал 10 только при ответе
-`{"Ok"...}`; фолбэк `layout_watch.py toggle` — лишь без `nc`, при
-неоднозначном ответе повтора нет. `W-S-w` — `layout.sh preset niri`
-(`switch-preset-column-width`). `custom/zoom`: `zoom.sh` — чистый bash,
-только отображение; при закрытом обзоре печатает пусто (модуль скрыт без
-зазора), при открытом — красное `NN%`: текущий масштаб из
-`overview-zoom.kdl` (25…75 % с шагом 5 %), жёсткий парсинг, мусор → 50 %. CSS
-`#custom-zoom` как у меню: цвет `#bd2c40`, красное подчёркивание 2px×85 % и
-синий разделитель справа, `padding: 0 7px`. Сигнал 12 (custom/zoom) шлют
-вотчер при смене `overview_open` и `overview-zoom.sh` только при реальной
-записи; сигнал 10 остаётся за `custom/layout` (wsbar.py при любом изменённом
-состоянии/слотах, включая смену видимого стола; layout.sh click/preset).
-`overview-zoom.sh` читает сырой
-`"OverviewState"` и шлёт `{"Action":{"LoadConfigFile":{}}}` через
-`nc -U -N -w 1 "$NIRI_SOCKET"` (фолбэк `niri msg`); гейт по `state.json`
-отвергнут из-за гонки с устаревшим состоянием; нативного действия zoom в Niri
-26.04 нет. Расчёт — один awk-проход; `flock -w 2` только для `in|out` (`get`
-без блокировки), перед записью точный бэкап содержимого и прав через `cp -p`,
-temp/бэкап убираются `trap`; reload успешен при `nc` `"Ok"` без `"Err"` либо
-`niri msg action load-config-file` (rc0 без `Err`/`Error:`), иначе файл/права
-атомарно откатываются (или файл удаляется, если его не было), без сигнала 12,
-сообщение в stderr и exit 1. Асинхронная ошибка парсинга после принятого
-Niri `LoadConfigFile` не откатывается.
+Устойчивость: таймауты control-заявок — `action`/`focus` 1 с, `outputs` 2 с,
+`config` 3 с; ошибка `action` восстанавливает pending через `recover_ws`
+(ручные колонки сохраняются), `reconcile` после реконнекта дренируется сразу;
+ошибки записи любых файлов (`state.json`/`modes.json`/`workspaces.kdl` и др.)
+логируются без падения; фиксированный повтор через 1 с (`state_retry_at`) —
+только для `state.json`/`watch.pid`, записи `modes.json`/`workspaces.kdl` не
+повторяются; без Niri IPC `ctl.sock` отвечает `watcher not connected`.
+Fullscreen: вход/выход сохраняют `manual`/`exempt_full`, закрытие соседней
+колонки оставляет оставшуюся управляемой full (не manual); `_fullscreen`
+проверяет все окна колонки (stacked).
 
-Ограничения: нет нативных `niri/layout`/`niri/overview` и `niri/workspaces`/
-`niri/window` в waybar 0.16, нет per-device input rules и scroll-factor в
-trackball-блоке, нет сабмапов/скретчпада/мыши с клавиатуры; overview —
-вертикальный стек полос, не 2D-сетка; blur/анимации выключены.
+Запуск — `_wm_waybar_launch` (`wm.sh`), `flock` против дублей, лог
+`/tmp/niri-layout-watch.log`; `W-r` вотчер не перезапускает (§2.5).
+
+Waybar (`config-niri`, include `base.jsonc`): слева `custom/menu` →
+`custom/layout` → `custom/float` → `custom/workspaces` → `custom/zoom` →
+`custom/ws-0..9`, центр `custom/taskbar-0..9`, справа `niri/language` +
+базовые модули + `custom/wm` (§2.5.1). `W-S-f`/клик `` →
+`toggle-floating.py niri` (`TOP_RESERVE=26`, §2.1.2). `custom/layout`:
+`layout.sh icon niri` читает `state.json` (`ready` + живой `pid`, без
+`niri msg`/jq) — `\uf0c9` niri, `\uf2d0` max; клик — `nc -U -N -w 1` в
+`ctl.sock` с `{"cmd":"toggle"}`, сигнал 10 только при `{"Ok"...}`, фолбэк
+`layout_watch.py toggle` лишь без `nc`; `W-S-w` — `layout.sh preset niri`.
+`custom/zoom` (`zoom.sh`, bash, только отображение): при закрытом обзоре пусто
+(модуль скрыт без зазора), при открытом красное `NN%` из `overview-zoom.kdl`
+(25…75 % с шагом 5 %, мусор → 50 %), CSS `#custom-zoom` как у меню.
+`overview-zoom.sh in|out|get` (±0.05, только в обзоре) читает сырой
+`"OverviewState"`, перезаписывает `overview-zoom.kdl` и шлёт
+`{"Action":{"LoadConfigFile":{}}}` (`nc` → `NIRI_SOCKET`, фолбэк `niri msg`;
+гейт по `state.json` отвергнут из-за гонки; нативного zoom в Niri 26.12 нет);
+механика блокировки/бэкапа/отката/таймаутов — §2.3. Сигнал 12 шлют
+вотчер при смене `overview_open` после успешной записи `state.json` и
+`overview-zoom.sh` при реальной записи; сигнал 10 — от `layout.sh`/`wsbar.py`.
+
+Ограничения: в waybar 0.16 нет `niri/layout` и `niri/overview`; `niri/workspaces`
+и `niri/window` есть, но не используются (вместо них `custom/ws-0..9` и
+`custom/taskbar-0..9`, §2.5). Нет per-device input rules и `scroll-factor` в
+trackball-блоке, сабмапов/скретчпада/мыши с клавиатуры; overview — вертикальный
+стек полос, не 2D-сетка; blur/анимации выключены.
 
 ## 4. Алгоритм для новой WM
 
@@ -1324,7 +1045,8 @@ trackball-блоке, нет сабмапов/скретчпада/мыши с �
    X11-эталон не трогать).
 3. Разбить конфиг по блокам: entry → appearance → keys → rules/apps →
    **bar** → session/startup. Бар: X11 — `<wm>.conf` к polybar; Wayland —
-   waybar с той же палитрой и модулями (канон — §2.5).
+   waybar (дефолт для новой WM; исключение — qtile со встроенным баром) с той
+   же палитрой и модулями (§2.5).
 4. Переиспользовать скрипты §2.3; новая WM — конфиг `~/.config/<wm>/` + блок
    в `scripts/wm.sh` (§4.3). WM-исключения в общих скриптах есть
    (`autostart.sh` сброс у qtile, y-offset в `menu.sh`/`calendar.sh` у
@@ -1368,14 +1090,18 @@ trackball-блоке, нет сабмапов/скретчпада/мыши с �
      вотчеров — явно `TASKBAR_BACKEND="$wm"`/`WSBAR_BACKEND="$wm"` (§2.5).
    Новая Wayland-WM: своя точка входа в `_wm_waybar_config` (бар)
    и попадание в y-offset-условие `menu.sh`/`calendar.sh` (меню/календарь).
-4. Панель: формат вывода и обновление — ветка по `wm_bar_kind` в `updates.sh`
-   и `vpn-singbox.sh` (waybar), не по WM; у vpn — быстрый путь по
-   `WAYLAND_DISPLAY` + сокету WM (§2.3), иначе `wm_bar_kind`.
-5. `workspaces.sh`, `setbg.sh`, `power.sh` не правятся; `autostart.sh` — общая
-   Wayland-ветка плюс сброс порядка раскладки при `wm=qtile`, `session-type.sh`
-   — только комментарий. `utils.sh lock` от WM не зависит; `menu.sh`/`calendar.sh`
-   — Wayland-toggle и y-offset `0px` при `wm=sway|hyprland|niri`, при новой WM —
-   расширить список (канон — §2.5, §2.6).
+4. Панель: формат вывода и обновление — `updates.sh` по `wm_bar_kind`; у
+   `vpn-singbox.sh` вне быстрого пути — тоже по `wm_bar_kind`, а быстрый путь
+   (waybar-формат) — по `WAYLAND_DISPLAY` + `WM_NAME` + сокету WM
+   (`SWAYSOCK`/`HYPRLAND_INSTANCE_SIGNATURE`/`NIRI_SOCKET`, §2.3).
+5. `workspaces.sh`, `setbg.sh`, `power.sh`, `utils.sh lock` не правятся;
+   `autostart.sh` — общая Wayland-ветка плюс сброс порядка раскладки при
+   `wm=qtile`; `session-type.sh` — только комментарий. Общие скрипты с WM-веткой/
+   бэкендом, которые нужно расширить аддитивно: `keyboard.sh` (смена раскладки:
+   sway/hyprland/niri/qtile W + X11-фолбэк), `toggle-floating.py` (`BACKENDS`:
+   i3/sway/hyprland/niri, для Qtile — нативный `common.py`), `menu.sh` и
+   `calendar.sh` (Wayland-toggle, y-offset `0px` при
+   `wm=sway|hyprland|niri`) — §2.3, §2.5, §2.6.
 6. Клавиши — свои в `~/.config/<wm>/`; канон — §2.1.
 7. Проверить живой `~/.profile` (в репо — `files/profile`): единый список WM,
    Wayland-env без перезаписи заданного `XDG_CURRENT_DESKTOP` (§2.10).
@@ -1393,16 +1119,16 @@ trackball-блоке, нет сабмапов/скретчпада/мыши с �
 | X11 | Wayland-аналог |
 |---|---|
 | picom | композитор WM (встроен) |
-| polybar | waybar (sway, hyprland, niri, §2.5) |
+| polybar | waybar — дефолт для Wayland-WM (sway, hyprland, niri; исключение qtile — встроенный бар, §2.5) |
 | dunst | работает и в Wayland через D-Bus; mako/swaync — опция |
 | clipmenu | cliphist + wl-clipboard (`clipboard.sh`) |
 | xdotool (мышь) | `hyprctl`/`ydotool` (ограниченно); `W-Home` не переносится |
 | xkill (`C-A-Delete`) | `W-S-q` / `kill` в sway; закрытие средствами WM |
 | kblock (`W-S-Pause`) | только X11; в Wayland не биндится |
-| feh (обои) | swaybg через `setbg.sh` (sway, hyprland, niri, §2.6), hyprpaper, обои qtile |
+| feh (обои) | swaybg через `setbg.sh` (sway, hyprland, niri, §2.6), обои qtile; `hyprpaper` — неиспользуемая альтернатива (не стоит) |
 | xbindkeys | биндинги WM (`keys.conf`) |
-| i3lock | swaylock: обои из кэша (PNG/JPEG берёт напрямую) или `-c 000000`; `magick` для jpeg/webp — только в X11-ветке i3lock (§2.3) |
-| redshift | gammastep / hyprsunset |
+| i3lock | swaylock: обои из кэша (PNG/JPEG напрямую) или `-c 000000`; `magick` для jpeg/webp — только X11-ветка i3lock (§2.3) |
+| redshift | gammastep; `hyprsunset` — неиспользуемая альтернатива (не стоит) |
 | xinput (мышь) | sway: `input <identifier>` (§2.9); niri: `input { trackball { … } }` (без per-device match); qtile: `wl_input_rules` |
 
 ## 6. Подводные камни
@@ -1443,8 +1169,8 @@ trackball-блоке, нет сабмапов/скретчпада/мыши с �
 ## 7. Критерии приёмки
 
 Список ниже — критерии live-приёмки любой WM; чекбоксы — шаблон для будущих
-WM, не постфактум-отметки. Статус: Sway, Hyprland и Niri приняты (§7.1–§7.3);
-ограничения — там же.
+WM, не постфактум-отметки. Единый статус: **Sway, Hyprland и Niri приняты**;
+уникальные доказательства и ограничения — §7.1–§7.3.
 
 - [ ] другие сессии и WM не затронуты: qtile X11, qtile Wayland, i3, openbox,
       sway, hyprland, niri (и любая ранее добавленная WM);
@@ -1469,92 +1195,64 @@ WM, не постфактум-отметки. Статус: Sway, Hyprland и Ni
 
 ### 7.1 sway: итоги живой приёмки
 
-Живая сессия проверена, результат принят пользователем — статус: принято.
-Канон — §2.2, §2.5, §2.6, §2.8, §2.9, §3.4; общий чек-лист — §7; шаги отката
-кастомного `taskbar.py` — §2.5. Ограничения (не требуют «доделать ради
-паритета»): панель — §2.5, скорость скролла Qtile W 0.37.1 — §2.9.
-
-Уникальные live-проверки sway: `sway -C -c ~/.config/sway/config` rc0,
-`swaymsg` отвечает; бар по скриншоту — 25 px, разделители 16 px с отступами,
-подчёркивания 85 % с зазорами, центр taskbar в свободном промежутке,
-`tooltip:false`, шрифт 12 px, один waybar без CSS-ошибок в `/tmp/waybar.log`,
-клики всех модулей, `%S` тикает, трей SNI справа. `taskbar.py`: одиночное окно,
-2+ и скрытые вкладки tabbed/stacking видны и кликабельны, клик по неактивному →
-фокус, по активному → предыдущее MRU (одиночный — no-op), скретчпад исключён,
-плавающие включены, Unicode/`<&>`/длинные имена, 11+ окон → overflow `+2` и его
-клик, reload waybar, синглтон вотчера, без ошибок в `/tmp/waybar*.log`.
-`custom/ws-0..9` (`wsbar.py` + `slot-cat.sh`, сигналы слотов 13..22): urgent из
-JSON `get_workspaces` (SWAYSOCK, фолбэк `swaymsg`) сбрасывается при фокусе,
-клик по активному — на предыдущий. LightDM: `XDG_SESSION_TYPE=wayland`,
-`XDG_CURRENT_DESKTOP=sway`, `xdg-desktop-portal-wlr`; обои — случайные на старте
-(`setbg.sh`) + `W-C-b`, один `swaybg` (`/tmp/swaybg.log`), lock — `swaylock` с
-обоями из кэша (фолбэк `-c 000000`), `clip-mirror` активен,
-`clipboard.sh`/cliphist работает, `clipmenud` нет, трекбол сверен по
-`swaymsg -t get_inputs`, режимы resize/gaps,
-scratchpad, XWayland/Qt/Firefox, dunst/polkit, `swayidle`, эффекты и анимации
-(не ставятся); остальное — по общему списку §7.
+Уникальные live-доказательства: `sway -C -c ~/.config/sway/config` rc0,
+`swaymsg` отвечает; бар 25 px, разделители 16 px, подчёркивания 85 %,
+`tooltip:false`, 12 px, клики всех модулей, `%S`, трей SNI, без CSS-ошибок;
+`taskbar.py` — скрытые вкладки tabbed/stacking, MRU-клик, 11+ окон → overflow
+`+2`, синглтон вотчера; `custom/ws-0..9` — urgent из `get_workspaces` со сбросом
+при фокусе, клик по активному — на предыдущий; LightDM
+(`XDG_CURRENT_DESKTOP=sway`, `xdg-desktop-portal-wlr`), один `swaybg`,
+`swaylock` с обоями из кэша, `clip-mirror`/cliphist, трекбол по
+`swaymsg -t get_inputs` (прочие проверки: `W-r` reload waybar, `/tmp/waybar*.log`
+без ошибок конфига/CSS, `clipmenud` в sway отсутствует, клик по единственному
+окну / MRU no-op, Unicode/`<&>` и длинные имена в `format_title`, активный
+`clipboard.sh` на `W-c`; ограничение скорости скролла в Qtile W — §2.9).
+Ограничения: панель — §2.5. Канон — §3.4, откат `taskbar.py` — §2.5; прочее — §7.
 
 ### 7.2 hyprland: итоги живой приёмки
 
-Живая сессия проверена, результат принят пользователем — статус: принято.
-Версии, Lua-only конфиг, session-файл/бэдж и env — §1, §2.10; портал — §4.1;
-детали конфига — §3.5, канон клавиш — §2.1, скрипты — §2.3, §4.3; панель и
-вотчеры — §2.5; сервисы/окружение/буфер — §2.6, §2.8. Ограничения панели —
-§2.5; iGPU HD 610: blur/glow выключены, анимации/fade отключены (§3.5).
-Остальные WM проверены статическим паритетом и живой регрессией без изменений.
+Lua-only конфиг и детали — §3.5, env/сервисы — §2.6, §2.8, §2.10; портал —
+§4.1. Ограничения: панель — §2.5; iGPU HD 610 — blur/glow, анимации/fade
+выключены (§3.5). Остальные WM проверены статическим паритетом и живой
+регрессией без изменений.
 
 ### 7.3 niri: итоги живой приёмки
 
-Живая сессия `Wayland • Niri • Waybar` проверена, результат принят
-пользователем — статус: принято. Конфиг и вотчер — §3.6, клавиши — §2.1
-и `wm-keys.md`, панель — §2.5, трекбол/скролл — §2.9, env — §2.10.
-Живые проверки:
-режимы niri/max и правила 1/2/3 окна, ручные правки не перезаписываются,
-закрытие окна, плавающие, табы, overview и его зум с сохранением между
-входами, сигналы 12 (zoom) и 10 (layout), `wsbar.py`/`taskbar.py` с прямым
-бэкендом `NIRI_SOCKET` через `niri_ipc.py` (фолбэк `niri msg`), скрытый
-#11, карта приложений §2.2 без `open-maximized`, трекбол и русская раскладка,
-XWayland-приложения через `xwayland-satellite`. Остальные WM проверены
-статическим паритетом и живой регрессией без изменений.
+Конфиг и вотчер — §3.6, клавиши — §2.1 и `wm-keys.md`, панель — §2.5,
+трекбол — §2.9, env — §2.10. Живые доказательства: режимы niri/max и правила
+1/2/3 окна, ручные правки не перезаписываются, закрытие, плавающие, табы,
+overview с зумом между входами, сигналы 12/10, `wsbar.py`/`taskbar.py` на
+`NIRI_SOCKET` (фолбэк `niri msg`), скрытый #11, карта приложений без
+`open-maximized`, трекбол/русская раскладка, `xwayland-satellite`.
 
-Обновлённые вотчер/рантайм и скрипты повторно проверены live на тестовом ws4:
-niri 1/2/3 окна, закрытие среднего/активного тайла, перенос окна из другого
-стола и обратно с половинными ширинами + nudge viewport и точным фокусом,
-niri↔max toggle вместе с восстановлением `modes.json`/`workspaces.kdl`,
-открытие/закрытие в max, одиночное окно max↔niri, fullscreen
-(вход/закрытие соседа/выход без перехода в manual), `cycle-window.sh`; фокус
-возвращён на рабочий стол пользователя; 18/18 PASS. Дополнительно —
-синтетические проверки устойчивости (реконнект/таймауты/ручные колонки/
-fullscreen/ctl).
-Плавающий диалог `pinentry-gtk` проверен live в Niri (`is_floating=true`,
-~428×129, фокус возвращён на рабочий стол); для Sway/Hyprland/i3 проведена
-только валидация синтаксиса (без live-запуска).
+Повторный live-прогон вотчера (ws4): 1/2/3 окна, закрытие тайла, перенос окна
+между столами с nudge viewport, niri↔max с `modes.json`/`workspaces.kdl`,
+fullscreen, `cycle-window.sh` — 18/18 PASS; плюс синтетические проверки
+реконнекта/таймаутов/ctl. `pinentry-gtk` проверен live **только в Niri**
+(`is_floating=true`, ~428×129); для Sway/Hyprland/i3 — только синтаксис.
 
-Живая проверка (2026-12-30, сессии пользователя): единый floating toggle
-`W-S-f` и клик ``, 75% по центру для Terminator и тайловых окон, виджет ``
-и бейдж WM в барах; в Niri обнаружены и исправлены сдвиг viewport и
-нормализация колонок при переходе тайла во floating и обратно (в т.ч. 3→2 и
-4→3 колонки, сохранение фокуса на плавающем окне, §3.6). Дополнительные live-
-проверки 2026-12-30: частые повторы `W-S-f` (8×/0.18 с) сохраняют ширины 955
-и viewport при 2/3/4 окнах, max↔niri с плавающим фокусом и переходах 3→2/4→3.
+Проверки 2026-12-30: единый toggle `W-S-f`/клик `` (75% по центру) и бейдж WM;
+исправлены сдвиг viewport и нормализация колонок при tile→floating→tile (3→2,
+4→3, фокус на плавающем окне, §3.6); частые повторы `W-S-f` (8×/0.18 с)
+сохраняют ширины 955 и viewport при 2/3/4 окнах; max↔niri с плавающим фокусом
+и переходами 3→2/4→3. Остальные WM — статический паритет и живая регрессия.
 
 ## 8. Уроки: добавление WM
 
-Ниже — чек-лист, чтобы не повторить главную ошибку первого захода со sway:
-«готово» по статике/фейкам без живой сверки с эталоном i3/qtile. Готовность
-определяется живой сессией (§8.1).
+Главная ошибка первого захода со sway — «готово» по статике без живой сверки с
+эталоном i3/qtile; готовность определяется живой сессией (§8.1).
 
 ### 8.1 Готовность
 
 Новая WM не готова, пока живая сессия не сравнена с эталоном по скриншотам,
-замерам и поведению. Проверять реальные приложения (GTK, Qt, XWayland, native
-Wayland), русскую и английскую раскладки, клавиши, rofi, обе панели, urgent,
-плавающие/tabbed/stacking окна и трекбол. Статический паритет и ревью — не
-приёмка; docs обновлять по фактам после live-прогона.
+замерам и поведению: реальные приложения (GTK, Qt, XWayland, native Wayland),
+русская/английская раскладки, клавиши, rofi, панели, urgent,
+плавающие/tabbed/stacking, трекбол. Статический паритет и ревью — не приёмка;
+docs обновлять по фактам после live-прогона.
 
 ### 8.2 Конкретные грабли
 
-Уникальные правила, которые не дублируются в разделах выше:
+Правила, не дублирующиеся в разделах выше:
 
 - Шрифты/масштаб X11 и Wayland: `font pango:Sans 7`, waybar 12 px, rofi 11,
   terminator 10; масштаб 1.0 в обеих сессиях, `WINIT_X11_SCALE_FACTOR` не
@@ -1562,26 +1260,18 @@ Wayland), русскую и английскую раскладки, клави�
 - Горячий путь панели (прямые IPC/сокеты, coalescing `recv`, per-slot запись и
   сигналы, debounce, `/proc`-скан, `slot-cat.sh` без `cat`/Python) — канон §2.5;
   мерить до/после, не меняя поведения.
-- Одна матрица клавиш — `wm-keys.md`; здесь только инварианты и отличия
-  (§2.1), идеи по WM — `wm-ideas.md`.
-- Остальное (keysym/токены `layout toggle`, `--to-code`, `all-outputs`,
-  rofi/y-offset, трекбол, `workspace_rule`, `resolve_binds_by_sym`, multipart
-  KDL, `open-maximized`, оверлей курсора) — канон §2.1, §2.5, §2.9,
-  §3.4–§3.6, §6.
 
 ### 8.3 Процесс
 
-- Процесс (один адаптер `wm.sh`, аддитивные правки общих скриптов, независимое
-  ревью и живая приёмка) — канон §2.0, §2.3, §4.3, §7, §8.1; X11-ветки и
-  `70-trackball.conf` не переписывать (§2.9).
-- Аудит/поиск ссылок и дублей — по явному списку файлов/каталогов, не
-  рекурсивным `grep -R` по всему `~/.config` (большое дерево и симлинки —
-  риск зависания).
-- Разовые тесты (вроде файла вотчера Niri) после приёмки удаляем: в дереве
-  конфигов их не держим; модульные тесты `evdev-remap` живут в
-  `config/evdev-remap/tests`.
-- Проверять `check.sh`, `-C`/валидаторы конфигов, скриншоты и замеры;
-  слепок `~/tmp/archlinux` — только по отдельной явной команде (§1).
+- Один адаптер `wm.sh`, аддитивные правки общих скриптов, независимое ревью и
+  живая приёмка (§2.0, §2.3, §4.3, §7); X11-ветки и `70-trackball.conf` не
+  переписывать (§2.9).
+- Аудит/поиск ссылок — по явному списку файлов/каталогов, не рекурсивным
+  `grep -R` по всему `~/.config` (симлинки — риск зависания); разовые тесты
+  после приёмки удалять (модульные тесты `evdev-remap` — в
+  `config/evdev-remap/tests`).
+- Проверять `check.sh`, `-C`/валидаторы, скриншоты и замеры; слепок
+  `~/tmp/archlinux` — только по явной команде (§1).
 
 ## 9. Шаблон запроса для новой сессии
 

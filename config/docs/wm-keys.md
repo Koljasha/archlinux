@@ -129,7 +129,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 
 | Действие | Sway | i3 | Hyprland | Qtile | Niri | Openbox |
 |---|---|---|---|---|---|---|
-| `W` + перетаскивание: move/resize | floating_modifier | floating_modifier | mouse:272/273 | Drag Button1/3 | — | `A-Left`/`A-Right` |
+| `W` + перетаскивание: move/resize | floating_modifier | floating_modifier | mouse:272/273 | Drag Button1/3 | нативные `W-LMB` move / `W-RMB` resize (Niri `Mod=Super`; с `Ctrl`, §2.9) | `A-Left`/`A-Right` |
 | Мышь с клавиатуры | — | `W-Home` | — | `W-Home` (X11) | — | — |
 | `A-Up`/`A-Down` — столы (мышь) | — | — | — | — | — | prev/next |
 
@@ -138,18 +138,13 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 Канон биндингов, шага ресайза, X11/Wayland-ветвлений и `x11_only()` —
 `wm-parity.md` §2.1, §3.1, §5; ниже — только то, что в таблице не вмещается.
 
-- `W-S-f` (и клик `` в баре): единый floating toggle (§2.1.2 `wm-parity.md`) —
-  тайловое окно получает 75% полного монитора по центру, плавающее возвращается
-  в tiling (в Niri ширина/вьюпорт нормализуются до целевой; в остальных WM —
-  обычный tiling-toggle); pinentry/калькулятор/скриншоты/flameshot/ueberzugpp_*
-  сохраняют нативный размер. `Ctrl`/`Shift` не участвуют: `W-Ctrl-ЛКМ` — хорда
-  ресайза `evdev-remap` (§2.9).
+- `W-S-f` (и клик `` в баре): единый floating toggle — 75% полного монитора
+  по центру с исключениями (канон — `wm-parity.md` §2.1.2, виджет — §2.5.1).
+  `W-S-f` = Super+Shift+f (`Shift` участвует), `Ctrl` не участвует:
+  `Super+Ctrl+ЛКМ` — отдельная хорда ресайза `evdev-remap` (§2.9).
 - `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
   `layout.next()`, Niri — `cycle-window.sh next` по окнам стола, Openbox —
   `NextWindow`.
 - Сабмапы: Sway/i3 — `mode`, Hyprland — `submap`, Qtile — `KeyChord`, у Niri нет.
-- Qtile `(X11)` = `x11_only()`; `W-d` не помечен `x11_only()`, хотя dmenu — X11-приложение.
 - Openbox: `W-F1…F4` — столы, не голос; `A-S-Up`/`A-S-Down` мышью не биндятся
   (конфликт с `A-Shift`, в `mouse.xml` закомментированы).
-- Niri: `W-minus`/`W-equal` с `repeat=false` — один шаг масштаба на нажатие,
-  без автоповтора при удержании.
