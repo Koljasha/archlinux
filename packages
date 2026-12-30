@@ -1833,7 +1833,6 @@ main() {
         done
 
         # /usr/local/bin
-        install_root_file files/apps/terminator /usr/local/bin/terminator 0755
         install_root_file files/apps/feh /usr/local/bin/feh 0755
 
         # приложения и кэш mime
