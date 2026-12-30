@@ -110,10 +110,45 @@ desktop widgets; niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel. Св�
 1. **Заголовок и кнопки окна только в плавающем режиме** на тайлинговых WM:
    у тайловых окон декораций/строки заголовка нет, у плавающих — есть заголовок
    и кнопки управления.
+   Scope: Hyprland + Niri (Sway/X11/Qtile Wayland не рассматриваем).
+   - **Hyprland 0.57.2**: реально, низкая-средняя сложность; родных titlebar нет.
+     Официальный `hyprbars` (hyprland-plugins, совместим с 0.57.2; AUR
+     `hyprland-plugin-hyprbars 0.57.2-4.1`), Lua
+     `hl.plugin.hyprbars.add_button(...)`. Только floating — `hyprbars:no_bar` с
+     `match = { float = false }`; close/fullscreen есть, отдельного
+     minimize-dispatcher нет (эмуляция: спец-WS/скрыть, или без кнопки).
+     Зависимость от плагина/обновлений; нативный `hl.decoration.register`
+     в 0.57.2 отсутствует.
+   - **Niri 26.12**: штатно практически нет: серверных titlebar нет
+     (`xdg-decoration` — рамка/фокус-кольцо, `prefer-no-csd` не создаёт заголовок,
+     CSD остаются у приложений, нельзя «только floating»), плагинного API нет.
+     Layer-shell overlay по IPC — хрупкий отдельный проект (слои не привязаны
+     к окну, z-order/перетаскивание/кнопки эмулировать; minimize в Niri нет) —
+     высокая трудоёмкость/нерентабельно.
 2. **Поведение кнопки плавающего окна на барах — на все окна**: изменить действие
    виджета `` так, чтобы оно применялось не только к активному окну, а ко всем
    окнам (обсудить точную семантику: переключать/центрировать/75% все окна или
    все окна текущего стола).
+   Scope: i3, Sway, Hyprland, Qtile, Niri (Openbox исключён — нет тайлинга);
+   `W-S-f` остаётся только активное окно. Реально во всех пяти, без блокеров:
+   - **i3/Sway** — низкая-средняя: `get_tree`, criteria floating/resize/move absolute/focus.
+   - **Qtile** — низкая: `group.windows`, `win.floating`, `float_x/y`,
+     `width/height`/`place`, `bring_to_front/focus`.
+   - **Hyprland 0.57.2** — средняя: `hyprctl clients -j`; Lua
+     `hl.dsp.window.float/resize/move/alter_zorder(top)/focus`; fullscreen
+     пропускать; `hyprctl dispatch` принимает Lua-выражения.
+   - **Niri 26.12** — выше средней: `niri msg -j windows/workspaces`;
+     `move-window-to-floating/-tiling --id`, `set-window-width/height --id`,
+     `move-floating-window --id -x -y`; явного raise нет — фокус снизу вверх,
+     активное последним; сложность — интеграция с `layout-watch`, viewport/
+     normalization/nudge/сигналы.
+   Семантика: второй клик возвращает тайлинг (помнить исходно тайловые vs все
+   floating→tiled); спецокна (`pinentry`, калькулятор, screenshot,
+   `ueberzugpp_*`), fullscreen/scratchpad; 75% `1440×810` при полях 240/135 —
+   шаг лесенки для 2/3/больше, при N>3 уменьшать шаг/размер; активное сверху
+   однократно при нажатии или динамически при смене фокуса (последнее сильно
+   сложнее — события WM). Итог: средняя сложность, основная доля — Niri-вотчер
+   и семантика.
 
 ## Что будет стоить переход
 
