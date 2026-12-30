@@ -140,7 +140,8 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 
 - `W-S-f` (и клик `` в баре): единый floating toggle (§2.1.2 `wm-parity.md`) —
   тайловое окно получает 75% полного монитора по центру, плавающее возвращается
-  в tiling без ресайза; pinentry/калькулятор/скриншоты/flameshot/ueberzugpp_*
+  в tiling (в Niri ширина/вьюпорт нормализуются до целевой; в остальных WM —
+  обычный tiling-toggle); pinentry/калькулятор/скриншоты/flameshot/ueberzugpp_*
   сохраняют нативный размер. `Ctrl`/`Shift` не участвуют: `W-Ctrl-ЛКМ` — хорда
   ресайза `evdev-remap` (§2.9).
 - `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
