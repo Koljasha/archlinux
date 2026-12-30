@@ -15,6 +15,7 @@
     "custom/singbox",
     "custom/updates",
     "clock",
+    "custom/wm",
     "tray"
   ],
 
@@ -32,6 +33,7 @@
   "modules-left": [
     "custom/menu",
     "custom/layout",
+    "custom/float",
     "custom/workspaces",
     "hyprland/submap",
     "custom/ws-0",
@@ -56,6 +58,20 @@
     "signal": 10,
     "format": "{}  ",
     "on-click": "/home/koljasha/.config/waybar/layout.sh click hyprland",
+    "tooltip": false
+  },
+
+  // Плавающее окно: клик вызывает общий скрипт для Hyprland.
+  "custom/float": {
+    "on-click": "~/.config/scripts/toggle-floating.py hyprland"
+  },
+
+  // Бейдж WM: иконка Hyprland (переопределяет путь из base.jsonc).
+  "custom/wm": {
+    "image-path": "/home/koljasha/.config/waybar/icons/wm/hyprland_badge-symbolic.svg",
+    "icon-size": 13,
+    "format": "{}",
+    "interval": 3600,
     "tooltip": false
   },
 

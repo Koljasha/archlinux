@@ -17,6 +17,7 @@
   "modules-left": [
     "custom/menu",
     "custom/layout",
+    "custom/float",
     "custom/workspaces",
     "custom/zoom",
     "custom/ws-0",
@@ -44,6 +45,7 @@
     "custom/singbox",
     "custom/updates",
     "clock",
+    "custom/wm",
     "tray"
   ],
 
@@ -63,6 +65,20 @@
     "signal": 10,
     "format": "{}  ",
     "on-click": "/home/koljasha/.config/waybar/layout.sh click niri",
+    "tooltip": false
+  },
+
+  // Плавающее окно: клик вызывает общий скрипт для Niri.
+  "custom/float": {
+    "on-click": "~/.config/scripts/toggle-floating.py niri"
+  },
+
+  // Бейдж WM: иконка Niri (переопределяет путь из base.jsonc).
+  "custom/wm": {
+    "image-path": "/home/koljasha/.config/waybar/icons/wm/niri_badge-symbolic.svg",
+    "icon-size": 13,
+    "format": "{}",
+    "interval": 3600,
     "tooltip": false
   },
 

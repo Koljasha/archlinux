@@ -45,6 +45,7 @@
     "custom/singbox",
     "custom/updates",
     "clock",
+    "custom/wm",
     "tray"
   ],
 
@@ -59,6 +60,14 @@
   // Формат/интервал общие; иконку, сигнал и on-click задают точки входа через
   // ~/.config/waybar/layout.sh (WM-логика — в ~/.config/sway/ и ~/.config/hypr/).
   "custom/layout": {
+    "interval": 3600,
+    "format": "{}  ",
+    "tooltip": false
+  },
+
+  // Плавающее окно: общая иконка (U+F0C5); on-click с WM задают точки входа.
+  "custom/float": {
+    "exec": "printf ''",
     "interval": 3600,
     "format": "{}  ",
     "tooltip": false
@@ -265,6 +274,16 @@
     "interval": 1,
     "locale": "ru_RU.UTF-8",
     "on-click": "~/.config/scripts/calendar.sh",
+    "tooltip": false
+  },
+
+  // Бейдж WM: иконка 13 px; путь задаётся точкой входа (по умолчанию sway).
+  // Оформление — как у часов (#custom-wm в style.css).
+  "custom/wm": {
+    "image-path": "/home/koljasha/.config/waybar/icons/wm/sway_badge-symbolic.svg",
+    "icon-size": 13,
+    "format": "{}",
+    "interval": 3600,
     "tooltip": false
   },
 

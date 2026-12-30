@@ -7,7 +7,7 @@ import threading
 import time
 from typing import ClassVar
 
-from common import IS_WAYLAND, colors, scripts
+from common import IS_WAYLAND, colors, scripts, toggle_floating_uniform_now
 from libqtile import bar, qtile, widget
 
 ######### Панели #########
@@ -242,7 +242,7 @@ my_bar = bar.Bar(
         widget.Spacer(length=5),
         widget.TextBox(
             fmt=f"<span color='{colors['red']}'></span> {{}}",
-            mouse_callbacks={"Button1": lambda: qtile.spawn(f"{scripts['menu']}")},
+            mouse_callbacks={"Button1": lambda: qtile.spawn(f"{scripts['menu']}")},  # ty: ignore[missing-union-attribute]
             padding=1,
         ),
         widget.Sep(padding=3),
@@ -250,10 +250,17 @@ my_bar = bar.Bar(
         widget.Sep(padding=3),
         widget.Spacer(length=5),
         widget.TextBox(
+            fmt=f"<span color='{colors['yellow']}'></span>",
+            mouse_callbacks={"Button1": lambda: toggle_floating_uniform_now(qtile)},
+            padding=1,
+        ),
+        widget.Sep(padding=1),
+        widget.Spacer(length=5),
+        widget.TextBox(
             fmt=f"<span color='{colors['yellow']}'></span> {{}}",
             mouse_callbacks={
-                "Button1": lambda: qtile.spawn(f"{scripts['workspaces']} change"),
-                "Button3": lambda: qtile.spawn(f"{scripts['workspaces']} move"),
+                "Button1": lambda: qtile.spawn(f"{scripts['workspaces']} change"),  # ty: ignore[missing-union-attribute]
+                "Button3": lambda: qtile.spawn(f"{scripts['workspaces']} move"),  # ty: ignore[missing-union-attribute]
             },
             padding=1,
         ),
@@ -296,10 +303,10 @@ my_bar = bar.Bar(
             # быстрее 0.5 с (раньше был форк volume.sh каждые 0.1 с).
             update_interval=0.25,
             mouse_callbacks={
-                "Button1": lambda: qtile.spawn("pactl set-sink-mute 0 toggle"),
-                "Button3": lambda: qtile.spawn(f"{scripts['volume']} change"),
-                "Button4": lambda: qtile.spawn("pactl set-sink-volume 0 +2%"),
-                "Button5": lambda: qtile.spawn("pactl set-sink-volume 0 -2%"),
+                "Button1": lambda: qtile.spawn("pactl set-sink-mute 0 toggle"),  # ty: ignore[missing-union-attribute]
+                "Button3": lambda: qtile.spawn(f"{scripts['volume']} change"),  # ty: ignore[missing-union-attribute]
+                "Button4": lambda: qtile.spawn("pactl set-sink-volume 0 +2%"),  # ty: ignore[missing-union-attribute]
+                "Button5": lambda: qtile.spawn("pactl set-sink-volume 0 -2%"),  # ty: ignore[missing-union-attribute]
             },
             fmt=f"<span color='{colors['yellow']}'></span> {{}}",
             padding=3,
@@ -330,7 +337,7 @@ my_bar = bar.Bar(
                 subprocess.check_output([scripts["memory"], "compact"]).decode("utf-8").strip()
             ),
             update_interval=2,
-            mouse_callbacks={"Button1": lambda: qtile.spawn("terminator -x htop")},
+            mouse_callbacks={"Button1": lambda: qtile.spawn("terminator -x htop")},  # ty: ignore[missing-union-attribute]
             fmt=f"<span color='{colors['yellow']}'></span> {{}}",
             padding=1,
         ),
@@ -340,7 +347,7 @@ my_bar = bar.Bar(
             visible_on_warn=False,
             warn_space=10,
             update_interval=10,
-            mouse_callbacks={"Button1": lambda: qtile.spawn("terminator -x ncdu")},
+            mouse_callbacks={"Button1": lambda: qtile.spawn("terminator -x ncdu")},  # ty: ignore[missing-union-attribute]
             fmt=f"<span color='{colors['yellow']}'></span> {{}}",
             padding=1,
         ),
@@ -374,9 +381,15 @@ my_bar = bar.Bar(
         widget.Sep(padding=5),
         widget.Clock(
             format="%A %Y-%m-%d %H:%M:%S",
-            mouse_callbacks={"Button1": lambda: qtile.spawn(scripts["calendar"])},
+            mouse_callbacks={"Button1": lambda: qtile.spawn(scripts["calendar"])},  # ty: ignore[missing-union-attribute]
             fmt=" {}",
             padding=1,
+        ),
+        widget.Sep(padding=5),
+        widget.Image(
+            filename="/home/koljasha/.config/qtile/icons/wm/qtile_badge-symbolic.svg",
+            scale=True,
+            margin=6,
         ),
         widget.Sep(padding=5),
         widget.StatusNotifier() if IS_WAYLAND else widget.Systray(padding=1),

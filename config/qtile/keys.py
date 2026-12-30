@@ -13,6 +13,7 @@ from common import (
     move_next_group,
     move_prev_group,
     scripts,
+    toggle_floating_uniform,
     toggle_minimize,
     x11_only,
 )
@@ -235,7 +236,7 @@ keys = [
     ######### Раскладки #########
     Key([mod], "w", lazy.next_layout(), desc="Переключить раскладку"),
     Key([mod], "e", lazy.layout.toggle_split(), desc="Переключить split/unsplit стека"),
-    Key([mod, "shift"], "f", lazy.window.toggle_floating(), desc="Переключить плавающий режим"),
+    Key([mod, "shift"], "f", toggle_floating_uniform(), desc="Переключить плавающий режим"),
     Key(
         [mod, "control"],
         "f",

@@ -149,7 +149,7 @@ hl.bind(mod .. " + SHIFT + W", hl.dsp.exec_cmd(cfg .. "/layout-cycle.sh toggle-p
 -- W-e: нативная группа/tabs; в sway W-S-w был split v, W-e — ориентация сплита.
 -- В группе W-Up/K и W-Down/J переключают вкладки (см. vertical_focus).
 hl.bind(mod .. " + E", hl.dsp.group.toggle())
-hl.bind(mod .. " + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mod .. " + SHIFT + F", hl.dsp.exec_cmd(S .. "/toggle-floating.py hyprland"))
 hl.bind(mod .. " + CONTROL + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 
 -- W-S-space: сабмап ресайза (аналог sway mode "  ").

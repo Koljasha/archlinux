@@ -43,15 +43,25 @@ place("gvncviewer", "^[Gg]vncviewer$",       "10")
 place("chrome",     "^google[-]chrome$|^Google[-]chrome$", "10")
 
 -- Плавающие окна (было for_window … floating enable).
-local function float(name, class)
-    hl.window_rule({
+local function float(name, class, extra)
+    local rule = {
         name  = "float-" .. name,
         match = { class = class },
         float = true,
-    })
+    }
+    if extra then
+        for k, v in pairs(extra) do
+            rule[k] = v
+        end
+    end
+    hl.window_rule(rule)
 end
 
-float("terminator",       "^[Tt]erminator$")
+-- Terminator: 75% монитора по центру (1920×1080 → 1440×810 при 240,135).
+float("terminator", "^[Tt]erminator$", {
+    size = "monitor_w*0.75 monitor_h*0.75",
+    move = "(monitor_w-window_w)/2 (monitor_h-window_h)/2",
+})
 float("gnome-screenshot", "^Gnome[-]screenshot$")
 float("calculator",       "^org[.]gnome[.]Calculator$|^gnome[-]calculator$")
 -- Диалог GnuPG pinentry (pinentry-gtk / Pinentry-gtk)

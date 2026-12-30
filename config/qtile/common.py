@@ -6,7 +6,7 @@ import random
 import re
 from pathlib import Path
 
-from libqtile import qtile
+from libqtile import hook, qtile
 from libqtile.lazy import lazy
 
 mod = "mod4"
@@ -263,3 +263,112 @@ def toggle_minimize(qtile):
     for window in qtile.current_group.windows:
         if hasattr(window, "toggle_minimize"):
             window.toggle_minimize()
+
+
+#
+# Плавающие окна: 75% полного монитора по центру (аналог toggle-floating.py).
+#
+
+FLOAT_SCALE = 0.75
+_EXCLUDE_PATTERNS = (
+    re.compile(r"^pinentry([-].*)?$", re.IGNORECASE),
+    re.compile(r"^(gnome[-]?calculator|org\.gnome\.Calculator)$", re.IGNORECASE),
+    re.compile(r"^(gnome[-]?screenshot|org\.gnome\.Screenshot)$", re.IGNORECASE),
+    re.compile(r"^flameshot$", re.IGNORECASE),
+    re.compile(r"^ueberzugpp_.*$", re.IGNORECASE),
+)
+_TERMINATOR_CLASS = re.compile(r"^(Terminator|terminator)$", re.IGNORECASE)
+
+
+def _is_excluded(identifiers):
+    """True, если окно попадает под список исключений нативного размера."""
+    return any(pattern.search(value) for value in identifiers for pattern in _EXCLUDE_PATTERNS)
+
+
+def _window_identifiers(window):
+    """Собрать идентификаторы окна (class/instance/title) для фильтров."""
+    result = []
+    try:
+        wm_class = window.get_wm_class()
+    except (AttributeError, TypeError):
+        wm_class = None
+    if isinstance(wm_class, (list, tuple)):
+        result.extend(item for item in wm_class if isinstance(item, str))
+    try:
+        info = window.info()
+    except (AttributeError, TypeError):
+        info = {}
+    if isinstance(info, dict) and isinstance(info.get("name"), str):
+        result.append(info["name"])
+    return result
+
+
+def _window_screen(window, qtile_obj):
+    """Экран окна (или текущий), на котором центрировать плавающее окно."""
+    group = getattr(window, "group", None)
+    screen = getattr(group, "screen", None) if group is not None else None
+    return screen if screen is not None else qtile_obj.current_screen
+
+
+def _border_width(window, qtile_obj):
+    """Толщина рамки плавающего окна (в X11 задаётся floating_layout)."""
+    border = getattr(window, "borderwidth", None)
+    if isinstance(border, int):
+        return border
+    try:
+        return int(qtile_obj.config.floating_layout.border_width)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
+def _float_uniform(window, qtile_obj):
+    """Развернуть плавающее окно до 75% полного монитора по центру."""
+    screen = _window_screen(window, qtile_obj)
+    if screen is None:
+        return
+    border = _border_width(window, qtile_obj)
+    outer_w = round(FLOAT_SCALE * screen.width)
+    outer_h = round(FLOAT_SCALE * screen.height)
+    inner_w = max(1, outer_w - 2 * border)
+    inner_h = max(1, outer_h - 2 * border)
+    window.set_size_floating(inner_w, inner_h)
+    window.set_position_floating(
+        screen.x + (screen.width - outer_w) // 2,
+        screen.y + (screen.height - outer_h) // 2,
+    )
+
+
+def toggle_floating_uniform_now(qtile):
+    """Переключить плавающий режим с центрированием 75% монитора (кроме исключений)."""
+    window = qtile.current_window
+    if window is None:
+        return
+    if window.floating:
+        window.disable_floating()
+        return
+    window.toggle_floating()
+    if not _is_excluded(_window_identifiers(window)):
+        _float_uniform(window, qtile)
+
+
+@lazy.function
+def toggle_floating_uniform(qtile):
+    """Lazy-обёртка для биндинга клавиши."""
+    toggle_floating_uniform_now(qtile)
+
+
+@hook.subscribe.client_managed
+def float_terminator_uniform(window):
+    """Новые окна Terminator: сразу 75% полного монитора по центру."""
+    try:
+        identifiers = _window_identifiers(window)
+        if _is_excluded(identifiers) or not any(
+            _TERMINATOR_CLASS.fullmatch(value) for value in identifiers if isinstance(value, str)
+        ):
+            return
+        qtile_obj = getattr(window, "qtile", None) or qtile
+        if not window.floating:
+            window.enable_floating()
+        _float_uniform(window, qtile_obj)
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        pass

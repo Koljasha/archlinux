@@ -16,6 +16,7 @@
     "custom/singbox",
     "custom/updates",
     "clock",
+    "custom/wm",
     "tray"
   ],
 
@@ -33,6 +34,7 @@
   "modules-left": [
     "custom/menu",
     "custom/layout",
+    "custom/float",
     "custom/workspaces",
     "sway/mode",
     "custom/ws-0",
@@ -56,6 +58,20 @@
     "signal": 10,
     "format": "{}  ",
     "on-click": "/home/koljasha/.config/waybar/layout.sh click sway",
+    "tooltip": false
+  },
+
+  // Плавающее окно: клик вызывает общий скрипт для Sway.
+  "custom/float": {
+    "on-click": "~/.config/scripts/toggle-floating.py sway"
+  },
+
+  // Бейдж WM: иконка Sway (переопределяет путь из base.jsonc).
+  "custom/wm": {
+    "image-path": "/home/koljasha/.config/waybar/icons/wm/sway_badge-symbolic.svg",
+    "icon-size": 13,
+    "format": "{}",
+    "interval": 3600,
     "tooltip": false
   },
 
