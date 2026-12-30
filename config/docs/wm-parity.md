@@ -120,8 +120,8 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
   (`W-C-arrows/hjkl`, без сабмапов, рантайм-gaps нет); openbox — инкрементального
   ресайза нет (только мышь и snap-половинами). Отступы — ±5 в режиме
   `W-C-space`. Матрица — `wm-keys.md`.
-- `W-C-f` — fullscreen toggle, `W-S-f` — floating toggle (канон); замены и
-  исключения — §3.3, §3.4 и §5.
+- `W-C-f` — fullscreen toggle, `W-S-f` — единый floating toggle (канон,
+  §2.1.2); замены и исключения — §3.3, §3.4 и §5.
 - **X11-only и `x11_only()`** (канон): в sway X11-only-клавиши не биндятся
   (`W-C-r`, `W-p`, `xkill`, `W-C-m`/`W-S-m`, `W-d`, `W-Home`,
   `kblock`/`W-S-Pause`); у qtile X11-only гейтятся через `x11_only()`, но
@@ -139,9 +139,11 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
   `layout toggle split tabbed`, i3 4.25.1 — `layout toggle tabbed split` (в i3
   `split` первым меняет ориентацию, как `W-e`). stacking выведен из цикла в
   обеих WM, доступен командой `layout stacking`. i3: `W-w` и клик `i3_layout`
-  в `polybar/base.ini` вызывают `i3-msg layout toggle tabbed split`, иконка
-  статична, сигнал 10 не шлётся. Sway: `W-w` и клик — `layout.sh click sway`
-  (`swaymsg layout toggle split tabbed`), иконка обновляется сигналом 10 сразу.
+  в `polybar/base.ini` вызывают `i3-msg layout toggle tabbed split`; иконка
+  динамическая (`~/.config/polybar/i3-layout.sh`, interval 1, опрос — у i3
+  нет IPC-события раскладки), сигнал 10 не шлётся. Sway: `W-w` и клик —
+  `layout.sh click sway` (`swaymsg layout toggle split tabbed`), иконка
+  обновляется сигналом 10 сразу.
   Канон адаптера — `waybar/layout.sh icon|click <wm>` (только
   hyprland|sway|niri), WM-логика — в конфиге WM.
 - У niri `W-w` — `layout.sh click niri` (переключение niri↔max вотчером),
@@ -163,6 +165,45 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
 и отступает от боковых краёв. Floating-окна можно двигать вплотную к краю —
 это норма. Скругление рамок окон — у Hyprland (`decoration.rounding=5`) и Niri
 (`geometry-corner-radius 5`); sway и i3 окна прямоугольные.
+
+### 2.1.2 Единый floating toggle и геометрия Terminator
+
+`W-S-f` и клик по виджету `` в баре вызывают
+`~/.config/scripts/toggle-floating.py <wm>` для i3/sway/hyprland/niri (аргумент
+необязателен — автоопределение WM); в Qtile — нативные функции
+`toggle_floating_uniform_now`/`toggle_floating_uniform` в `common.py`
+(клавиша `W-S-f` и клик по `TextBox`). Поведение единое:
+
+- тайловое окно → floating: неисключённое получает 75% **полного** монитора
+  по центру (на 1920×1080 — 1440×810 при x=240, y=135); уже плавающее →
+  tiling: только переключение, без ресайза;
+- исключения сохраняют естественный размер/позицию: `pinentry*`,
+  `gnome-calculator`/`org.gnome.Calculator`, `gnome-screenshot`/
+  `org.gnome.Screenshot`, `flameshot`, `ueberzugpp_*`; Terminator — обычное
+  окно, не исключение;
+- `Ctrl`/`Shift` в `W-S-f` не участвуют: `W-Ctrl-ЛКМ` — отдельная хорда ресайза
+  от `evdev-remap` (§2.9).
+
+Детали реализаций: i3/sway — поиск фокусного узла в дереве и
+`resize set … px` + `move absolute position`; Sway распознаёт типы
+`con`/`floating_con`; Qtile вычитает `2 * border` из внешних 75% при
+`set_size_floating` (внешняя рамка остаётся 75%), а позицию считает по внешнему
+прямоугольнику; Hyprland — один `hyprctl eval` с Lua-выражением для активного
+окна; Niri — фиксированные px + `TOP_RESERVE=26` (бар 25 + margin 1) относительно
+рабочей области (`x=240`, `y=109` от рабочей области = 135 от монитора).
+Фиксированные px-правила рассчитаны на 1920×1080 (i3 при открытии использует
+`75 ppt`, move — px; Sway и Niri — px).
+
+Terminator плавает по умолчанию во всех тайлинговых WM с той же геометрией
+75% по центру:
+
+| WM | Правило |
+|---|---|
+| i3 | `apps.conf`: `floating enable, resize set 75 ppt 75 ppt, move position 240 px 135 px` |
+| Qtile | хук `client_managed` → `float_terminator_uniform` в `common.py` |
+| Sway | `apps.conf`: `floating enable, resize set 1440 px 810 px, move absolute position 240 px 135 px` |
+| Hyprland | `apps.lua`: `size="monitor_w*0.75 monitor_h*0.75"`, `move="(monitor_w-window_w)/2 (monitor_h-window_h)/2"` |
+| Niri | `apps.kdl`: `open-floating true`, `default-column-width { fixed 1440; }`, `default-window-height { fixed 810; }`, `default-floating-position x=240 y=109` (рабочая область, reserve 26) |
 
 | WM | Бар | Отступы и рамки | Геометрия окна |
 |---|---|---|---|
@@ -263,6 +304,7 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер раскладки (event+control сокеты, `ctl.sock` toggle), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон (`FocusWindow`, кроме `ueberzugpp_*`), nudge viewport (`FocusColumnFirst` → точный `FocusWindow`, фолбэк `FocusColumnLast`) после Max→niri/`ConfigLoaded`, закрытия тайлового окна и возврата окна с другого стола (50 мс затишья / cap 0.5 с); сопоставление action/reload по токенам, отмена фикса при ошибке, 3 с страховка `ConfigLoaded`; устойчивость к ошибкам IPC/записи; §3.6 |
 | `niri_ipc.py`, `hypr_ipc.py`, `sway_ipc.py` | Приватные модули `~/.config/waybar/`: снимки прямо по NIRI_SOCKET / `.socket.sock` / SWAYSOCK i3-ipc; события — `NiriStream`/socket2/`SwayEventStream` (SUBSCRIBE) без дочерних CLI; фолбэки — `niri msg`, `hyprctl -j`, `swaymsg` |
 | `slot-cat.sh` | `slot-cat.sh kind N`: ровно 2 аргумента (иначе rc2); читает готовый JSON слотов встроенным `read` без `cat` и без лишних форков (канон hot-path — §2.5, §8.2) |
+| `toggle-floating.py` | `[i3\|sway\|hyprland\|niri]` (по умолчанию автоопределение): `W-S-f` и клик `` в баре; тайловое окно → 75% полного монитора по центру, плавающее → tiling без ресайза, исключения — нативного размера (§2.1.2) |
 
 Рантайм-зависимости (ставятся `packages`): `rofi` (темы `menu.rasi`/`cal.rasi`),
 `cal`, `dmenu`, `magick`, `swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`,
@@ -270,9 +312,9 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 `grim`/`slurp`/`swappy`/`maim`, `pactl`/`brightnessctl`, `xdotool`/`wmctrl`/`jq`,
 `openssl`/`pass`/`gpg`/`xsel`, `python`, `wpctl` (pipewire, громкость),
 `pactl` (фолбэк), `xdg-terminal-exec` (с `~/.config/xdg-terminals.list` =
-`terminator.desktop` и `/usr/local/bin/terminator` — обёртка
-`--geometry=1366x768`); desktop-записи с `Terminal=true` открываются в
-terminator, переопределение ranger — `alacritty --command ranger` (§2.7).
+`terminator.desktop`); desktop-записи с `Terminal=true` открываются в
+terminator (плавающий по умолчанию, 75% монитора по центру — §2.1.2),
+переопределение ranger — `alacritty --command ranger` (§2.7).
 
 Тип сессии: в сессионных скриптах — `${XDG_SESSION_TYPE:-x11}`; `session-type.sh`
 — для systemd (`ExecCondition`) и того, что переживает смену сессии. WM —
@@ -314,7 +356,8 @@ taskbar (§2.4/§2.5), `#ffff00`/`#ffff0080` рамок групп hyprland
 Пример синхронизации: красная иконка клавиатуры `U+F11C` в waybar — нативные
 `sway/language`/`hyprland/language`/`niri/language` (CSS-селектор `#language`), в polybar —
 `[module/xkeyboard]`, в qtile — `bar.py`; глиф `custom/layout` (waybar) и
-polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора — §2.5.
+polybar `i3_layout`, а также виджет плавающего окна `` — жёлтый `#ffb52a`;
+бейдж WM после часов — `#99d3ff`, как часы. Канон индикаторов — §2.5.
 
 ### 2.5 Панель
 
@@ -328,20 +371,23 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     закомментированы; `wm-restack` выключен;
   - `polybar/<wm>.conf` — небольшой файл: `include-file = base.ini`,
     `[bar/polybar]`, `inherit = bar/base`, `modules-left` — свой у WM:
-    `i3.conf` — `menu i3_layout i3_workspaces i3_mode i3`,
-    `openbox.conf` — `menu minimize ewmh`;
+    `i3.conf` — `menu i3_layout i3_float i3_workspaces i3_mode i3`,
+    `openbox.conf` — `menu minimize ewmh` (без изменений);
   - запуск: `polybar/polybar.sh <wm>` через `wm_bar_start` из `wm.sh`;
   - рестарт (W-r): `wm_bar_restart` шлёт `polybar-msg cmd restart` (IPC в
     `base.ini`); если панели нет или IPC недоступен — `polybar.sh <wm>`, plank
     не трогается;
   - `set-configs.sh` подставляет имена интерфейсов в `base.ini`.
 - **Модули (смысл сохранять):** слева — `menu.sh` (rofi-dmenu, тема
-  `~/.config/rofi/menu.rasi`), столы, раскладка; центр — `polywins`; справа —
+  `~/.config/rofi/menu.rasi`), раскладка, `` (плавающее окно), столы,
+  индикатор режимов i3; центр — `polywins`; справа —
   `xkeyboard`, громкость, яркость, температура, память, диск, VPN, обновления,
-  часы; трей — справа. Имена — в `base.ini`, `modules-left` — в `<wm>.conf`.
+  часы, бейдж WM; трей — справа. Имена — в `base.ini`, `modules-left` — в `<wm>.conf`.
 - **Клики:** столы — `workspaces.sh change|move`; раскладка — `i3_layout`
   (polybar: `i3-msg layout toggle tabbed split`) и `custom/layout` (waybar:
-  `waybar/layout.sh click sway|hyprland|niri`) эмулируют W-w; громкость —
+  `waybar/layout.sh click sway|hyprland|niri`) эмулируют W-w; `i3_float`,
+  `custom/float` и `TextBox` `` в Qtile — единый floating toggle (§2.5.1);
+  громкость —
   mute/меню/
   шаг (в qtile), в polybar — только меню; часы — `calendar.sh`; память — htop;
   диск — ncdu (qtile). Выбор пункта: меню — двойной клик (дефолт rofi
@@ -359,12 +405,14 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     если ширина не влезает — эвристика Gtk; `margin-top/left/right: 1` в
     `base.jsonc` — одинаково для sway, hyprland и niri (как margin 1 у qtile bar);
     слоты taskbar — `custom/taskbar-0..9`;
-  - порядок: слева `custom/menu` → `custom/layout` → `custom/workspaces` →
-    `sway/mode` (у hyprland — `hyprland/submap`, у niri — `custom/zoom`) →
-    `custom/ws-0..9`; центр `custom/taskbar-0..9`; справа нативная раскладка
+  - порядок: слева `custom/menu` → `custom/layout` → `custom/float` →
+    `custom/workspaces` → `sway/mode` (у hyprland — `hyprland/submap`,
+    у niri — `custom/zoom`) → `custom/ws-0..9`; центр `custom/taskbar-0..9`;
+    справа нативная раскладка
     (`sway/language`/`hyprland/language`/`niri/language`) → `pulseaudio` →
     `backlight` → `temperature` → `custom/memory` → `disk` → `custom/singbox`
-    → `custom/updates` → `clock` → `tray`; палитра §2.4, без анимаций/переходов;
+    → `custom/updates` → `clock` → `custom/wm` → `tray`; палитра §2.4,
+    без анимаций/переходов;
   - раскладка — канон: все три точки входа переопределяют `modules-right` и
     используют нативный модуль (`sway/language`, `hyprland/language`,
     `niri/language`) с одинаковым
@@ -390,6 +438,8 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     любом изменённом состоянии/слотах (hyprland/sway/niri, включая смену
     активного стола); taskbar 10 не шлёт; `interval: 3600`, опроса раз в
     секунду нет;
+    `custom/float` (в `base.jsonc`: `printf ''`) — в точках входа on-click
+    `~/.config/scripts/toggle-floating.py sway|hyprland|niri` (§2.5.1);
     `custom/workspaces` (`printf ''`) — левый `workspaces.sh change`,
     правый `move`; `sway/mode`/`hyprland/submap` — нативные режимы; слоты
     taskbar — левый `taskbar.py click N` (см. ниже), средний/правый — без
@@ -410,7 +460,8 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
      singbox определяет формат waybar быстро по `WAYLAND_DISPLAY` + сокету WM
      (§2.3), при несовпадении — через `wm_bar_kind`;
     `clock` — interval 1, locale `ru_RU.UTF-8`,
-    формат с `%S`, клик `calendar.sh`; `tray` — SNI справа;
+    формат с `%S`, клик `calendar.sh`; `custom/wm` — бейдж WM (§2.5.1,
+    без действия); `tray` — SNI справа;
   - `all-outputs` не используется: `true` лечит пропажу вкладок (`wlr/taskbar`
     в `tabbed/stacking` показывает только активную — Sway шлёт `output_leave`
     скрытым), но показывает окна других рабочих столов — отклонено; скрытые
@@ -425,7 +476,9 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
     `linear-gradient(#99d3ff,#99d3ff)` слоем `1px 16px` (`right center`,
     `no-repeat`), не `border`; подчёркивание — второй слой `2px`×85%
     (`center bottom`) цвета модуля, у каждого виджета своя линия с зазорами,
-    не `border-bottom`. `#custom-ws-N.active` и `#custom-taskbar-N.active` —
+    не `border-bottom`; `#custom-float` и `#custom-workspaces` — жёлтый
+    `#ffb52a`, `#custom-wm` вместе с `#clock` — `#99d3ff` (разделитель и
+    подчёркивание как у часов). `#custom-ws-N.active` и `#custom-taskbar-N.active` —
     зелёная линия 85 %, у active taskbar цвет `#99d3ff` и прозрачный фон;
     urgent — `#bd2c40`, текст `#f3f4f5`; `#custom-taskbar-N` — `#666666`
     (неактивное окно, исключение §2.4), пустые слоты скрыты, tooltip
@@ -559,6 +612,46 @@ polybar `i3_layout` — жёлтый `#ffb52a`. Канон индикатора 
   (ядро qtile, extras не нужен), `Systray` только в X11;
   в waybar — модуль `tray` (StatusNotifier).
 
+### 2.5.1 Виджет `` и бейдж WM
+
+**Виджет плавающего окна `` (U+F0C5)** — во всех тайлинговых барах, третий
+слева (`menu` → индикатор раскладки → `` → столы); клик повторяет `W-S-f`
+(§2.1.2). Жёлтый `#ffb52a` + подчёркивание, как у селектора столов. В Openbox
+виджета нет (там все окна плавающие).
+
+- i3 (polybar): `i3_float` (`custom/text`) в `polybar/base.ini`,
+  `click-left = ~/.config/scripts/toggle-floating.py i3 &`; рядом `i3_layout`
+  — динамический `custom/script` (`~/.config/polybar/i3-layout.sh`, interval 1,
+  `` для splith/splitv, `` для tabbed/stacked, как в sway; опрос, т.к.
+  у i3 нет IPC-события раскладки), `i3_mode` (`internal/i3`) оставлен
+  индикатором режимов i3.
+- sway/hyprland/niri (waybar): `custom/float` в `base.jsonc`
+  (`exec = printf ''`, `interval: 3600`), `on-click` в `config-sway`/
+  `config-hyprland`/`config-niri` вызывает `toggle-floating.py <wm>`;
+  CSS `#custom-float` жёлтый с подчёркиванием.
+- Qtile: `widget.TextBox` с `` жёлтым между `CurrentLayout` и
+  `widget.TextBox` столов, `mouse_callbacks` → `toggle_floating_uniform_now`
+  из `common.py`.
+
+**Бейдж WM** — после часов, перед треем, во всех барах, включая Openbox;
+пока без действия (клик не привязан). Цвет `#99d3ff` и подчёркивание/разделитель
+как у часов (у Qtile подчёркивания нет).
+
+- sway/hyprland/niri (waybar): `custom/wm` с локальными тонированными SVG
+  `~/.config/waybar/icons/wm/{sway,hyprland,niri}_badge-symbolic.svg`,
+  `icon-size: 13`, `format: "{}"`; CSS `#custom-wm` вместе с `#clock`
+  (`#99d3ff`, разделитель и подчёркивание как у часов).
+- Qtile: `widget.Image` с `~/.config/qtile/icons/wm/qtile_badge-symbolic.svg`,
+  `margin=6` (~13 px), после `Clock` с `widget.Sep` до/после, тонирован
+  `#99d3ff`.
+- i3/Openbox (polybar): `wm_icon` (`custom/script`, `~/.config/polybar/wm-icon.sh`,
+  `interval: 1`) в `modules-right` после `date_click` перед треем, `font-2 =
+  Symbols Nerd Font`: глиф i3 `U+F35A` (`nf-linux-i3`), фолбэк для Openbox —
+  куб `U+F1B2` FontAwesome (отдельного WM-глифа нет); `#99d3ff` текст и
+  подчёркивание как у `date_click`. Polybar не рендерит SVG/PNG в текстовых
+  модулях — поэтому глифы; SVG-ассеты лежат локально для своего бара,
+  без смешивания.
+
 ### 2.6 Автозапуск
 
 `~/.config/scripts/autostart.sh <wm>`: проверка `wm_supported`, `export WM_NAME`,
@@ -614,9 +707,11 @@ alacritty — основной (`W-Return`), terminator — второй (`W-S-R
 в openbox `terminator -m`), `W-C-Return` — ranger. Firefox и htop — на своих
 клавишах (таблица 2.1). Alacritty `[window.padding] x=4 y=3` глобально для всех
 WM (причина — §2.1.1). `xdg-terminal-exec` + `~/.config/xdg-terminals.list` =
-`terminator.desktop` и `/usr/local/bin/terminator` (`--geometry=1366x768`):
-desktop-записи с `Terminal=true` открываются в terminator; исключение —
-`~/.local/share/applications/ranger.desktop` (`Exec=alacritty --command ranger`).
+`terminator.desktop`: desktop-записи с `Terminal=true` открываются в
+terminator; исключение — `~/.local/share/applications/ranger.desktop`
+(`Exec=alacritty --command ranger`). Terminator остаётся плавающим по умолчанию
+и открывается 75% полного монитора по центру правилами WM (§2.1.2), без
+обёртки и фиксированного `--geometry`.
 
 ### 2.8 Сервисы (systemd --user)
 
@@ -799,6 +894,11 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
   как groupbar hyprland и tab-indicator niri).
 - Wayland: правила ввода (раскладка, ускорение, кнопка скролла), обои в
   `Screen`.
+- Плавающие окна: `toggle_floating_uniform` в `common.py` (75% полного
+  монитора по центру с учётом внешней рамки, исключения — §2.1.2,
+  клавиша `W-S-f` и клик ``); хук `client_managed`
+  `float_terminator_uniform` задаёт ту же геометрию новым окнам Terminator.
+  Виджеты бара — §2.5.1.
 - Громкость — `MyVolume` (`bar.py`) event-driven: один постоянный daemon-поток
   `pactl subscribe` выставляет флаг изменения, `update_interval=0.25` — только
   чтение кэша; `volume.sh` вызывается по событию или раз в 2 с (страховка),
@@ -814,8 +914,11 @@ X11-поведение qtile/i3/openbox не изменилось. Незакр�
   `~/.config/scripts/settings.sh` с `$workspace1..10`, остальные include,
   exec), `appearance.conf`, `keys.conf`, `apps.conf` (assign/for_window);
   режимы resize/gaps/мышь — в `keys.conf`.
-- `apps.conf`: в списке плавающих (`floating enable`) — Terminator,
+- `apps.conf`: в списке плавающих (`floating enable`) — Terminator
+  (`resize set 75 ppt 75 ppt, move position 240 px 135 px`, §2.1.2),
   Gnome-screenshot, gnome-calculator и pinentry (`^[Pp]inentry([-].*)?$`).
+  `W-S-f` и клик `i3_float` → `toggle-floating.py i3`; `i3_layout` —
+  динамический скрипт (§2.5.1).
 - `$mod`/`$alt` заданы в entry; `$workspace1..10` — в общем
   `~/.config/scripts/settings.sh` (include в `config`), не дублируются.
 - Проверка: `i3 -C -c config`; IPC `i3-msg`.
@@ -876,9 +979,11 @@ Sway принят пользователем после живой сессии.
   `class="Gvncviewer"`) и xfreerdp (только `class`) — оба на стол 10 —
   `layout tabbed` сохранён (вариант B, как в i3), поэтому окна открываются в
   tabbed, но с одним окном без шапки.
-  Плавающие: terminator (`app_id` + `class`), org.gnome.Calculator
+  Плавающие: terminator (`app_id` + `class`, `resize set 1440 px 810 px,
+  move absolute position 240 px 135 px`, §2.1.2), org.gnome.Calculator
   (`app_id` + `class`), Gnome-screenshot и pinentry (`^[Pp]inentry([-].*)?$`,
-  `app_id` + `class`). В конце `for_window [app_id=".*"] urgent enable`
+  `app_id` + `class`). `W-S-f` и клик `custom/float` →
+  `toggle-floating.py sway`. В конце `for_window [app_id=".*"] urgent enable`
   и `[class=".*"] urgent enable` — аналог Qtile W `make_urgent`: новое окно на
   неактивном столе получает urgent, Sway сбрасывает его при фокусе. Работает и
   для native Wayland Transmission, и для XWayland VLC. Sway не поддерживает
@@ -944,8 +1049,12 @@ activeworkspace` + jq, без создания каталога состояни
   плавающие правила используют `class` (RE2), а не `initial_class`: тот
   применяется слишком поздно на фокусном monocle-столе — окно сначала
   получало размер `full`, и float растягивался на весь экран.
-  Плавающие (`float()`, class RE2): terminator, gnome-screenshot, calculator
-  и pinentry (`^[Pp]inentry([-].*)?$`).
+  Плавающие (`float()`, class RE2): terminator (`size =
+  "monitor_w*0.75 monitor_h*0.75"`, `move =
+  "(monitor_w-window_w)/2 (monitor_h-window_h)/2"`, §2.1.2),
+  gnome-screenshot, calculator и pinentry (`^[Pp]inentry([-].*)?$`).
+  `W-S-f` и клик `custom/float` → `toggle-floating.py hyprland`
+  (Lua через `hyprctl eval`).
   Отдельного urgent-правила нет — urgent определяет `wsbar.py` по новым окнам на
   неактивном столе (§2.5); `special:*` — не обычный стол. Превью ranger —
   правило `ueberzugpp-preview` (class `^ueberzugpp_.*$`, float,
@@ -1012,8 +1121,11 @@ activeworkspace` + jq, без создания каталога состояни
   не даёт Niri фокусировать новое окно; на активном столе его фокусирует вотчер
   (§2.2), другой стол остаётся текущим с urgent от `wsbar.py`; `open-focused
   false` также у `ueberzugpp` (никогда не фокусируется); плавающие
-  terminator/скриншот/калькулятор/pinentry (`^[Pp]inentry([-].*)?$`,
-  `open-floating true`; фиксированный размер не нужен — естественные ~428×129,
+  terminator (`open-floating true`, `default-column-width { fixed 1440; }`,
+  `default-window-height { fixed 810; }`, `default-floating-position x=240 y=109`,
+  75% по центру от рабочей области с reserve 26 — §2.1.2),
+  скриншот/калькулятор/pinentry (`^[Pp]inentry([-].*)?$`, `open-floating true`;
+  фиксированный размер не нужен — естественные ~428×129,
   проверено live `is_floating=true`); `ueberzugpp` — float, no-focus, radius 0,
   focus-ring off (позиция окна не настраивается). `open-maximized`
   не используется: полная ширина — от режима Max через вотчер, иначе окно
@@ -1060,7 +1172,18 @@ toggle от `layout.sh click niri`/`W-w`. Действия и `LoadConfigFile`
 все новые/существующие при toggle получают 1.0. Ручная правка (`W-S-w`,
 `W-C-*`, состояние manual) не перезаписывается, включая одиночное и плавающее
 окно и закрытие → 1; закрытие возвращает 1.0 только если не manual.
-Плавающие окна игнорируются; одна колонка с табами — одна колонка; запасной
+Плавающие окна не участвуют в раскладке; возврат из floating нормализуется
+(`_correct_unfloated`: в niri при ≥2 колонках `SetProportion 50` или
+восстановление припаркованной ручной ширины, в max — 100, одна колонка —
+full/auto_full); после unfloat-нормализации, а также после ухода окна в
+floating на niri-столе с ≥2 оставшимися тайловыми колонками, взводится
+отложенный nudge viewport (ожидает `_ws_settled`, `MOVE_SETTLE`/cap):
+`FocusColumnFirst` → `FocusWindow` фокусного окна (в т.ч. плавающего), иначе
+первого тайлового и возврат фокуса на плавающее; закрытие активного тайла и
+unfloat в одном батче дают один nudge; control-ответ (`set_outputs`) тоже
+взводит его. `TouchpadToggled` игнорируется, floating-записи в
+`WindowLayoutsChanged` пропускаются вместо reject всего батча. Одна колонка
+с табами — одна колонка; запасной
 exempt для `open-maximized` оставлен нетронутым, хотя правила его не
 используют. Toggle через `W-w`/клик записывает state/modes, затем шлёт
 действия и сбрасывает manual; overview берётся из `OverviewOpenedOrClosed`,
@@ -1107,9 +1230,11 @@ Fullscreen: `_fs_keys` хранит fullscreen-колонки; вход/выхо
 панели и выбор бэкенда — §2.5.
 
 Waybar — точка входа `config-niri` (include `base.jsonc` абсолютным путём).
-Слева `custom/menu` → `custom/layout` → `custom/workspaces` → `custom/zoom`
-→ `custom/ws-0..9`; центр — базовые `custom/taskbar-0..9`; справа
-`niri/language` + базовые модули. `custom/layout`: `layout.sh icon niri`
+Слева `custom/menu` → `custom/layout` → `custom/float` → `custom/workspaces` →
+`custom/zoom` → `custom/ws-0..9`; центр — базовые `custom/taskbar-0..9`; справа
+`niri/language` + базовые модули + `custom/wm` (§2.5.1). `W-S-f` и клик
+`custom/float` → `toggle-floating.py niri` с `TOP_RESERVE=26` (§2.1.2).
+`custom/layout`: `layout.sh icon niri`
 читает `state.json` вотчера (`ready` и живой `pid`, без `niri msg`/jq):
 `\uf0c9` — niri, `\uf2d0` — max; клик — `layout.sh click niri`: `nc -U -N -w 1`
 в `ctl.sock` с `{"cmd":"toggle"}`, сигнал 10 только при ответе
@@ -1162,8 +1287,8 @@ trackball-блоке, нет сабмапов/скретчпада/мыши с �
   (`xdg-desktop-portal` + backend), polkit-агент, XWayland для X11-приложений
   (у niri — `xwayland-satellite`);
 - панель, уведомления, буфер, lock/idle, обои; терминалы: `alacritty`,
-  `terminator`, `xdg-terminal-exec` + `~/.config/xdg-terminals.list` и обёртка
-  `/usr/local/bin/terminator` (§2.3, §2.7);
+  `terminator`, `xdg-terminal-exec` + `~/.config/xdg-terminals.list`
+  (`terminator.desktop`; §2.3, §2.7);
 - шрифты/иконки (Nerd Font), `qt5/6-wayland`; уже установленное не дублировать.
   Конкретно для niri: пакет `niri` из `extra`, `xwayland-satellite`; наш
   `files/sessions/niri.desktop` копируется поверх пакетного (§1, §4.3).
@@ -1309,6 +1434,8 @@ WM, не постфактум-отметки. Статус: Sway, Hyprland и Ni
       скорость скролла как в X11 (или зафиксировано ограничение §2.9),
       курсор не «улетает»; X11-конфиг `70-trackball.conf` не изменён;
 - [ ] окна: фокус/перенос/размер, `W-S-space`, `W-C-space`, `A-Tab`;
+      `W-S-f` и клик `` — 75% полного монитора по центру с исключениями
+      нативного размера (§2.1.2); бейдж WM после часов (§2.5.1);
 - [ ] `Print`/`W-Print`/`W-S-Print`, громкость, яркость, VPN, обновления;
 - [ ] reload (`W-S-r`), рестарт панели (`W-r`), выход, меню питания;
        в sway/hyprland/niri нет `W-C-r` restart;
@@ -1380,6 +1507,12 @@ fullscreen/ctl).
 Плавающий диалог `pinentry-gtk` проверен live в Niri (`is_floating=true`,
 ~428×129, фокус возвращён на рабочий стол); для Sway/Hyprland/i3 проведена
 только валидация синтаксиса (без live-запуска).
+
+Живая проверка (2026-12-30, сессии пользователя): единый floating toggle
+`W-S-f` и клик ``, 75% по центру для Terminator и тайловых окон, виджет ``
+и бейдж WM в барах; в Niri обнаружены и исправлены сдвиг viewport и
+нормализация колонок при переходе тайла во floating и обратно (в т.ч. 3→2 и
+4→3 колонки, сохранение фокуса на плавающем окне, §3.6).
 
 ## 8. Уроки: добавление WM
 

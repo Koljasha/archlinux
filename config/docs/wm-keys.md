@@ -75,7 +75,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 | `W-C-w` | `split h` | `split h` | — | — | — | — |
 | `W-e` | toggle split | toggle split | `group.toggle()` | `toggle_split()` | tabbed-колонка | — |
 | `W-[` / `W-]` | — | — | — | — | consume/expel | — |
-| `W-S-f` | float toggle | float toggle | float toggle | toggle floating | float toggle | — |
+| `W-S-f` | `toggle-floating.py sway` | `toggle-floating.py i3` | `toggle-floating.py hyprland` | `toggle_floating_uniform` | `toggle-floating.py niri` | — |
 | `W-C-f` | fullscreen | fullscreen | fullscreen | toggle fullscreen | fullscreen | — |
 | `W-Space` | — | — | — | `normalize()` | обзор | показать рабочий стол |
 | `W-S-Space` | режим resize | режим resize | сабмап resize | аккорд resize | — | UnmaximizeFull + MoveResizeTo 100% (не max) |
@@ -138,6 +138,11 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 Канон биндингов, шага ресайза, X11/Wayland-ветвлений и `x11_only()` —
 `wm-parity.md` §2.1, §3.1, §5; ниже — только то, что в таблице не вмещается.
 
+- `W-S-f` (и клик `` в баре): единый floating toggle (§2.1.2 `wm-parity.md`) —
+  тайловое окно получает 75% полного монитора по центру, плавающее возвращается
+  в tiling без ресайза; pinentry/калькулятор/скриншоты/flameshot/ueberzugpp_*
+  сохраняют нативный размер. `Ctrl`/`Shift` не участвуют: `W-Ctrl-ЛКМ` — хорда
+  ресайза `evdev-remap` (§2.9).
 - `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
   `layout.next()`, Niri — `cycle-window.sh next` по окнам стола, Openbox —
   `NextWindow`.
