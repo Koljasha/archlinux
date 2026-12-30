@@ -107,7 +107,7 @@ binds {
     Super+W { spawn-sh "~/.config/waybar/layout.sh click niri"; }
     Super+Shift+W { spawn-sh "~/.config/waybar/layout.sh preset niri"; }
     Super+E { toggle-column-tabbed-display; }
-    Super+Shift+F { toggle-window-floating; }
+    Super+Shift+F { spawn-sh "~/.config/scripts/toggle-floating.py niri"; }
     Super+Ctrl+F { fullscreen-window; }
     Super+BracketLeft { consume-or-expel-window-left; }
     Super+BracketRight { consume-or-expel-window-right; }

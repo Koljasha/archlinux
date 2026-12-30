@@ -82,6 +82,10 @@ class LayoutModel:
     token: int = 0
     epoch: dict[int, int] = field(default_factory=dict)
     _fs_keys: set[tuple[int, frozenset[int]]] = field(default_factory=set)
+    _unfloated: set[int] = field(default_factory=set)
+    _floated: set[int] = field(default_factory=set)
+    unfloat_viewport_ws: int | None = None
+    float_viewport_ws: int | None = None
 
     def mode(self, ws: int | None = None) -> str:
         """Режим стола: override, персистентный или дефолт по номеру."""
@@ -120,6 +124,10 @@ class LayoutModel:
             self.outbox.clear()
             self.sent_targets.clear()
             self.logs.append("snapshot adopted; outputs fresh")
+            self._unfloated.clear()
+            self._floated.clear()
+            self.unfloat_viewport_ws = None
+            self.float_viewport_ws = None
             self.reconcile(now)
             return
         if self.workspaces and self.active_ws not in self.workspaces:
@@ -128,7 +136,21 @@ class LayoutModel:
                 None,
             )
         self.ready = bool(self.bootstrapped and self.workspaces is not None)
-        self.reconcile(now)
+        grouped = self._group()
+        fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
+        self._fs_keys = fs_keys
+        if self._unfloated:
+            present = {wid for ids in grouped.values() for wid in ids}
+            unfloated = self._unfloated & present
+            self._unfloated.clear()
+            parked = {wid: self.win_meta[wid] for wid in unfloated if wid in self.win_meta}
+            self._finish_unfloat(unfloated, parked, self.columns, fs_keys, now)
+        else:
+            self.reconcile(now)
+        if self._floated:
+            floated = self._floated & set(self.windows)
+            self._floated.clear()
+            self._mark_float_viewport(floated, self.columns, fs_keys)
 
     def assign_modes(self) -> bool:
         """Явные override по стабильному ключу; иначе дефолт по номеру стола.
@@ -225,6 +247,8 @@ class LayoutModel:
         """Применить батч; вернуть число отклонённых событий."""
         bad = 0
         old = self.columns
+        was_floating: set[int] = set()
+        became_floating: set[int] = set()
         for ev in events:
             if not isinstance(ev, dict) or len(ev) != 1:
                 bad += 1
@@ -255,6 +279,12 @@ class LayoutModel:
                 if len(parsed) != len(raw):
                     bad += 1
                     continue
+                was_floating.update(
+                    wid for wid, win in self.windows.items() if win.get("is_floating")
+                )
+                became_floating.update(
+                    wid for wid, win in self.windows.items() if not win.get("is_floating")
+                )
                 self.windows = {w["id"]: w for w in parsed}
                 self.snap_win = True
                 self.win_meta = {
@@ -265,6 +295,11 @@ class LayoutModel:
                 if parsed is None:
                     bad += 1
                     continue
+                prev = self.windows.get(parsed["id"])
+                if prev is not None and prev.get("is_floating") and not parsed["is_floating"]:
+                    was_floating.add(parsed["id"])
+                elif prev is not None and not prev.get("is_floating") and parsed["is_floating"]:
+                    became_floating.add(parsed["id"])
                 self.windows[parsed["id"]] = parsed
                 if parsed["is_focused"]:
                     self._only_focus(parsed["id"])
@@ -323,10 +358,18 @@ class LayoutModel:
                 "WindowFocusTimestampChanged",
                 "WindowUrgencyChanged",
                 "WorkspaceUrgencyChanged",
+                "TouchpadToggled",
             ):
                 continue
             else:
                 bad += 1
+        self._unfloated.update(
+            wid for wid in was_floating if not (self.windows.get(wid) or {}).get("is_floating")
+        )
+        if self.bootstrapped:
+            self._floated.update(
+                wid for wid in became_floating if (self.windows.get(wid) or {}).get("is_floating")
+            )
         if self.snap_ws and self.snap_win and self.assign_modes():
             self.logs.append("modes pruned")
         self._rebuild(old, now)
@@ -341,15 +384,32 @@ class LayoutModel:
         """Пересобрать колонки из old с учётом фокуса и времени now."""
         grouped = self._group()
         if self.outputs_dirty:
-            # Пока нет свежих Outputs: проект колонок без детекции manual.
+            # Пока нет свежих Outputs: проект колонок без детекции manual,
+            # но сохраняем мета ушедших в floating окон для восстановления.
+            present = {wid for ids in grouped.values() for wid in ids}
+            for key, col in old.items():
+                for wid in key[1]:
+                    if wid in self.windows and wid not in present:
+                        parked = self._park(col)
+                        existing = self.win_meta.get(wid)
+                        if col.observed is None and existing is not None:
+                            parked = existing
+                        self.win_meta[wid] = parked
             self.columns = {key: old[key] for key in grouped if key in old}
             for key, ids in grouped.items():
                 if key not in self.columns:
-                    self.columns[key] = Column("normal", None, 0.0)
+                    meta = next((self.win_meta[wid] for wid in ids if wid in self.win_meta), None)
+                    state = "normal" if meta is None or meta.state == "auto_full" else meta.state
+                    self.columns[key] = Column(state, None, meta.managed if meta else 0.0)
             return
         self._recalc_tiles()
         fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
         present = {wid for ids in grouped.values() for wid in ids}
+        unfloated = self._unfloated & present
+        self._unfloated.clear()
+        floated = self._floated & set(self.windows)
+        self._floated.clear()
+        parked_unfloated = {wid: self.win_meta[wid] for wid in unfloated if wid in self.win_meta}
         for key, col in old.items():
             for wid in key[1]:
                 if wid in self.windows and wid not in present:
@@ -380,7 +440,7 @@ class LayoutModel:
             if (
                 self.mode(ws) == MODE_NIRI
                 and is_full(ratio)
-                and all(wid not in self.seen for wid in ids)
+                and all(wid not in self.seen and wid not in unfloated for wid in ids)
             ):
                 fresh[key] = Column("exempt_full", ratio, ratio or 0.0)
             else:
@@ -392,7 +452,83 @@ class LayoutModel:
             self.ready = False  # ждём свежие Outputs (set_outputs)
             return
         if self.ready and not self.outputs_dirty:
-            self.reconcile(now)
+            self._finish_unfloat(unfloated, parked_unfloated, fresh, fs_keys, now)
+            self._mark_float_viewport(floated, fresh, fs_keys)
+
+    def _mark_float_viewport(
+        self,
+        floated: set[int],
+        columns: dict[tuple[int, frozenset[int]], Column],
+        fs_keys: set[tuple[int, frozenset[int]]],
+    ) -> None:
+        """Отметить активный стол для нudge, если после ухода в floating осталось ≥2 колонок."""
+        if not floated or self.overview_open:
+            return
+        for wid in floated:
+            win = self.windows.get(wid)
+            if win is None or not win.get("is_floating"):
+                continue
+            ws = win["workspace_id"]
+            if ws != self.active_ws or self.mode(ws) != MODE_NIRI:
+                continue
+            usable = [
+                k
+                for k in columns
+                if k[0] == ws and columns[k].state != "exempt_full" and k not in fs_keys
+            ]
+            if len(usable) >= 2:
+                self.float_viewport_ws = ws
+
+    def _finish_unfloat(
+        self,
+        unfloated: set[int],
+        parked: dict[int, Column],
+        columns: dict[tuple[int, frozenset[int]], Column],
+        fs_keys: set[tuple[int, frozenset[int]]],
+        now: float,
+    ) -> None:
+        """Скорректировать вернувшееся окно, reconcile и пометить нudge viewport."""
+        before = len(self.outbox)
+        affected = self._correct_unfloated(unfloated, parked, columns, fs_keys, now)
+        self.reconcile(now)
+        for ws in affected:
+            if any(item[2] == ws for item in self.outbox[before:]):
+                self.unfloat_viewport_ws = ws
+
+    def _correct_unfloated(
+        self,
+        unfloated: set[int],
+        parked: dict[int, Column],
+        fresh: dict[tuple[int, frozenset[int]], Column],
+        fs_keys: set[tuple[int, frozenset[int]]],
+        now: float,
+    ) -> set[int]:
+        """Скорректировать ширину колонки, вернувшейся из floating."""
+        if not unfloated:
+            return set()
+        affected: set[int] = set()
+        by_ws: dict[int, list[tuple[int, frozenset[int]]]] = defaultdict(list)
+        for key in fresh:
+            by_ws[key[0]].append(key)
+        for ws, keys in by_ws.items():
+            if self.mode(ws) != MODE_NIRI:
+                continue
+            usable = [k for k in keys if fresh[k].state != "exempt_full" and k not in fs_keys]
+            if len(usable) < 2:
+                continue
+            for key in usable:
+                if not (key[1] & unfloated):
+                    continue
+                affected.add(ws)
+                col = fresh[key]
+                old = next((parked[wid] for wid in sorted(key[1]) if wid in parked), None)
+                if old is not None and old.state == "manual" and old.managed > 0:
+                    if col.state != "manual" or not near(col.observed, old.managed):
+                        self._aim(key, col, old.managed, "manual", now)
+                    continue
+                if col.state in ("normal", "auto_full"):
+                    self._aim(key, col, HALF, "normal", now)
+        return affected
 
     def actions_clear(self) -> None:
         """Очистить outbox и sent_targets."""
@@ -402,7 +538,14 @@ class LayoutModel:
     def _park(self, col: Column) -> Column:
         """Сохранить состояние колонки для окна, ушедшего из раскладки."""
         state = "normal" if col.state == "auto_full" else col.state
-        return Column(state, col.observed, col.observed or 0.0)
+        # Pending/ручная доля приоритетнее observed: действие могло не успеть
+        # отразиться в tile_size до ухода окна в floating.
+        managed = (
+            col.pending[1]
+            if col.pending is not None
+            else (col.managed if state == "manual" else (col.observed or 0.0))
+        )
+        return Column(state, col.observed, managed)
 
     def _merge(self, cols: list[Column], ratio: float | None) -> Column | None:
         """Объединить колонки по приоритету состояния в одну."""

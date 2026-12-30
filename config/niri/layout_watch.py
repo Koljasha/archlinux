@@ -130,6 +130,7 @@ class Watcher:
         self.move_viewport_ws: int | None = None
         self.move_viewport_at = 0.0
         self.move_viewport_cap = 0.0
+        self.move_viewport_force: bool = False
         self.moved_candidates: dict[int, tuple[int, float]] = {}
         self.reload_seq = 0
         self.reload_token = 0
@@ -249,22 +250,50 @@ class Watcher:
             rt.log(f"action ws={ws} {json.dumps(action, separators=(',', ':'))}")
 
     def _focused_window_id(self, ws: int) -> int | None:
-        """ID единственного фокусного тайлового окна на столе; иначе None."""
+        """ID единственного фокусного окна стола (включая floating); иначе None."""
         ids = [
             win["id"]
             for win in self.model.windows.values()
-            if win.get("workspace_id") == ws
-            and win.get("is_focused")
-            and not win.get("is_floating")
+            if win.get("workspace_id") == ws and win.get("is_focused")
         ]
         return ids[0] if len(ids) == 1 else None
+
+    def _first_tiled_window_id(self, ws: int) -> int | None:
+        """ID самого левого тайлового окна стола по индексу колонки."""
+        best: tuple[int, int] | None = None
+        for win in self.model.windows.values():
+            if win.get("workspace_id") != ws or win.get("is_floating"):
+                continue
+            pos = proto.as_list(win["layout"].get("pos_in_scrolling_layout"))
+            col = proto.as_int(pos[0]) if pos else None
+            if col is None:
+                continue
+            candidate = (col, win["id"])
+            if best is None or candidate < best:
+                best = candidate
+        return best[1] if best is not None else None
 
     def _nudge_viewport(self, ws: int) -> None:
         """Показать левую колонку и вернуть точный фокус на активное окно стола."""
         if self.ipc is None or self.model.active_ws != ws or self.model.overview_open:
             return
         focus_id = self._focused_window_id(ws)
-        self.ipc.enqueue(0, proto.focus_column_first_action(), "focus", ws, self.selector)
+        focused_floating = (
+            focus_id is not None
+            and (self.model.windows.get(focus_id) or {}).get("is_floating") is True
+        )
+        if focused_floating:
+            # FocusColumnFirst не прокручивает viewport при фокусе на floating:
+            # сначала фокусируем левое тайловое окно, затем возвращаем фокус.
+            first = self._first_tiled_window_id(ws)
+            lead = (
+                proto.focus_window_action(first)
+                if first is not None
+                else proto.focus_column_first_action()
+            )
+            self.ipc.enqueue(0, lead, "focus", ws, self.selector)
+        else:
+            self.ipc.enqueue(0, proto.focus_column_first_action(), "focus", ws, self.selector)
         if focus_id is None:
             self.ipc.enqueue(0, proto.focus_column_last_action(), "focus", ws, self.selector)
         else:
@@ -290,11 +319,14 @@ class Watcher:
             if key[0] == ws and col.state != "exempt_full"
         )
 
-    def _arm_move_viewport(self, ws: int, now: float) -> None:
+    def _arm_move_viewport(self, ws: int, now: float, force: bool = False) -> None:
         """Взвести таймер затишья после перемещения окна, не продлевая cap."""
         if self.move_viewport_ws != ws:
             self.move_viewport_ws = ws
             self.move_viewport_cap = now + MOVE_MAX_DELAY
+            self.move_viewport_force = force
+        else:
+            self.move_viewport_force = self.move_viewport_force or force
         self.move_viewport_at = min(now + MOVE_SETTLE, self.move_viewport_cap)
         self.moved_candidates = {
             wid: entry for wid, entry in self.moved_candidates.items() if entry[0] != ws
@@ -305,6 +337,22 @@ class Watcher:
         if self.move_viewport_ws is not None:
             self.move_viewport_at = min(now + MOVE_SETTLE, self.move_viewport_cap)
 
+    def _arm_viewport_reset(self, now: float) -> None:
+        """Запланировать нudge после перехода окна в/из floating."""
+        unfloat_ws = self.model.unfloat_viewport_ws
+        float_ws = self.model.float_viewport_ws
+        self.model.unfloat_viewport_ws = None
+        self.model.float_viewport_ws = None
+        ws = float_ws or unfloat_ws
+        if (
+            ws is not None
+            and ws == self.model.active_ws
+            and self.model.active_mode() == proto.MODE_NIRI
+            and not self.model.overview_open
+            and self.viewport_fix_ws is None
+        ):
+            self._arm_move_viewport(ws, now, force=float_ws == ws)
+
     def _clear_viewport_fix(self) -> None:
         """Сбросить отложенный viewport-фикс, таймеры и кандидатов перемещения."""
         self.viewport_fix_ws = None
@@ -314,6 +362,7 @@ class Watcher:
         self.move_viewport_ws = None
         self.move_viewport_at = 0.0
         self.move_viewport_cap = 0.0
+        self.move_viewport_force = False
         self.moved_candidates.clear()
 
     def _apply_viewport_fix(self) -> None:
@@ -461,8 +510,17 @@ class Watcher:
                 and self.model.viewport_fix_needed(cur_ws)
             )
             if closed_active_tile and cur_ws == closed_ws and viewport_ws:
+                # Немедленный нudge закрытия/возврата заменяет отложенный.
+                self.model.unfloat_viewport_ws = None
+                self.model.float_viewport_ws = None
+                if self.move_viewport_ws == cur_ws:
+                    self.move_viewport_ws = None
+                    self.move_viewport_at = 0.0
+                    self.move_viewport_cap = 0.0
+                    self.move_viewport_force = False
                 self._drain()
                 self._nudge_viewport(cur_ws)
+            self._arm_viewport_reset(now)
             if moved_in_active and cur_ws is not None:
                 self._arm_move_viewport(cur_ws, now)
             if config_failed:
@@ -635,20 +693,23 @@ class Watcher:
             if self.move_viewport_ws is not None and now >= self.move_viewport_at:
                 ws = self.move_viewport_ws
                 cap = self.move_viewport_cap
+                force = self.move_viewport_force
                 self.move_viewport_ws = None
                 self.move_viewport_at = 0.0
                 self.move_viewport_cap = 0.0
+                self.move_viewport_force = False
                 if (
                     ws == self.model.active_ws
                     and self.model.active_mode() == proto.MODE_NIRI
                     and not self.model.overview_open
                     and self.viewport_fix_ws != ws
-                    and self.model.viewport_fix_needed(ws)
+                    and (force or self.model.viewport_fix_needed(ws))
                 ):
                     settled = self._ws_settled(ws)
                     if not settled and now < cap:
                         self.move_viewport_ws = ws
                         self.move_viewport_cap = cap
+                        self.move_viewport_force = force
                         self.move_viewport_at = min(now + MOVE_SETTLE, cap)
                     else:
                         if not settled:
@@ -662,6 +723,7 @@ class Watcher:
                 self.ipc.control_ready(self.selector, now)
                 self._after_control_reply()
                 self._drain()
+                self._arm_viewport_reset(now)
             self._expire_viewport_fix(now)
             for key, _ in self.selector.select(self._timeout(now)):
                 if self.stop:
@@ -675,9 +737,11 @@ class Watcher:
                 elif key.data == "control":
                     if self.ipc is None:
                         continue
-                    self.ipc.control_ready(self.selector, time.monotonic())
+                    control_now = time.monotonic()
+                    self.ipc.control_ready(self.selector, control_now)
                     self._after_control_reply()
                     self._drain()
+                    self._arm_viewport_reset(control_now)
         self.cleanup()
 
     def cleanup(self) -> None:

@@ -142,7 +142,7 @@ def stable_key(ws: dict[str, Any] | None) -> str | None:
 
 
 def parse_changes(value: Any) -> list[tuple[int, dict[str, Any]]] | None:
-    """Все пары должны быть валидными; иначе весь event пропускается."""
+    """Пропустить floating-записи; остальные пары обязаны быть валидными."""
     items = as_list(value)
     if not isinstance(value, list):
         return None
@@ -151,8 +151,20 @@ def parse_changes(value: Any) -> list[tuple[int, dict[str, Any]]] | None:
         if not isinstance(item, (list, tuple)) or len(item) < 2:
             return None
         wid = as_int(item[0])
-        parsed = parse_window({"id": wid, "workspace_id": 1, "layout": item[1]})
-        if wid is None or wid <= 0 or parsed is None:
+        if wid is None or wid <= 0:
+            return None
+        layout = item[1]
+        if not isinstance(layout, dict):
+            return None
+        if layout.get("is_floating") is True or (
+            "pos_in_scrolling_layout" in layout and layout["pos_in_scrolling_layout"] is None
+        ):
+            continue
+        parsed = parse_window({"id": wid, "workspace_id": 1, "layout": layout})
+        if parsed is None:
+            # Niri 26.12 шлёт пустой layout для floating-окон в батче изменений.
+            if not layout:
+                continue
             return None
         pairs.append((wid, parsed["layout"]))
     return pairs

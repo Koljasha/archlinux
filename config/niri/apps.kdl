@@ -68,9 +68,18 @@ window-rule {
     open-focused false
 }
 
-// Плавающие окна (как for_window … floating enable).
+// Terminator: плавающий по умолчанию, 75% экрана по центру
+// (1920×1080 → 1440×810; y=109 от рабочей области = 135 от монитора, reserve 26).
 window-rule {
     match app-id=r#"^[Tt]erminator$"#
+    open-floating true
+    default-column-width { fixed 1440; }
+    default-window-height { fixed 810; }
+    default-floating-position x=240 y=109
+}
+
+// Плавающие окна (как for_window … floating enable).
+window-rule {
     match app-id=r#"^Gnome[-]screenshot$|^org[.]gnome[.]Screenshot$"#
     match app-id=r#"^org[.]gnome[.]Calculator$|^gnome[-]calculator$"#
     open-floating true
