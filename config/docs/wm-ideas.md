@@ -110,7 +110,7 @@ desktop widgets; niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel. Св�
 1. **Заголовок и кнопки окна только в плавающем режиме** на тайлинговых WM:
    у тайловых окон декораций/строки заголовка нет, у плавающих — есть заголовок
    и кнопки управления.
-   Scope: Hyprland + Niri (Sway/X11/Qtile Wayland не рассматриваем).
+   Область: Hyprland + Niri (Sway/X11/Qtile Wayland не рассматриваем).
    - **Hyprland 0.57.2**: реально, низкая-средняя сложность; родных titlebar нет.
      Официальный `hyprbars` (hyprland-plugins, совместим с 0.57.2; AUR
      `hyprland-plugin-hyprbars 0.57.2-4.1`), Lua
@@ -129,7 +129,7 @@ desktop widgets; niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel. Св�
    виджета `` так, чтобы оно применялось не только к активному окну, а ко всем
    окнам (обсудить точную семантику: переключать/центрировать/75% все окна или
    все окна текущего стола).
-   Scope: i3, Sway, Hyprland, Qtile, Niri (Openbox исключён — нет тайлинга);
+   Область: i3, Sway, Hyprland, Qtile, Niri (Openbox исключён — нет тайлинга);
    `W-S-f` остаётся только активное окно. Реально во всех пяти, без блокеров:
    - **i3/Sway** — низкая-средняя: `get_tree`, criteria floating/resize/move absolute/focus.
    - **Qtile** — низкая: `group.windows`, `win.floating`, `float_x/y`,
