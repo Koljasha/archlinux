@@ -114,6 +114,9 @@ class LayoutModel:
             return
         self.outputs_dirty = False
         self.refresh_observed()
+        grouped = self._group()
+        fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
+        self._fs_keys = fs_keys
         if bootstrap:
             self.bootstrapped = True
             self.ready = True
@@ -136,9 +139,6 @@ class LayoutModel:
                 None,
             )
         self.ready = bool(self.bootstrapped and self.workspaces is not None)
-        grouped = self._group()
-        fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
-        self._fs_keys = fs_keys
         if self._unfloated:
             present = {wid for ids in grouped.values() for wid in ids}
             unfloated = self._unfloated & present
@@ -401,6 +401,7 @@ class LayoutModel:
                     meta = next((self.win_meta[wid] for wid in ids if wid in self.win_meta), None)
                     state = "normal" if meta is None or meta.state == "auto_full" else meta.state
                     self.columns[key] = Column(state, None, meta.managed if meta else 0.0)
+            self._fs_keys &= set(self.columns)
             return
         self._recalc_tiles()
         fs_keys = {key for key, ids in grouped.items() if self._fullscreen(key[0], ids)}
@@ -785,27 +786,31 @@ class LayoutModel:
         return {"mode": new_mode, "ws": ws}, None
 
     def viewport_fix_needed(self, ws: int) -> bool:
-        """Нужен ли нudge колонок: в niri ≥2 колонок, фокус не в первой."""
+        """Нужен ли нudge колонок: в niri ≥2 колонок, фокус не в первой или floating."""
         if self.overview_open or self.mode(ws) != MODE_NIRI:
             return False
         usable = [
-            key for key, col in self.columns.items() if key[0] == ws and col.state != "exempt_full"
+            key
+            for key, col in self.columns.items()
+            if key[0] == ws and col.state != "exempt_full" and key not in self._fs_keys
         ]
         if len(usable) < 2:
             return False
         focused = [
             win
             for win in self.windows.values()
-            if win.get("workspace_id") == ws
-            and win.get("is_focused")
-            and not win.get("is_floating")
+            if win.get("workspace_id") == ws and win.get("is_focused")
         ]
         if len(focused) != 1:
             return False
-        focus_id = focused[0]["id"]
+        focus = focused[0]
+        if focus.get("is_floating"):
+            # При фокусе на floating Niri не возвращает viewport к левым колонкам.
+            return True
+        focus_id = focus["id"]
         if not any(focus_id in key[1] for key in usable):
             return False
-        pos = as_list(as_dict(focused[0].get("layout")).get("pos_in_scrolling_layout"))
+        pos = as_list(as_dict(focus.get("layout")).get("pos_in_scrolling_layout"))
         if len(pos) < 2:
             return False
         focus_col = as_int(pos[0])
