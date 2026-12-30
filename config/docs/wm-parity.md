@@ -176,7 +176,7 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
 
 - тайловое окно → floating: неисключённое получает 75% **полного** монитора
   по центру (на 1920×1080 — 1440×810 при x=240, y=135); уже плавающее →
-  tiling: только переключение, без ресайза;
+  tiling: переключение (в Niri — с нормализацией ширины колонки);
 - исключения сохраняют естественный размер/позицию: `pinentry*`,
   `gnome-calculator`/`org.gnome.Calculator`, `gnome-screenshot`/
   `org.gnome.Screenshot`, `flameshot`, `ueberzugpp_*`; Terminator — обычное
@@ -193,6 +193,20 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
 рабочей области (`x=240`, `y=109` от рабочей области = 135 от монитора).
 Фиксированные px-правила рассчитаны на 1920×1080 (i3 при открытии использует
 `75 ppt`, move — px; Sway и Niri — px).
+
+Защита от гонок: `wm_lock` держит эксклюзивный `flock` на
+`$XDG_RUNTIME_DIR/toggle-floating-<wm>.lock` (фолбэк `/tmp/toggle-floating-<uid>`,
+проверка владельца/прав, `O_NOFOLLOW`, `0600`) на весь цикл чтения состояния и
+последующих действий — частые `W-S-f` и клики `` не пересекаются.
+
+В Niri floating→tiling перед toggle ширина плавающего выставляется в целевое
+значение (`50%` при режиме niri и ≥2 колонках, иначе `100%`), после toggle
+`set-window-width <target>` повторяется уже для тайловой колонки (конвертирует
+`Fixed(px)` в `Proportion` → 955 при 1920×1080, без переполнения вывода); при
+`50%` при необходимости выравнивается viewport (`focus-column-first` →
+`focus-window` фокусного окна). Переход tile→floating проверяет `is_floating`
+(до 6×50 мс) перед 1440×810 и `move-floating-window`, чтобы не применить
+фиксированные px к тайловой колонке при параллельном переключении.
 
 Terminator плавает по умолчанию во всех тайлинговых WM с той же геометрией
 75% по центру:
@@ -304,7 +318,7 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `layout_watch.py` (+ `layout_proto.py`, `layout_model.py`, `layout_runtime.py`) | Niri: event-driven вотчер раскладки (event+control сокеты, `ctl.sock` toggle), `state.json`/`modes.json`, перегенерация `workspaces.kdl`; фокус новых не-helper окон (`FocusWindow`, кроме `ueberzugpp_*`), nudge viewport (`FocusColumnFirst` → точный `FocusWindow`, фолбэк `FocusColumnLast`) после Max→niri/`ConfigLoaded`, закрытия тайлового окна и возврата окна с другого стола (50 мс затишья / cap 0.5 с); сопоставление action/reload по токенам, отмена фикса при ошибке, 3 с страховка `ConfigLoaded`; устойчивость к ошибкам IPC/записи; §3.6 |
 | `niri_ipc.py`, `hypr_ipc.py`, `sway_ipc.py` | Приватные модули `~/.config/waybar/`: снимки прямо по NIRI_SOCKET / `.socket.sock` / SWAYSOCK i3-ipc; события — `NiriStream`/socket2/`SwayEventStream` (SUBSCRIBE) без дочерних CLI; фолбэки — `niri msg`, `hyprctl -j`, `swaymsg` |
 | `slot-cat.sh` | `slot-cat.sh kind N`: ровно 2 аргумента (иначе rc2); читает готовый JSON слотов встроенным `read` без `cat` и без лишних форков (канон hot-path — §2.5, §8.2) |
-| `toggle-floating.py` | `[i3\|sway\|hyprland\|niri]` (по умолчанию автоопределение): `W-S-f` и клик `` в баре; тайловое окно → 75% полного монитора по центру, плавающее → tiling без ресайза, исключения — нативного размера (§2.1.2) |
+| `toggle-floating.py` | `[i3\|sway\|hyprland\|niri]` (по умолчанию автоопределение): `W-S-f` и клик `` в баре; `flock` на `$XDG_RUNTIME_DIR`, тайловое окно → 75% полного монитора по центру, плавающее → tiling (в Niri — с нормализацией ширины/viewport), исключения — нативного размера (§2.1.2) |
 
 Рантайм-зависимости (ставятся `packages`): `rofi` (темы `menu.rasi`/`cal.rasi`),
 `cal`, `dmenu`, `magick`, `swaylock`/`i3lock`, `feh`, `gammastep`/`redshift`,
@@ -1175,17 +1189,22 @@ toggle от `layout.sh click niri`/`W-w`. Действия и `LoadConfigFile`
 Плавающие окна не участвуют в раскладке; возврат из floating нормализуется
 (`_correct_unfloated`: в niri при ≥2 колонках `SetProportion 50` или
 восстановление припаркованной ручной ширины, в max — 100, одна колонка —
-full/auto_full); после unfloat-нормализации, а также после ухода окна в
-floating на niri-столе с ≥2 оставшимися тайловыми колонками, взводится
-отложенный nudge viewport (ожидает `_ws_settled`, `MOVE_SETTLE`/cap):
-`FocusColumnFirst` → `FocusWindow` фокусного окна (в т.ч. плавающего), иначе
-первого тайлового и возврат фокуса на плавающее; закрытие активного тайла и
-unfloat в одном батче дают один nudge; control-ответ (`set_outputs`) тоже
-взводит его. `TouchpadToggled` игнорируется, floating-записи в
-`WindowLayoutsChanged` пропускаются вместо reject всего батча. Одна колонка
-с табами — одна колонка; запасной
-exempt для `open-maximized` оставлен нетронутым, хотя правила его не
-используют. Toggle через `W-w`/клик записывает state/modes, затем шлёт
+full/auto_full). Отложенный nudge viewport взводится после float и после
+unfloat на активном niri-столе с ≥2 пригодными колонками (не `exempt_full`, не
+fullscreen): флаги `float_viewport_ws`/`unfloat_viewport_ws` снимает
+`_arm_viewport_reset` (для float — принудительно, даже если ширина уже
+совпадает и width-действий нет; для unfloat без width-действия выравнивание
+делает `toggle-floating.py`); `_floated` разбирается после `_finish_unfloat`
+при обновлении `Outputs`. Nudge ждёт `_ws_settled` (`MOVE_SETTLE`/cap) и
+сохраняет фокус на плавающем окне: при floating-фокусе — левое тайловое окно
+(или `FocusColumnFirst`, если тайловых нет), затем `FocusWindow` плавающего;
+иначе `FocusColumnFirst` → `FocusWindow` фокусного (фолбэк `FocusColumnLast`).
+Закрытие активного тайла и unfloat в одном батче дают один nudge; control-ответ
+(`set_outputs`) тоже взводит его. `TouchpadToggled` игнорируется,
+floating-записи в `WindowLayoutsChanged` пропускаются вместо reject всего
+батча. Одна колонка с табами — одна колонка; запасной exempt для
+`open-maximized` оставлен нетронутым, хотя правила его не используют. Toggle
+через `W-w`/клик записывает state/modes, затем шлёт
 действия и сбрасывает manual; overview берётся из `OverviewOpenedOrClosed`,
 waybar обновляется сигналом 12 (custom/zoom) после публикации состояния;
 `workspaces.kdl` перегенерируется атомарно только на первой публикации (и
@@ -1194,10 +1213,13 @@ waybar обновляется сигналом 12 (custom/zoom) после пу�
 через `FocusWindow` (`ueberzugpp_*` из событий исключаются и не фокусируются
 никогда); на другом столе фокус остаётся текущим, urgent ставит `wsbar.py`.
 Viewport после Max→niri toggle и `ConfigLoaded` восстанавливается парой
-`FocusColumnFirst` → `FocusWindow` на единственное фокусное тайловое окно стола
-(фолбэк `FocusColumnLast`) при `viewport_fix_needed` (режим niri, ≥2 пригодных
-колонок, фокус не в левой и слева есть колонка, обзор закрыт). Фикс взводится
-при toggle, подтверждается `Ok` reload и ждёт `ConfigLoaded`; 3 с страховка
+`FocusColumnFirst` → `FocusWindow` на фокусное окно стола при
+`viewport_fix_needed` (режим niri, ≥2 пригодных колонок без `exempt_full` и
+`_fs_keys`, обзор закрыт; true и при floating-фокусе — Max→niri с плавающим
+окном сбрасывает view, и при тайловом фокусе не в левой колонке, когда слева
+есть колонка). `_fs_keys` (множество fullscreen-колонок) пересчитывается на
+bootstrap и при dirty `set_outputs`. Фикс взводится при toggle, подтверждается
+`Ok` reload и ждёт `ConfigLoaded`; 3 с страховка
 (`VIEWPORT_FIX_TIMEOUT`) применяет взведённый фикс или снимает
 неподтверждённый, ошибка reload/`ConfigLoaded { failed: true }` отменяет его.
 Закрытие тайлового окна на активном столе с тем же условием шлёт nudge сразу
@@ -1512,7 +1534,9 @@ fullscreen/ctl).
 `W-S-f` и клик ``, 75% по центру для Terminator и тайловых окон, виджет ``
 и бейдж WM в барах; в Niri обнаружены и исправлены сдвиг viewport и
 нормализация колонок при переходе тайла во floating и обратно (в т.ч. 3→2 и
-4→3 колонки, сохранение фокуса на плавающем окне, §3.6).
+4→3 колонки, сохранение фокуса на плавающем окне, §3.6). Дополнительные live-
+проверки 2026-12-30: частые повторы `W-S-f` (8×/0.18 с) сохраняют ширины 955
+и viewport при 2/3/4 окнах, max↔niri с плавающим фокусом и переходах 3→2/4→3.
 
 ## 8. Уроки: добавление WM
 
