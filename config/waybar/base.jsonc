@@ -32,10 +32,10 @@
     "custom/taskbar-8",
     "custom/taskbar-9"
   ],
-  // Справа: статус, VPN/обновления, часы; трей — последним.
+  // Справа: статус, VPN/обновления, часы, трей (снова последний).
   // Раскладка — нативный модуль точки входа (hyprland/language, sway/language
   // или niri/language в config-niri): все точки входа переопределяют
-  // modules-right целиком.
+  // modules-right целиком; бейдж WM — вторым слева после меню.
   "modules-right": [
     "pulseaudio",
     "backlight",
@@ -45,7 +45,6 @@
     "custom/singbox",
     "custom/updates",
     "clock",
-    "custom/wm",
     "tray"
   ],
 
@@ -200,12 +199,12 @@
   // niri/language в config-niri):
   // красный глиф , короткий код en/ru и клик keyboard.sh change — как раньше.
 
-  // Звук: левый клик — mute, правый — меню громкости, колесо — шаг 2 %.
+  // Звук: левый клик — меню громкости, правый — mute, колесо — шаг 2 %.
   "pulseaudio": {
     "format": "<span foreground='#ffb52a'></span>  {volume}%",
     "format-muted": " muted",
-    "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
-    "on-click-right": "~/.config/scripts/volume.sh change",
+    "on-click": "~/.config/scripts/volume.sh change",
+    "on-click-right": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
     "scroll-step": 2,
     "tooltip": false
   },
@@ -277,17 +276,19 @@
     "tooltip": false
   },
 
-  // Бейдж WM: иконка 13 px; путь задаётся точкой входа (по умолчанию sway).
-  // Оформление — как у часов (#custom-wm в style.css).
+  // Бейдж WM: иконка 13 px; путь задаётся точкой входа (по умолчанию sway),
+  // вторым слева после меню. Оформление — жёлтый, как у плавающего виджета
+  // (#ffb52a, #custom-wm); клик — шпаргалка.
   "custom/wm": {
     "image-path": "/home/koljasha/.config/waybar/icons/wm/sway_badge-symbolic.svg",
     "icon-size": 13,
     "format": "{}",
+    "on-click": "~/.config/scripts/wm-cheatsheet.sh",
     "interval": 3600,
     "tooltip": false
   },
 
-  // Трей StatusNotifier: иконки 16 px, последний в правой группе.
+  // Трей StatusNotifier: иконки 16 px, последний справа.
   "tray": {
     "icon-size": 16,
     "spacing": 5,

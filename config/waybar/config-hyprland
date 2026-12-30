@@ -4,7 +4,7 @@
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
   // Правая группа из base.jsonc с нативным модулем раскладки Hyprland
-  // вместо custom/keyboard (опрос раз в секунду больше не нужен).
+  // вместо custom/keyboard (опрос раз в секунду больше не нужен); трей последний.
   "modules-right": [
     "hyprland/language",
     "pulseaudio",
@@ -15,7 +15,6 @@
     "custom/singbox",
     "custom/updates",
     "clock",
-    "custom/wm",
     "tray"
   ],
 
@@ -27,11 +26,13 @@
     "tooltip": false
   },
 
-  // Слева тот же смысл, что у sway: меню, раскладка, столы, режим, столы WM.
+  // Слева тот же смысл, что у sway: меню, бейдж WM (второй, жёлтый), раскладка,
+  // столы, режим, столы WM.
   // Столы — 10 custom-слотов wsbar.py: штатный hyprland/workspaces не видит
   // «тихие» окна на неактивных столах, поэтому он заменён этими слотами.
   "modules-left": [
     "custom/menu",
+    "custom/wm",
     "custom/layout",
     "custom/float",
     "custom/workspaces",

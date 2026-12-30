@@ -55,6 +55,7 @@ window#waybar {
 #custom-float,
 #custom-zoom,
 #custom-workspaces,
+#custom-wm,
 #mode,
 #submap {
   padding: 0 7px;
@@ -68,7 +69,6 @@ window#waybar {
 #disk,
 #custom-singbox,
 #custom-updates,
-#custom-wm,
 #clock {
   padding: 0 5px;
 }
@@ -102,15 +102,17 @@ window#waybar {
     linear-gradient(#bd2c40, #bd2c40);
 }
 
-/* Масштаб обзора: красный, как индикатор раскладки клавиатуры. */
+/* Меню и масштаб обзора: красный, как раскладка клавиатуры. */
 #custom-menu,
 #custom-zoom {
   color: #bd2c40;
 }
 
+/* Раскладка, плавающее, столы и бейдж WM: жёлтый, как в polybar. */
 #custom-layout,
 #custom-float,
-#custom-workspaces {
+#custom-workspaces,
+#custom-wm {
   color: #ffb52a;
   background-image:
     linear-gradient(#99d3ff, #99d3ff),
@@ -233,7 +235,6 @@ window#waybar {
 
 #custom-singbox,
 #custom-updates,
-#custom-wm,
 #clock {
   color: #99d3ff;
 }
@@ -262,7 +263,6 @@ window#waybar {
     linear-gradient(#ffb52a, #ffb52a);
 }
 
-#custom-wm,
 #clock {
   background-image:
     linear-gradient(#99d3ff, #99d3ff),

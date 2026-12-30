@@ -212,6 +212,12 @@
         <command>~/.config/scripts/updates.sh change</command>
       </action>
     </keybind>
+    <!-- Keybindings cheatsheet -->
+    <keybind key="W-S-slash">
+      <action name="Execute">
+        <command>~/.config/scripts/wm-cheatsheet.sh</command>
+      </action>
+    </keybind>
     <!-- Apps -->
     <!-- Terminal -->
     <keybind key="W-Return">

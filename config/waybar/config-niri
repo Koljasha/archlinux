@@ -13,9 +13,11 @@
 {
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
-  // Слева: меню, раскладка (Niri / Max), меню столов, масштаб обзора, 10 слотов wsbar.
+  // Слева: меню, бейдж WM (второй, жёлтый), раскладка (Niri / Max), меню столов,
+  // масштаб обзора, 10 слотов wsbar.
   "modules-left": [
     "custom/menu",
+    "custom/wm",
     "custom/layout",
     "custom/float",
     "custom/workspaces",
@@ -34,7 +36,8 @@
 
   // Центр — 10 слотов custom/taskbar-0..9 из base.jsonc (переопределения нет).
 
-  // Справа — тот же порядок, что в sway/hyprland; первым нативная раскладка.
+  // Справа — тот же порядок, что в sway/hyprland; первым нативная раскладка,
+  // трей последний.
   "modules-right": [
     "niri/language",
     "pulseaudio",
@@ -45,7 +48,6 @@
     "custom/singbox",
     "custom/updates",
     "clock",
-    "custom/wm",
     "tray"
   ],
 

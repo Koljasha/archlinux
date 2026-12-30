@@ -1,5 +1,7 @@
 """Таблица горячих клавиш и мыши Qtile: Key/KeyChord/Drag/Click и биндинги по группам."""
 
+import os
+
 from common import (
     IS_WAYLAND,
     alt,
@@ -84,6 +86,12 @@ keys = [
     ######### Меню #########
     Key([mod], "d", lazy.spawn("dmenu_run -b -i"), desc="Запустить dmenu"),
     Key([mod], "grave", lazy.spawn(scripts["menu"]), desc="Меню"),
+    Key(
+        [mod, "shift"],
+        "slash",
+        lazy.spawn(os.path.expanduser("~/.config/scripts/wm-cheatsheet.sh")),
+        desc="Шпаргалка клавиш",
+    ),
     Key([mod], "a", lazy.spawn("rofi -show drun"), desc="Запустить rofi drun"),
     Key([mod, "shift"], "a", lazy.spawn("rofi -show run"), desc="Запустить rofi run"),
     Key([mod], "Tab", lazy.spawn("rofi -show window"), desc="Запустить rofi window"),
@@ -157,28 +165,28 @@ keys = [
     Key([mod, "shift"], "u", lazy.spawn(f"{scripts['updates']} change"), desc="Обновление системы"),
     ######### Приложения #########
     # Терминал
-    Key([mod], "Return", lazy.spawn(f"{scripts['shell']} alacritty"), desc="Запустить терминал"),
+    Key([mod], "Return", lazy.spawn(f"{scripts['shell']} alacritty"), desc="Терминал Alacritty"),
     Key(
         [mod, "shift"],
         "Return",
         lazy.spawn(f"{scripts['shell']} terminator"),
-        desc="Запустить терминал",
+        desc="Терминал Terminator",
     ),
     Key(
         [mod, "control"],
         "Return",
         lazy.spawn("alacritty --command ranger"),
-        desc="Запустить терминал",
+        desc="Файловый менеджер Ranger",
     ),
     # Браузер
-    Key([mod], "b", lazy.spawn("firefox"), desc="Запустить браузер"),
-    # Запустить htop
-    Key([mod], "t", lazy.spawn("terminator -x htop"), desc="Запустить htop"),
+    Key([mod], "b", lazy.spawn("firefox"), desc="Браузер Firefox"),
+    # Монитор процессов Htop
+    Key([mod], "t", lazy.spawn("terminator -x htop"), desc="Монитор процессов Htop"),
     # Fn-клавиши
-    Key([], "XF86Explorer", lazy.spawn("pcmanfm"), desc="PcManFm"),
-    Key([], "XF86HomePage", lazy.spawn("google-chrome-stable"), desc="Google Chrome"),
-    Key([], "XF86Mail", lazy.spawn("obsidian"), desc="Obsidian"),
-    Key([], "XF86Tools", lazy.spawn("Telegram"), desc="Telegram"),
+    Key([], "XF86Explorer", lazy.spawn("pcmanfm"), desc="Файловый менеджер PcmanFm"),
+    Key([], "XF86HomePage", lazy.spawn("google-chrome-stable"), desc="Браузер Chrome"),
+    Key([], "XF86Mail", lazy.spawn("obsidian"), desc="Заметки Obsidian"),
+    Key([], "XF86Tools", lazy.spawn("Telegram"), desc="Мессенджер Telegram"),
     Key([], "XF86Calculator", lazy.spawn("gnome-calculator"), desc="Калькулятор"),
     # Key([], "XF86Search", lazy.spawn("google-chrome-stable"), desc="Google Chrome"),
     ######### Окна #########

@@ -236,6 +236,15 @@ class MyDF(widget.DF):
         return text
 
 
+class MyLayout(widget.GenPollText):
+    """Жёлтый глиф раскладки окон вместо нативного белого PNG CurrentLayout."""
+
+    def poll(self):
+        """Вернуть  (U+F2D0) для max, иначе  (U+F0DB)."""
+        # ty: ignore[missing-union-attribute]
+        return "" if qtile.current_layout.name == "max" else ""
+
+
 my_bar = bar.Bar(
     [
         # Слева
@@ -246,7 +255,26 @@ my_bar = bar.Bar(
             padding=1,
         ),
         widget.Sep(padding=3),
-        widget.CurrentLayout(mode="icon", scale=0.55, padding=5),
+        widget.Image(
+            filename="/home/koljasha/.config/qtile/icons/wm/qtile_badge-symbolic.svg",
+            scale=True,
+            margin=6,
+            mouse_callbacks={
+                "Button1": lambda: qtile.spawn(  # ty: ignore[missing-union-attribute]
+                    os.path.expanduser("~/.config/scripts/wm-cheatsheet.sh")
+                )
+            },
+        ),
+        widget.Sep(padding=3),
+        MyLayout(
+            update_interval=0.5,
+            fmt=f"<span color='{colors['yellow']}'>{{}}</span>",
+            mouse_callbacks={
+                "Button1": lambda: qtile.next_layout(),  # ty: ignore[missing-union-attribute]
+                "Button3": lambda: qtile.prev_layout(),  # ty: ignore[missing-union-attribute]
+            },
+            padding=1,
+        ),
         widget.Sep(padding=3),
         widget.Spacer(length=5),
         widget.TextBox(
@@ -303,8 +331,8 @@ my_bar = bar.Bar(
             # быстрее 0.5 с (раньше был форк volume.sh каждые 0.1 с).
             update_interval=0.25,
             mouse_callbacks={
-                "Button1": lambda: qtile.spawn("pactl set-sink-mute 0 toggle"),  # ty: ignore[missing-union-attribute]
-                "Button3": lambda: qtile.spawn(f"{scripts['volume']} change"),  # ty: ignore[missing-union-attribute]
+                "Button1": lambda: qtile.spawn(f"{scripts['volume']} change"),  # ty: ignore[missing-union-attribute]
+                "Button3": lambda: qtile.spawn("pactl set-sink-mute 0 toggle"),  # ty: ignore[missing-union-attribute]
                 "Button4": lambda: qtile.spawn("pactl set-sink-volume 0 +2%"),  # ty: ignore[missing-union-attribute]
                 "Button5": lambda: qtile.spawn("pactl set-sink-volume 0 -2%"),  # ty: ignore[missing-union-attribute]
             },
@@ -384,12 +412,6 @@ my_bar = bar.Bar(
             mouse_callbacks={"Button1": lambda: qtile.spawn(scripts["calendar"])},  # ty: ignore[missing-union-attribute]
             fmt=" {}",
             padding=1,
-        ),
-        widget.Sep(padding=5),
-        widget.Image(
-            filename="/home/koljasha/.config/qtile/icons/wm/qtile_badge-symbolic.svg",
-            scale=True,
-            margin=6,
         ),
         widget.Sep(padding=5),
         widget.StatusNotifier() if IS_WAYLAND else widget.Systray(padding=1),

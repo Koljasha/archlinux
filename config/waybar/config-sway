@@ -5,7 +5,7 @@
   "include": "/home/koljasha/.config/waybar/base.jsonc",
 
   // Правая группа из base.jsonc с нативным модулем раскладки Sway
-  // вместо custom/keyboard (опрос раз в секунду больше не нужен).
+  // вместо custom/keyboard (опрос раз в секунду больше не нужен); трей последний.
   "modules-right": [
     "sway/language",
     "pulseaudio",
@@ -16,7 +16,6 @@
     "custom/singbox",
     "custom/updates",
     "clock",
-    "custom/wm",
     "tray"
   ],
 
@@ -28,11 +27,12 @@
     "tooltip": false
   },
 
-  // Слева: меню (rofi), режим/раскладка, рабочие столы sway.
+  // Слева: меню (rofi), бейдж WM (второй, жёлтый), режим/раскладка, столы sway.
   // Столы — 10 custom-слотов wsbar.py, как в Hyprland: единый вид, urgent
   // из swaymsg и клик по активному столу — на предыдущий. sway/workspaces удалён.
   "modules-left": [
     "custom/menu",
+    "custom/wm",
     "custom/layout",
     "custom/float",
     "custom/workspaces",

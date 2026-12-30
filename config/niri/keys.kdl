@@ -23,6 +23,7 @@ binds {
 
     // ---- Меню ----
     Super+grave { spawn-sh "~/.config/scripts/menu.sh"; }
+    Super+Shift+slash { spawn-sh "~/.config/scripts/wm-cheatsheet.sh"; }
     Super+A { spawn "rofi" "-show" "drun"; }
     Super+Shift+A { spawn "rofi" "-show" "run"; }
     Super+Tab { spawn "rofi" "-show" "window"; }
