@@ -62,9 +62,9 @@
     "tooltip": false
   },
 
-  // Плавающее окно: клик вызывает общий скрипт для Hyprland.
+  // Плавающее окно: клик вызывает каскад всех окон стола для Hyprland.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating.py hyprland"
+    "on-click": "~/.config/scripts/toggle-floating-all.py hyprland"
   },
 
   // Бейдж WM: иконка Hyprland (переопределяет путь из base.jsonc).

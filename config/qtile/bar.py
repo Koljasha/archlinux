@@ -7,7 +7,7 @@ import threading
 import time
 from typing import ClassVar
 
-from common import IS_WAYLAND, colors, scripts, toggle_floating_uniform_now
+from common import IS_WAYLAND, colors, scripts, toggle_floating_all_now
 from libqtile import bar, qtile, widget
 
 ######### Панели #########
@@ -279,7 +279,7 @@ my_bar = bar.Bar(
         widget.Spacer(length=5),
         widget.TextBox(
             fmt=f"<span color='{colors['yellow']}'></span>",
-            mouse_callbacks={"Button1": lambda: toggle_floating_uniform_now(qtile)},
+            mouse_callbacks={"Button1": lambda: toggle_floating_all_now(qtile)},
             padding=1,
         ),
         widget.Sep(padding=1),

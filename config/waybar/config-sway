@@ -61,9 +61,9 @@
     "tooltip": false
   },
 
-  // Плавающее окно: клик вызывает общий скрипт для Sway.
+  // Плавающее окно: клик вызывает каскад всех окон стола для Sway.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating.py sway"
+    "on-click": "~/.config/scripts/toggle-floating-all.py sway"
   },
 
   // Бейдж WM: иконка Sway (переопределяет путь из base.jsonc).

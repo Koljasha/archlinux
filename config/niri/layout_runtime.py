@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import glob
 import json
+import math
 import os
 import selectors
 import socket
+import stat
 import sys
 import time
 from collections import deque
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +24,11 @@ import layout_proto as proto
 BACKOFF = (0.5, 1.0, 2.0, 5.0)
 CTL_TIMEOUT = 2.0
 INFLIGHT_TIMEOUT = 1.0
+# Маркер каскада (пишет toggle-floating-all.py через wm_floating).
+CASCADE_MARKER = "cascade.marker"
+CASCADE_MARKER_TTL = 5.0
+# Ack фазы каскада: вотчер публикует завершение проигрывания буфера для CLI.
+CASCADE_ACK = "cascade.ack"
 # Таймаут одной control-заявки по её типу (LoadConfigFile/Outputs длиннее действий).
 TIMEOUTS = {"action": 1.0, "focus": 1.0, "config": 3.0, "outputs": 2.0}
 
@@ -521,13 +530,21 @@ class Store:
 
     def __init__(self) -> None:
         """Подготовить рабочий каталог 0700 для файлов вотчера."""
-        base = os.environ.get("XDG_RUNTIME_DIR")
-        if not base:
-            base = os.path.join(
-                os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-            )
-        self.dir = Path(base) / "niri-layout-watch"
+        candidate = os.environ.get("XDG_RUNTIME_DIR")
+        if candidate and os.path.isabs(candidate):
+            base = Path(candidate)
+        else:
+            # Относительный XDG_RUNTIME_DIR невалиден: тот же фолбэк, что в wm_floating.
+            base = Path(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"))
+        self.dir = base / "niri-layout-watch"
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = self.dir.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+        ):
+            raise OSError(f"unsafe runtime directory: {self.dir}")
         try:
             os.chmod(self.dir, 0o700)
         except OSError:
@@ -616,6 +633,84 @@ class Store:
             self.path(name).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _cascade_marker_info(
+    store_dir: str | Path, now: float | None = None
+) -> tuple[bool, float | None, str | None]:
+    """Проверить маркер каскада: (активен, срок, id фазы)."""
+    path = Path(store_dir) / CASCADE_MARKER
+    try:
+        info = path.lstat()
+    except OSError:
+        return False, None, None
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) & 0o077
+    ):
+        return False, None, None
+    current = time.time() if now is None else now
+    cap = info.st_mtime + CASCADE_MARKER_TTL
+    if current >= cap:
+        return False, None, None
+    expires: float | None = None
+    phase: str | None = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, Mapping):
+        pid = data.get("pid")
+        if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                # Мёрткий процесс не снял маркер при аварийном завершении.
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+                return False, None, None
+        raw_id = data.get("id")
+        if isinstance(raw_id, str) and raw_id:
+            phase = raw_id
+        try:
+            raw = float(data["expires"])
+            if math.isfinite(raw):
+                expires = raw
+        except (TypeError, ValueError, KeyError):
+            pass
+    deadline = min(expires, cap) if expires is not None else cap
+    if not current < deadline:
+        return False, None, None
+    # Для маркеров без id отличаем фазы по inode+mtime атомарной замены.
+    return True, deadline, phase or f"{info.st_ino}:{info.st_mtime_ns}"
+
+
+def cascade_marker_active(store_dir: str | Path, now: float | None = None) -> bool:
+    """Активен ли маркер каскада: приватный файл, живой pid, срок не истёк."""
+    return _cascade_marker_info(store_dir, now)[0]
+
+
+def cascade_marker_deadline(store_dir: str | Path, now: float | None = None) -> float | None:
+    """Ограниченный срок действия активного маркера (стенное время)."""
+    active, deadline, _ = _cascade_marker_info(store_dir, now)
+    return deadline if active else None
+
+
+def cascade_marker_remaining(store_dir: str | Path) -> float | None:
+    """Секунды до снятия/истечения маркера (от текущего стенного времени)."""
+    active, deadline, _ = _cascade_marker_info(store_dir)
+    if not active or deadline is None:
+        return None
+    return max(0.0, deadline - time.time())
+
+
+def cascade_marker_phase(
+    store_dir: str | Path, now: float | None = None
+) -> tuple[bool, str | None]:
+    """Активность маркера и уникальный id его фазы (None, если неактивен)."""
+    active, _, phase = _cascade_marker_info(store_dir, now)
+    return active, phase if active else None
 
 
 class GapsFile:

@@ -110,13 +110,18 @@ icon_hyprland() {
 }
 
 icon_sway() {
-    # Pre-order ..: все предки сфокусированного узла (у них есть focused-потомок).
-    # Последний layout, отличный от none, — ближайший предок с реальной раскладкой.
+    # Во время каскада (все окна плавают) реального layout в дереве нет:
+    # сначала берём сохранённое состояние W-w, иначе — ближайший предок из дерева.
     local query layout=''
-    query='def hasfocused: (.focused? == true) or any((.nodes[]?, .floating_nodes[]?); hasfocused);
+    layout=$("$HOME/.config/scripts/floating-layout.py" sway state 2>/dev/null) || layout=''
+    if [[ -z $layout ]]; then
+        # Pre-order ..: все предки сфокусированного узла (у них есть focused-потомок).
+        # Последний layout, отличный от none, — ближайший предок с реальной раскладкой.
+        query='def hasfocused: (.focused? == true) or any((.nodes[]?, .floating_nodes[]?); hasfocused);
 [.. | select(hasfocused) | .layout? // empty | select(. != "none")] | last // "split"'
-    if command -v swaymsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-        layout=$(swaymsg -t get_tree 2>/dev/null | jq -r "$query" 2>/dev/null) || layout=''
+        if command -v swaymsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+            layout=$(swaymsg -t get_tree 2>/dev/null | jq -r "$query" 2>/dev/null) || layout=''
+        fi
     fi
     case $layout in
     tabbed | stacked) printf '\357\203\211' ;;
@@ -130,8 +135,9 @@ click_hyprland() {
 }
 
 click_sway() {
-    # Те же токены, что W-w: split<->tabbed; сигнал 10 обновляет иконку сразу.
-    swaymsg layout toggle split tabbed || return 1
+    # Те же токены, что W-w: split<->tabbed, в т.ч. по сохранённому состоянию
+    # при плавающих окнах; сигнал 10 обновляет иконку сразу.
+    "$HOME/.config/scripts/floating-layout.py" sway toggle || return 1
     local sig
     sig=$(kill -l RTMIN+10 2>/dev/null) || sig=44
     pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true

@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import selectors
 import signal
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +31,10 @@ MOVE_SETTLE = 0.05  # тихая пауза после последнего зн
 MOVE_MAX_DELAY = 0.5  # жёсткий предел ожидания после перемещения окна
 MOVE_CANDIDATE_TTL = 1.0  # срок памяти о переехавшем окне между батчами
 VIEWPORT_FIX_TIMEOUT = 3.0  # страховка, если ConfigLoaded после Ok reload не пришёл
+MARKER_POLL = 0.02  # частота проверки активного маркера каскада без событий
+IDLE_POLL = 0.05  # частота опроса появления нового маркера в простое
+EVENT_BUFFER_LIMIT = 4096  # предел буфера сырых событий при активном маркере
+MAX_PENDING_TOGGLES = 4  # предел очереди ctl-toggle на время каскада
 MOVE_RELEVANT_EVENTS = frozenset(
     {
         "WindowOpenedOrChanged",
@@ -41,6 +47,9 @@ MOVE_RELEVANT_EVENTS = frozenset(
         "WorkspacesChanged",
     }
 )
+RESTART_STOP_TIMEOUT = 2.0  # ожидание выхода старого вотчера и снятия watch.lock
+RESTART_READY_TIMEOUT = 3.0  # ожидание state.json/watch.pid нового вотчера
+WATCH_LOG = "/tmp/niri-layout-watch.log"  # как в wm.sh: _wm_waybar_launch
 
 
 def signal_waybar_zoom() -> int:
@@ -132,6 +141,11 @@ class Watcher:
         self.move_viewport_cap = 0.0
         self.move_viewport_force: bool = False
         self.moved_candidates: dict[int, tuple[int, float]] = {}
+        self.event_buffer: list[bytes] = []
+        self.pending_toggles = 0
+        self.marker_active = False
+        self.marker_id: str | None = None
+        self.phase_seq = 0
         self.reload_seq = 0
         self.reload_token = 0
         self.rpipe, self.wpipe = os.pipe()
@@ -192,9 +206,19 @@ class Watcher:
         rt.log(f"connected {path}")
 
     def toggle(self) -> tuple[dict[str, Any], str | None]:
-        """Синхронно: состояние на диске до ответа Ok; сигнал 10 шлёт layout.sh click."""
+        """Во время каскада ставить toggle в очередь, иначе выполнять сразу."""
         if self.ipc is None:
             return {}, "watcher not connected"
+        if self._marker_active():
+            if self.pending_toggles >= MAX_PENDING_TOGGLES:
+                return {}, "cascade in progress"
+            self.pending_toggles += 1
+            return {"queued": True}, None
+        return self._toggle_now()
+
+    def _toggle_now(self) -> tuple[dict[str, Any], str | None]:
+        """Синхронно: состояние на диске до ответа Ok; сигнал 10 шлёт layout.sh click."""
+        assert self.ipc is not None
         error = self.model.toggle_error()
         if error:
             return {}, error
@@ -273,10 +297,14 @@ class Watcher:
                 best = candidate
         return best[1] if best is not None else None
 
-    def _nudge_viewport(self, ws: int) -> None:
-        """Показать левую колонку и вернуть точный фокус на активное окно стола."""
+    def _marker_active(self) -> bool:
+        """Активен ли маркер каскада (любого направления)."""
+        return rt.cascade_marker_active(self.store.dir)
+
+    def _nudge_viewport(self, ws: int) -> bool:
+        """Показать левую колонку и вернуть фокус."""
         if self.ipc is None or self.model.active_ws != ws or self.model.overview_open:
-            return
+            return False
         focus_id = self._focused_window_id(ws)
         focused_floating = (
             focus_id is not None
@@ -299,6 +327,7 @@ class Watcher:
         else:
             self.ipc.enqueue(0, proto.focus_window_action(focus_id), "focus", ws, self.selector)
         rt.log(f"viewport fix ws={ws}")
+        return True
 
     def _ws_settled(self, ws: int) -> bool:
         """Все действия стола доставлены, а наблюдаемые доли совпадают с управляемыми."""
@@ -365,12 +394,11 @@ class Watcher:
         self.move_viewport_force = False
         self.moved_candidates.clear()
 
-    def _apply_viewport_fix(self) -> None:
-        """Вернуть viewport после LoadConfigFile парой нudge-действий фокуса."""
+    def _apply_viewport_fix(self) -> bool:
+        """Вернуть viewport после LoadConfigFile."""
         ws = self.viewport_fix_ws
         self._clear_viewport_fix()
-        if ws is not None:
-            self._nudge_viewport(ws)
+        return ws is None or self._nudge_viewport(ws)
 
     def _expire_viewport_fix(self, now: float) -> None:
         """Применить или снять viewport-фикс при отсутствии ConfigLoaded."""
@@ -381,6 +409,84 @@ class Watcher:
             self._apply_viewport_fix()
         else:
             self._clear_viewport_fix()
+
+    def _run_pending_toggles(self, now: float) -> None:
+        """Выполнить отложенные ctl-toggle только при живом IPC и неактивном маркере."""
+        if self.ipc is None or self.pending_toggles <= 0 or not self.model.ready:
+            return
+        if self._marker_active():
+            return
+        executed = 0
+        while self.pending_toggles > 0 and executed < MAX_PENDING_TOGGLES:
+            if self.ipc is None or self._marker_active() or not self.model.ready:
+                return  # сохранить очередь до реконнекта/снятия маркера
+            result, error = self._toggle_now()
+            if error:
+                rt.log(f"queued toggle failed: {error}")
+                self.pending_toggles = 0
+                return
+            # Очередь уменьшаем только после сохранения состояния в _toggle_now():
+            # pending_toggles==0 не должен опережать появление state.json на диске.
+            self.pending_toggles -= 1
+            executed += 1
+            rt.log(f"queued toggle ws={result.get('ws')} mode={result.get('mode')}")
+
+    def _publish_phase(self, *, active_id: str | None = None, done_id: str | None = None) -> None:
+        """Опубликовать ack фазы каскада для event-driven координации с CLI."""
+        self.phase_seq += 1
+        self.store.write(
+            rt.CASCADE_ACK,
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "seq": self.phase_seq,
+                    "active_id": active_id,
+                    "done_id": done_id,
+                    "buffered": len(self.event_buffer),
+                },
+                separators=(",", ":"),
+            ),
+        )
+
+    def _replay_buffered(self, lines: list[bytes]) -> None:
+        """Проиграть буфер завершённой фазы (и свежие строки) одним отдельным батчем."""
+        buffered = self.event_buffer
+        self.event_buffer = []
+        events: list[Any] = []
+        for raw in buffered + lines:
+            try:
+                events.append(json.loads(raw))
+            except ValueError:
+                self._bad(f"bad event skipped: {raw[:60]!r}")
+        self._process_events(events)
+
+    def _flush_phase(self, now: float, *, include_socket: bool = True) -> None:
+        """Сначала проиграть буфер завершённой фазы, затем drains и ack."""
+        finished_id = self.marker_id
+        self.marker_active = False
+        self.marker_id = None
+        if self.ipc is not None:
+            if include_socket and not self._marker_active():
+                self._read_events()  # буфер + свежие строки одним батчем
+            else:
+                # Новая фаза уже активна: строки из сокета не читаем,
+                # чтобы события новой фазы не попали в батч предыдущей.
+                self._replay_buffered([])
+        self._run_pending_toggles(now)
+        self._publish_phase(done_id=finished_id)
+
+    def _sync_phase(self, now: float) -> tuple[bool, str | None]:
+        """Сверить id фазы с маркером; при смене без зазора сбросить прежний буфер."""
+        active, phase = rt.cascade_marker_phase(self.store.dir)
+        if active:
+            if self.marker_active and self.marker_id != phase:
+                self._flush_phase(now, include_socket=False)
+                active, phase = rt.cascade_marker_phase(self.store.dir)
+            if active and phase != self.marker_id:
+                self.marker_active = True
+                self.marker_id = phase
+                self._publish_phase(active_id=phase)
+        return active, phase
 
     def _after_control_reply(self) -> None:
         """Собрать журнал control и связать ответ reload с событием ConfigLoaded."""
@@ -405,19 +511,35 @@ class Watcher:
         if self.config_loaded_pending and self.viewport_fix_armed:
             self._apply_viewport_fix()
 
+    def _buffer_events(self, lines: list[bytes]) -> None:
+        """Буферизовать сырые события при активном маркере; при переполнении — сброс."""
+        if not lines:
+            return
+        self.event_buffer.extend(lines)
+        if len(self.event_buffer) <= EVENT_BUFFER_LIMIT:
+            return
+        rt.log(f"cascade event buffer overflow ({len(self.event_buffer)} lines); flushing")
+        self._replay_buffered([])
+
     def _read_events(self) -> None:
-        """Прочитать события, обновить модель и состояние на диске."""
+        """Прочитать события IPC (и буфер) в порядке; при маркере только буферизовать."""
         assert self.ipc is not None
-        events: list[Any] = []
         try:
-            for raw in self.ipc.event_lines():
-                try:
-                    events.append(json.loads(raw))
-                except ValueError:
-                    self._bad(f"bad event skipped: {raw[:60]!r}")
+            lines = self.ipc.event_lines()
         except OSError as exc:
             self._disconnect(str(exc))
             return
+        active, _ = self._sync_phase(time.monotonic())
+        if active:
+            self._buffer_events(lines)
+            return
+        if self.marker_active:
+            self._flush_phase(time.monotonic(), include_socket=False)
+        self._replay_buffered(lines)
+
+    def _process_events(self, events: list[Any]) -> None:
+        """Применить батч событий к модели и запланировать ответные действия."""
+        assert self.ipc is not None
         config_loaded = False
         config_failed = False
         for ev in events:
@@ -597,7 +719,11 @@ class Watcher:
                 self.state_retry_at = now + 1.0
 
     def _timeout(self, now: float) -> float | None:
-        """Время до ближайшего таймера или None."""
+        """Время до ближайшего таймера; опрос маркера ≤50 мс в простое и ≤20 мс при каскаде."""
+        remaining = rt.cascade_marker_remaining(self.store.dir)
+        if remaining is not None:
+            return min(remaining, MARKER_POLL)
+        cap = MARKER_POLL if self.marker_active else IDLE_POLL
         times = [self.model.deadline(), self.retry_at, self.state_retry_at]
         if self.ipc is not None:
             times.append(self.ipc.outputs_retry_at)
@@ -614,7 +740,8 @@ class Watcher:
             if self.ctl.listener is None:
                 times.append(self.ctl.retry_at)
         times = [t for t in times if t is not None and t > now]
-        return min(times) - now if times else None
+        delay = min(times) - now if times else cap
+        return min(delay, cap)
 
     def _disconnect(self, reason: str) -> None:
         """Отключиться, удалить PID/state и запланировать реконнект."""
@@ -624,6 +751,8 @@ class Watcher:
         self.pid_written = self.published_ready = False
         self.state_dirty = False
         self.overview_published = False
+        self.event_buffer.clear()
+        # pending_toggles сохраняем: отложенные ctl-toggle выполнятся после реконнекта.
         self._clear_viewport_fix()
         if self.ipc is not None:
             self.ipc.close(self.selector)
@@ -655,11 +784,43 @@ class Watcher:
             return True
         return False
 
+    def _wait_marker(self, now: float) -> None:
+        """При маркере буферизовать поток событий, не трогая модель/outbox/таймеры."""
+        assert self.ctl is not None
+        self.ctl.expire(self.selector, now)
+        if self.ipc is None and now >= self.retry_at:
+            # Отключение во время каскада не должно ждать истечения маркера:
+            # восстановить IPC, сохранив очередь ctl-toggle.
+            self.connect(now)
+        for key, _ in self.selector.select(self._timeout(now)):
+            if self.stop:
+                break
+            if self._service_selector(key, now):
+                continue
+            if key.data == "event" and self.ipc is not None:
+                self._read_events()  # только буферизация сырых строк
+
     def run(self) -> None:
         """Главный event loop вотчера до сигнала остановки."""
         self.ctl = rt.CtlServer(str(self.store.path("ctl.sock")), self.selector)
         while not self.stop:
             now = time.monotonic()
+            marker, phase = rt.cascade_marker_phase(self.store.dir)
+            if (self.marker_active and (not marker or phase != self.marker_id)) or (
+                self.event_buffer and not marker
+            ):
+                # Фаза снята/истекла или заменена новой без видимого зазора:
+                # сначала проиграть её буфер отдельным батчем, затем обработать новую.
+                # Вторая ветка страхует фазу, созданную и снятую между опросами.
+                self._flush_phase(now)
+                marker, phase = rt.cascade_marker_phase(self.store.dir)
+            if marker and phase != self.marker_id:
+                self._publish_phase(active_id=phase)
+            self.marker_active = marker
+            self.marker_id = phase if marker else None
+            if marker:
+                self._wait_marker(now)
+                continue
             for line in self.model.logs:
                 rt.log(line)
             self.model.logs.clear()
@@ -679,10 +840,11 @@ class Watcher:
                         break
                     self._service_selector(key, event_now)
                 continue
-            if b"\n" in self.ipc.evbuf:
+            if self.event_buffer or b"\n" in self.ipc.evbuf:
                 self._read_events()
                 if self.ipc is None:
                     continue
+            self._run_pending_toggles(now)
             if (
                 self.model.outputs_dirty
                 and not self.ipc.wants_outputs(now)
@@ -763,6 +925,148 @@ class Watcher:
         self.store.remove("ctl.sock")
         self.store.remove("watch.pid")
         self.store.remove("state.json")
+        self.store.remove(rt.CASCADE_ACK)
+
+
+def _pid_cmdline(pid: int) -> list[str] | None:
+    """Безопасно прочитать argv процесса; None, если процесс недоступен."""
+    if pid <= 0:
+        return None
+    try:
+        data = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except (OSError, ValueError):
+        return None
+    parts = [part.decode("utf-8", "replace") for part in data.split(b"\0") if part]
+    return parts or None
+
+
+def _is_watcher_argv(argv: list[str] | None) -> bool:
+    """Проверить по cmdline, что процесс — наш вотчер `layout_watch.py watch`."""
+    if not argv:
+        return False
+    exe = Path(argv[0]).name
+    args = argv[1:]
+    return (
+        (exe.startswith("python") or exe == "env")
+        and "watch" in args
+        and any(Path(arg).name == "layout_watch.py" for arg in args)
+    )
+
+
+def _is_watcher_pid(pid: int) -> bool:
+    """Жив ли именно вотчер с этим pid (защита от повторного использования pid)."""
+    return pid > 0 and pid != os.getpid() and _is_watcher_argv(_pid_cmdline(pid))
+
+
+def _flock(path: Path, wait: float = 0.0) -> int | None:
+    """Взять flock без блокировки с ограниченным ожиданием; вернуть fd или None."""
+    deadline = time.monotonic() + wait
+    while True:
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            os.close(fd)
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.05)
+
+
+def _terminate_watcher(pid: int, store: rt.Store, timeout: float) -> bool:
+    """SIGTERM точно по pid, затем ждать выхода и освобождения watch.lock."""
+    if not _is_watcher_pid(pid):
+        return True  # нет/чужой pid: сигнал не шлём
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    deadline = time.monotonic() + timeout
+    while True:
+        lock = _flock(store.path("watch.lock"))
+        if lock is not None:
+            os.close(lock)
+        if not _is_watcher_pid(pid) and lock is not None:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def _spawn_watcher() -> subprocess.Popen[bytes]:
+    """Запустить новый detached watch тем же интерпретатором, env сохранить."""
+    script = str(Path(__file__).resolve())
+    with open(WATCH_LOG, "ab") as handle:
+        return subprocess.Popen(
+            [sys.executable, "-B", script, "watch"],
+            stdin=subprocess.DEVNULL,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=os.environ.copy(),
+        )
+
+
+def _wait_ready(store: rt.Store, proc: subprocess.Popen[bytes], timeout: float) -> bool:
+    """Ждать ready state.json и watch.pid именно нового процесса."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        state = store.read("state.json")
+        if (
+            store.read_pid() == proc.pid
+            and isinstance(state, dict)
+            and state.get("ready")
+            and state.get("pid") == proc.pid
+        ):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def restart() -> int:
+    """Перезапустить вотчер: остановить старый, запустить новый watch, вывести JSON."""
+    store = rt.Store()
+    rlock = _flock(store.path("restart.lock"), wait=RESTART_READY_TIMEOUT)
+    if rlock is None:
+        print(json.dumps({"ok": False, "Err": "restart in progress"}, separators=(",", ":")))
+        return 1
+    try:
+        old_pid = store.read_pid()
+        if old_pid and not _terminate_watcher(old_pid, store, RESTART_STOP_TIMEOUT):
+            print(
+                json.dumps(
+                    {"ok": False, "Err": "old watcher did not exit", "pid": old_pid},
+                    separators=(",", ":"),
+                )
+            )
+            return 1
+        lock = _flock(store.path("watch.lock"))
+        if lock is None:
+            print(json.dumps({"ok": False, "Err": "watcher lock busy"}, separators=(",", ":")))
+            return 1
+        os.close(lock)
+        try:
+            proc = _spawn_watcher()
+        except OSError as exc:
+            print(json.dumps({"ok": False, "Err": str(exc)}, separators=(",", ":")))
+            return 1
+        ready = _wait_ready(store, proc, RESTART_READY_TIMEOUT)
+        if proc.poll() is not None:
+            print(
+                json.dumps(
+                    {"ok": False, "Err": "new watcher exited", "pid": proc.pid},
+                    separators=(",", ":"),
+                )
+            )
+            return 1
+        print(json.dumps({"ok": True, "pid": proc.pid, "ready": ready}, separators=(",", ":")))
+        return 0
+    finally:
+        os.close(rlock)
 
 
 def status() -> int:
@@ -829,7 +1133,7 @@ def toggle_cli() -> int:
 
 
 def main() -> int:
-    """Точка входа: watch, status или toggle."""
+    """Точка входа: watch, status, toggle или restart."""
     mode = sys.argv[1] if len(sys.argv) > 1 else "watch"
     if mode == "watch":
         store = rt.Store()
@@ -848,7 +1152,9 @@ def main() -> int:
         return status()
     if mode == "toggle":
         return toggle_cli()
-    print(f"usage: {sys.argv[0]} watch|status|toggle", file=sys.stderr)
+    if mode == "restart":
+        return restart()
+    print(f"usage: {sys.argv[0]} watch|status|toggle|restart", file=sys.stderr)
     return 2
 
 

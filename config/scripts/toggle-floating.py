@@ -5,167 +5,30 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
-import json
-import os
-import re
-import stat
 import subprocess
 import sys
 import time
-from collections.abc import Generator, Iterable, Mapping, Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
 
-TIMEOUT = 3
-FLOAT_SCALE = 0.75
-# niri waybar: top bar height 25 + margin 1, relative to the working area.
-TOP_RESERVE = 26
-FLOAT_ON = frozenset({"user_on", "auto_on"})
-
-# Extendable list of identifiers that keep their natural size when floated.
-EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^pinentry([-].*)?$", re.IGNORECASE),
-    re.compile(r"^(gnome[-]?calculator|org\.gnome\.Calculator)$", re.IGNORECASE),
-    re.compile(r"^(gnome[-]?screenshot|org\.gnome\.Screenshot)$", re.IGNORECASE),
-    re.compile(r"^flameshot$", re.IGNORECASE),
-    re.compile(r"^ueberzugpp_.*$", re.IGNORECASE),
+from wm_floating import (
+    FLOAT_ON,
+    FLOAT_SCALE,
+    HYPRLAND_ADDRESS,
+    TOP_RESERVE,
+    ToggleError,
+    detect_wm,
+    find_i3_focused,
+    float_geometry,
+    i3_identifiers,
+    i3_window_id,
+    is_excluded,
+    niri_tiled_width_target,
+    niri_watch_state,
+    run,
+    run_i3_command,
+    run_json,
+    wm_lock,
 )
-# Sway 1.12 get_tree uses "con"/"floating_con"; "view" is accepted defensively.
-SWAY_WINDOW_TYPES = frozenset({"con", "floating_con", "view"})
-HYPRLAND_ADDRESS = re.compile(r"^0x[0-9a-fA-F]+$")
-
-
-class ToggleError(Exception):
-    """Recoverable backend or IPC failure."""
-
-
-def run(cmd: Sequence[str]) -> str:
-    """Run a command with a short timeout, returning stripped stdout."""
-    try:
-        result = subprocess.run(
-            list(cmd), capture_output=True, text=True, timeout=TIMEOUT, check=False
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ToggleError(f"{' '.join(cmd)}: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
-        raise ToggleError(f"{' '.join(cmd)}: {detail or 'exit ' + str(result.returncode)}")
-    return result.stdout.strip()
-
-
-def run_json(cmd: Sequence[str]) -> Any:
-    """Run a command and parse its JSON output."""
-    raw = run(cmd)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ToggleError(f"{' '.join(cmd)}: invalid JSON: {exc}") from exc
-
-
-def run_i3_command(command: str, tool: str = "i3-msg") -> None:
-    """Run an i3/sway command and check per-command success in its JSON reply."""
-    cmd = [tool, "-t", "command", command] if tool == "swaymsg" else [tool, command]
-    reply = run_json(cmd)
-    if isinstance(reply, list):
-        for entry in reply:
-            if isinstance(entry, Mapping) and entry.get("success") is False:
-                raise ToggleError(f"{tool}: {entry.get('error', 'command failed')}")
-    elif isinstance(reply, Mapping) and reply.get("success") is False:
-        raise ToggleError(f"{tool}: {reply.get('error', 'command failed')}")
-
-
-def is_excluded(identifiers: Iterable[str | None]) -> bool:
-    """Match any window identifier against the exclusion regexes."""
-    return any(
-        pattern.search(value) for value in identifiers if value for pattern in EXCLUDE_PATTERNS
-    )
-
-
-def rect_of(output: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return the full output rect (not the workarea)."""
-    rect = output.get("rect")
-    return rect if isinstance(rect, Mapping) else output
-
-
-def float_geometry(output: Mapping[str, Any]) -> tuple[int, int, int, int]:
-    """Compute (width, height, x, y) for a centered 75% window on the full output."""
-    rect = rect_of(output)
-    ox = round(float(rect.get("x", 0)))
-    oy = round(float(rect.get("y", 0)))
-    ow = round(float(rect["width"]))
-    oh = round(float(rect["height"]))
-    width = round(FLOAT_SCALE * ow)
-    height = round(FLOAT_SCALE * oh)
-    return width, height, round(ox + (ow - width) / 2), round(oy + (oh - height) / 2)
-
-
-def lock_dir() -> str:
-    """Return a private, user-owned directory for per-WM lock files."""
-    uid = os.getuid()
-    fallback = f"/tmp/toggle-floating-{uid}"
-    candidate = os.environ.get("XDG_RUNTIME_DIR")
-    if candidate and os.path.isabs(candidate):
-        try:
-            info = os.lstat(candidate)
-        except OSError:
-            info = None
-        if info is not None and stat.S_ISDIR(info.st_mode) and info.st_uid == uid:
-            return candidate
-    try:
-        os.mkdir(fallback, 0o700)
-    except FileExistsError:
-        pass
-    info = os.lstat(fallback)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) & 0o077:
-        raise ToggleError(f"unsafe lock directory: {fallback}")
-    return fallback
-
-
-@contextlib.contextmanager
-def wm_lock(wm: str) -> Generator[None, None, None]:
-    """Hold an exclusive per-WM flock across read-state and all follow-up actions."""
-    if not re.fullmatch(r"[a-z0-9_-]+", wm):
-        raise ToggleError(f"invalid WM name for lock: {wm!r}")
-    path = os.path.join(lock_dir(), f"toggle-floating-{wm}.lock")
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise ToggleError(f"unsafe lock file: {path}")
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
-
-
-def detect_wm() -> str:
-    """Detect the active WM from WM_NAME / XDG_CURRENT_DESKTOP."""
-    for var in ("XDG_CURRENT_DESKTOP", "WM_NAME"):
-        raw = (os.environ.get(var) or "").lower()
-        for name in ("hyprland", "sway", "niri", "i3"):
-            if re.search(rf"(?<![a-z0-9]){name}(?![a-z0-9])", raw):
-                return name
-    raise ToggleError("cannot detect WM; pass i3|sway|hyprland|niri explicitly")
-
-
-def find_i3_focused(
-    tree: Mapping[str, Any],
-) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]] | None:
-    """Find the deepest focused window node and its ancestor chain."""
-    matches: list[tuple[Mapping[str, Any], list[Mapping[str, Any]]]] = []
-
-    def walk(node: Mapping[str, Any], ancestors: list[Mapping[str, Any]]) -> None:
-        if node.get("focused") is True and node.get("window") is not None:
-            matches.append((node, ancestors))
-        for key in ("nodes", "floating_nodes"):
-            for child in node.get(key) or []:
-                walk(child, [*ancestors, node])
-
-    walk(tree, [])
-    return matches[-1] if matches else None
 
 
 def backend_i3() -> None:
@@ -186,11 +49,9 @@ def backend_i3() -> None:
     if output is None:
         raise ToggleError("i3: cannot determine focused window output")
 
-    props = node.get("window_properties") or {}
-    identifiers = (props.get("class"), props.get("instance"), props.get("title"), node.get("name"))
+    identifiers = i3_identifiers(node)
     floating = node.get("floating") in FLOAT_ON
-    con_id = node.get("con_id") or node["id"]
-    target = f'[con_id="{con_id}"]'
+    target = f'[con_id="{i3_window_id(node)}"]'
 
     if floating or is_excluded(identifiers):
         run_i3_command(f"{target} floating toggle")
@@ -204,32 +65,10 @@ def backend_i3() -> None:
     )
 
 
-def find_sway_focused(
-    tree: Mapping[str, Any],
-) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]] | None:
-    """Find the deepest focused sway window node and its ancestor chain."""
-    matches: list[tuple[Mapping[str, Any], list[Mapping[str, Any]]]] = []
-
-    def walk(node: Mapping[str, Any], ancestors: list[Mapping[str, Any]]) -> None:
-        is_window = node.get("type") in SWAY_WINDOW_TYPES and (
-            node.get("window") is not None
-            or node.get("app_id") is not None
-            or bool(node.get("window_properties"))
-        )
-        if node.get("focused") is True and is_window:
-            matches.append((node, ancestors))
-        for key in ("nodes", "floating_nodes"):
-            for child in node.get(key) or []:
-                walk(child, [*ancestors, node])
-
-    walk(tree, [])
-    return matches[-1] if matches else None
-
-
 def backend_sway() -> None:
     """Toggle the focused sway view using full logical output dimensions."""
     tree = run_json(["swaymsg", "-t", "get_tree"])
-    hit = find_sway_focused(tree)
+    hit = find_i3_focused(tree, sway=True)
     if hit is None:
         return
     node, ancestors = hit
@@ -253,17 +92,9 @@ def backend_sway() -> None:
     if output is None:
         raise ToggleError("sway: cannot determine focused view output")
 
-    props = node.get("window_properties") or {}
-    identifiers = (
-        node.get("app_id"),
-        props.get("class"),
-        props.get("instance"),
-        props.get("title"),
-        node.get("name"),
-    )
+    identifiers = i3_identifiers(node, sway=True)
     floating = node.get("floating") in FLOAT_ON
-    con_id = node.get("con_id") or node["id"]
-    target = f'[con_id="{con_id}"]'
+    target = f'[con_id="{i3_window_id(node)}"]'
 
     if floating:
         run_i3_command(f"{target} floating disable", tool="swaymsg")
@@ -326,55 +157,6 @@ def backend_hyprland() -> None:
         f"hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = w}}))"
     )
     run(["hyprctl", "eval", lua])
-
-
-def niri_watch_state() -> Mapping[str, Any] | None:
-    """Read the layout-watch state.json published in XDG_RUNTIME_DIR, if any."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime or not os.path.isabs(runtime):
-        return None
-    path = os.path.join(runtime, "niri-layout-watch", "state.json")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            state = json.load(handle)
-    except (OSError, ValueError):
-        return None
-    return state if isinstance(state, Mapping) else None
-
-
-def niri_ws_mode(state: Mapping[str, Any] | None, ws: int | None) -> str:
-    """Return the watcher's mode for ws, falling back to niri."""
-    if isinstance(state, Mapping) and ws is not None:
-        modes = state.get("modes")
-        if isinstance(modes, Mapping):
-            mode = modes.get(str(ws))
-            if mode in ("niri", "max"):
-                return str(mode)
-        if str(state.get("active_ws")) == str(ws):
-            mode = state.get("active_mode")
-            if mode in ("niri", "max"):
-                return str(mode)
-    return "niri"
-
-
-def niri_tiled_width_target(
-    windows: Sequence[Mapping[str, Any]],
-    win_id: str,
-    ws: int | None,
-    state: Mapping[str, Any] | None,
-) -> str:
-    """Target width for a floating window when it becomes tiled on ws."""
-    if ws is None:
-        return "100%"
-    tiled = sum(
-        1
-        for entry in windows
-        if isinstance(entry, Mapping)
-        and str(entry.get("id")) != win_id
-        and entry.get("workspace_id") == ws
-        and entry.get("is_floating") is not True
-    )
-    return "50%" if niri_ws_mode(state, ws) == "niri" and tiled + 1 >= 2 else "100%"
 
 
 def niri_realign_viewport(win_id: str, ws: int | None) -> None:

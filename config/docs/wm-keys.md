@@ -46,6 +46,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 | Перезагрузить конфиг | `W-S-r` | `W-S-r` | `W-S-r` | `W-S-r` | `W-S-r` (load-config-file) | `W-S-r` |
 | Перезапустить WM | — | `W-C-r` | — | `W-C-r` (X11) | — | `W-C-r` |
 | Перезапустить панель | `W-r` | `W-r` | `W-r` | — | `W-r` | `W-r` |
+| Перезапустить вотчер раскладки | — | — | — | — | `W-C-r` (`layout_watch.py restart`) | — |
 | Меню питания | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` | `W-S-p` |
 | Выход из WM | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` | `W-C-p` |
 | Перезапуск picom | — | `W-p` | — | `W-p` (X11) | — | `W-p` |
@@ -74,7 +75,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 
 | Действие | Sway | i3 | Hyprland | Qtile | Niri | Openbox |
 |---|---|---|---|---|---|---|
-| `W-w` | split↔tabbed (`layout.sh`) | tabbed↔split | cycle: max↔non-max | `next_layout`: Columns↔Max | `layout.sh click niri` | — |
+| `W-w` | split↔tabbed (`floating-layout.py`; при каскаде — сохранённый layout) | tabbed↔split (`floating-layout.py`; при каскаде — сохранённый layout) | cycle: max↔non-max | `next_layout`: Columns↔Max (в т.ч. при всех плавающих; MyLayout Button1/3) | `layout.sh click niri` | — |
 | `W-S-w` | `split v` | `split v` | `toggle-pair`: niri-max↔tiling-max | — | `layout.sh preset niri` | — |
 | `W-C-w` | `split h` | `split h` | — | — | — | — |
 | `W-e` | toggle split | toggle split | `group.toggle()` | `toggle_split()` | tabbed-колонка | — |
@@ -142,10 +143,24 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 Канон биндингов, шага ресайза, X11/Wayland-ветвлений и `x11_only()` —
 `wm-parity.md` §2.1, §3.1, §5; ниже — только то, что в таблице не вмещается.
 
-- `W-S-f` (и клик `` в баре): единый floating toggle — 75% полного монитора
-  по центру с исключениями (канон — `wm-parity.md` §2.1.2, виджет — §2.5.1).
+- `W-S-f` — floating toggle только активного окна: 75% полного монитора по
+  центру с исключениями; клик `` в баре — каскад/возврат всех обычных окон
+  текущего стола (канон — `wm-parity.md` §2.1.2, виджет — §2.5.1).
   `W-S-f` = Super+Shift+f (`Shift` участвует), `Ctrl` не участвует:
   `Super+Ctrl+ЛКМ` — отдельная хорда ресайза `evdev-remap` (§2.9).
+- `W-w` в Sway/i3 и клик по иконке раскладки: в тайле — прежний toggle, при
+  каскаде `` (все окна стола плавают) — переключение сохранённого layout
+  (`tabbed`↔`split`/базовая ориентация) без команды WM; иконка показывает
+  сохранённый layout (`waybar/layout.sh icon sway` или `polybar/i3-layout.sh`
+  через `floating-layout.py <wm> state`), а второй клик `` раскладывает окна
+  в выбранный layout (§2.1.2). `W-e` не оборачивается.
+- У Qtile layout группы сохраняется при каскаде без отдельного состояния:
+  `W-w` (`lazy.next_layout()`) и MyLayout Button1/3 работают и пока все окна
+  плавают, следующий `` раскладывает их в выбранный layout; `W-e` при всех
+  плавающих не даёт визуального эффекта (§2.1.2, §3.1).
+- У Niri `W-C-r` (`layout_watch.py restart`, `repeat=false`) перезапускает
+  вотчер раскладки, а `W-r` — только панель; `W-S-/` во всех шести WM открывает
+  шпаргалку `wm-cheatsheet.sh` (§1, §2).
 - `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
   `layout.next()`, Niri — `cycle-window.sh next` по окнам стола, Openbox —
   `NextWindow`.

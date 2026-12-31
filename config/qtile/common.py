@@ -4,10 +4,16 @@ import configparser
 import os
 import random
 import re
+import sys
 from pathlib import Path
 
 from libqtile import hook, qtile
 from libqtile.lazy import lazy
+
+_scripts_dir = os.path.expanduser("~/.config/scripts")
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+from wm_floating import EXCLUDE_PATTERNS, FLOAT_SCALE, cascade_geometry  # ty: ignore[import-not-found]
 
 mod = "mod4"
 alt = "mod1"
@@ -269,20 +275,12 @@ def toggle_minimize(qtile):
 # Плавающие окна: 75% полного монитора по центру (аналог toggle-floating.py).
 #
 
-FLOAT_SCALE = 0.75
-_EXCLUDE_PATTERNS = (
-    re.compile(r"^pinentry([-].*)?$", re.IGNORECASE),
-    re.compile(r"^(gnome[-]?calculator|org\.gnome\.Calculator)$", re.IGNORECASE),
-    re.compile(r"^(gnome[-]?screenshot|org\.gnome\.Screenshot)$", re.IGNORECASE),
-    re.compile(r"^flameshot$", re.IGNORECASE),
-    re.compile(r"^ueberzugpp_.*$", re.IGNORECASE),
-)
 _TERMINATOR_CLASS = re.compile(r"^(Terminator|terminator)$", re.IGNORECASE)
 
 
 def _is_excluded(identifiers):
     """True, если окно попадает под список исключений нативного размера."""
-    return any(pattern.search(value) for value in identifiers for pattern in _EXCLUDE_PATTERNS)
+    return any(pattern.search(value) for value in identifiers for pattern in EXCLUDE_PATTERNS)
 
 
 def _window_identifiers(window):
@@ -336,6 +334,48 @@ def _float_uniform(window, qtile_obj):
         screen.x + (screen.width - outer_w) // 2,
         screen.y + (screen.height - outer_h) // 2,
     )
+
+
+def _float_cascade(window, qtile_obj, width, height, x, y):
+    """Развернуть плавающее окно в кадр каскада (внешняя рамка остаётся заданной)."""
+    border = _border_width(window, qtile_obj)
+    window.set_size_floating(max(1, width - 2 * border), max(1, height - 2 * border))
+    window.set_position_floating(x, y)
+
+
+def toggle_floating_all_now(qtile):
+    """Каскад всех обычных окон текущей группы; второй клик возвращает их в тайлинг."""
+    group = qtile.current_group
+    if group is None:
+        return
+    active = qtile.current_window
+    windows = [
+        win
+        for win in list(group.windows)
+        if not getattr(win, "fullscreen", False) and not _is_excluded(_window_identifiers(win))
+    ]
+    if not windows:
+        return
+    ordered = sorted(windows, key=lambda win: getattr(win, "wid", 0))
+    if active in ordered:
+        ordered = [win for win in ordered if win is not active] + [active]
+    if any(not win.floating for win in ordered):
+        screen = qtile.current_screen
+        rect = {
+            "x": screen.x,
+            "y": screen.y,
+            "width": screen.width,
+            "height": screen.height,
+        }
+        for win, (width, height, x, y) in zip(ordered, cascade_geometry(rect, len(ordered))):
+            if not win.floating:
+                win.enable_floating()
+            _float_cascade(win, qtile, width, height, x, y)
+        if active in ordered:
+            active.bring_to_front()
+    else:
+        for win in ordered:
+            win.disable_floating()
 
 
 def toggle_floating_uniform_now(qtile):

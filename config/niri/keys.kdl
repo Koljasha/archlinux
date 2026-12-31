@@ -7,6 +7,8 @@ binds {
     Super+R { spawn-sh "~/.config/scripts/bar-restart.sh"; }
     // W-S-r — ручная перезагрузка конфига (niri msg action load-config-file); Niri также сам reload при изменении файлов.
     Super+Shift+R repeat=false { spawn-sh "niri msg action load-config-file"; }
+    // W-C-r — чистый рестарт вотчера раскладки (layout_watch.py restart); W-r — только панель.
+    Super+Ctrl+R repeat=false { spawn-sh "~/.config/niri/layout_watch.py restart"; }
     Super+Space repeat=false { toggle-overview; }
     // Масштаб обзора (только при открытом W-Space): W+minus сжимает сильнее,
     // W+equal — слабее; шаг ±0.05, предел 0.25..0.75 (overview-zoom.sh).

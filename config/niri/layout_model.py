@@ -139,14 +139,12 @@ class LayoutModel:
                 None,
             )
         self.ready = bool(self.bootstrapped and self.workspaces is not None)
-        if self._unfloated:
-            present = {wid for ids in grouped.values() for wid in ids}
-            unfloated = self._unfloated & present
-            self._unfloated.clear()
-            parked = {wid: self.win_meta[wid] for wid in unfloated if wid in self.win_meta}
-            self._finish_unfloat(unfloated, parked, self.columns, fs_keys, now)
-        else:
-            self.reconcile(now)
+        present = {wid for ids in grouped.values() for wid in ids}
+        unfloated = self._unfloated & present
+        self._unfloated.clear()
+        parked = {wid: self.win_meta[wid] for wid in unfloated if wid in self.win_meta}
+        self._finish_unfloat(unfloated, parked, self.columns, fs_keys, now)
+        self.reconcile(now)
         if self._floated:
             floated = self._floated & set(self.windows)
             self._floated.clear()
@@ -363,9 +361,10 @@ class LayoutModel:
                 continue
             else:
                 bad += 1
-        self._unfloated.update(
+        newly_unfloated = {
             wid for wid in was_floating if not (self.windows.get(wid) or {}).get("is_floating")
-        )
+        }
+        self._unfloated.update(newly_unfloated)
         if self.bootstrapped:
             self._floated.update(
                 wid for wid in became_floating if (self.windows.get(wid) or {}).get("is_floating")
@@ -410,11 +409,16 @@ class LayoutModel:
         self._unfloated.clear()
         floated = self._floated & set(self.windows)
         self._floated.clear()
-        parked_unfloated = {wid: self.win_meta[wid] for wid in unfloated if wid in self.win_meta}
+        # Сохранить parked до очистки win_meta для возвращающихся из floating.
+        parked_unfloated = dict(self.win_meta)
         for key, col in old.items():
             for wid in key[1]:
                 if wid in self.windows and wid not in present:
-                    self.win_meta[wid] = self._park(col)
+                    existing = self.win_meta.get(wid)
+                    if col.observed is None and existing is not None:
+                        self.win_meta[wid] = existing
+                    else:
+                        self.win_meta[wid] = self._park(col)
         fresh: dict[tuple[int, frozenset[int]], Column] = {}
         for key, ids in grouped.items():
             ws = key[0]
@@ -452,9 +456,26 @@ class LayoutModel:
         if self.snap_ws and self.snap_win and not self.bootstrapped:
             self.ready = False  # ждём свежие Outputs (set_outputs)
             return
-        if self.ready and not self.outputs_dirty:
-            self._finish_unfloat(unfloated, parked_unfloated, fresh, fs_keys, now)
-            self._mark_float_viewport(floated, fresh, fs_keys)
+        if not (self.ready and not self.outputs_dirty):
+            return
+        self._mark_float_viewport(floated, fresh, fs_keys)
+        # _finish_unfloat всегда вызывает reconcile — даже без вернувшихся из
+        # floating окон (иначе обычные open/close/switch не запускают правила).
+        self._finish_unfloat(unfloated, parked_unfloated, fresh, fs_keys, now)
+        immediate: dict[int, set[int]] = defaultdict(set)
+        for wid in unfloated:
+            ws = (self.windows.get(wid) or {}).get("workspace_id")
+            if ws is not None:
+                immediate[ws].add(wid)
+        for ws, ids in immediate.items():
+            usable = [
+                k
+                for k in fresh
+                if k[0] == ws and fresh[k].state != "exempt_full" and k not in fs_keys
+            ]
+            if not (self.mode(ws) == MODE_NIRI and len(usable) < 2):
+                for wid in ids:
+                    self.win_meta.pop(wid, None)
 
     def _mark_float_viewport(
         self,
@@ -512,13 +533,36 @@ class LayoutModel:
         for key in fresh:
             by_ws[key[0]].append(key)
         for ws, keys in by_ws.items():
-            if self.mode(ws) != MODE_NIRI:
-                continue
+            mode = self.mode(ws)
             usable = [k for k in keys if fresh[k].state != "exempt_full" and k not in fs_keys]
+            if mode == MODE_MAX:
+                # В max возврат из каскада восстанавливает FULL, а не parked manual;
+                # nudge viewport нужен только в niri, поэтому affected не трогаем.
+                for key in usable:
+                    if key[1] & unfloated:
+                        self._aim(key, fresh[key], FULL, "normal", now)
+                continue
+            if mode != MODE_NIRI:
+                continue
             if len(usable) < 2:
                 continue
             for key in usable:
                 if not (key[1] & unfloated):
+                    # Колонка с сохранённой parked manual из отложенного unfloat.
+                    meta = next(
+                        (
+                            parked[wid]
+                            for wid in sorted(key[1])
+                            if wid in parked and parked[wid].state == "manual"
+                        ),
+                        None,
+                    )
+                    if meta is None or meta.state != "manual" or meta.managed <= 0:
+                        continue
+                    col = fresh[key]
+                    if col.state != "manual" or not near(col.observed, meta.managed):
+                        affected.add(ws)
+                        self._aim(key, col, meta.managed, "manual", now)
                     continue
                 affected.add(ws)
                 col = fresh[key]
@@ -723,6 +767,8 @@ class LayoutModel:
             if mode == MODE_MAX:
                 for key in usable:
                     col = self.columns[key]
+                    if col.pending is not None and near(col.pending[1], FULL):
+                        continue
                     if col.state == "normal" and not is_full(col.observed):
                         self._aim(key, col, FULL, "normal", now)
                 continue
@@ -833,7 +879,7 @@ class LayoutModel:
         return False
 
     def deadline(self) -> float | None:
-        """Ближайший срок pending или None."""
+        """Ближайший срок pending; иначе None."""
         times = [col.pending[3] for col in self.columns.values() if col.pending]
         return min(times) if times else None
 

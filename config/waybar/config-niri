@@ -70,9 +70,9 @@
     "tooltip": false
   },
 
-  // Плавающее окно: клик вызывает общий скрипт для Niri.
+  // Плавающее окно: клик вызывает каскад всех окон стола для Niri.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating.py niri"
+    "on-click": "~/.config/scripts/toggle-floating-all.py niri"
   },
 
   // Бейдж WM: иконка Niri (переопределяет путь из base.jsonc).

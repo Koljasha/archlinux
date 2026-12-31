@@ -432,7 +432,8 @@ _wm_waybar_launch() {
             </dev/null >>/tmp/waybar-wsbar.log 2>&1 &
     fi
     # Niri: динамические ширины колонок (не зависит от Waybar; flock внутри
-    # layout_watch.py защищает от дублей; W-r вотчер не перезапускает).
+    # layout_watch.py защищает от дублей; W-r вотчер не перезапускает,
+    # чистый рестарт вотчера — по W-C-r).
     if [[ $wm == niri && -x "$HOME/.config/niri/layout_watch.py" ]]; then
         have_layout=1
         setsid nohup "$HOME/.config/niri/layout_watch.py" watch \
@@ -486,7 +487,8 @@ wm_bar_start() {
     return 0
 }
 
-# Перезапускает панель (W-r) в текущей WM: polybar (i3, openbox) — через IPC
+# Перезапускает панель (W-r; вотчер Niri рестартует отдельно по W-C-r)
+# в текущей WM: polybar (i3, openbox) — через IPC
 # либо повторный запуск polybar.sh; waybar (sway, hyprland, niri) — kill + ожидание
 # до 1 с и _wm_waybar_launch (если панели не было — просто запуск). У qtile бар
 # живёт в процессе WM: no-op, W-r там не биндится.
