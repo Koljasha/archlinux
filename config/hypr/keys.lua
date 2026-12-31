@@ -2,7 +2,7 @@
 -- Форматы hl.bind/диспетчеров сверены с официальным примером, stubs и wiki 0.55/0.57.
 -- description в opts hl.bind → поле description в `hyprctl binds -j` (шпаргалка WM).
 -- Секции шпаргалки: `-- @section: <название>` перед группой биндов
--- (парсер ~/.config/scripts/wm_cheatsheet_hypr.lua, только комментарии).
+-- (парсер ~/.config/scripts/wm_cheatsheet/hypr.lua, только комментарии).
 
 local mod = "SUPER" -- W
 local alt = "ALT"   -- A

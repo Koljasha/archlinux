@@ -261,7 +261,7 @@ Remmina/xfreerdp/gvnc/Chrome → 10; на 1–4 авто-назначений н
 | `settings.sh` | общие `$workspace1..10`, `WALLPAPER_DIR`, `WALLPAPER_DEFAULT`; include в i3/sway, парсится `wm.sh`/`setbg.sh`/`workspaces.lua`/`groups.py` (не source; метки Niri — `layout_proto.NAMED_WORKSPACES`) |
 | `workspaces.sh` | `change\|move\|move-prev\|move-next`: меню или перенос окна на соседний стол с заворотом; через `wm.sh` |
 | `menu.sh`, `calendar.sh` | rofi-dmenu, темы `menu.rasi`/`cal.rasi`; календарь (`cal`, ◀/▶) справа, обе сессии |
-| `wm-cheatsheet.sh` (+ `wm-cheatsheet.py`, `wm_cheatsheet_{i18n,labels,parsers,runtime}.py`, `wm_cheatsheet_hypr.lua`) | `W-S-/` и клик по бейджу: `source wm.sh; wm_name`, flock+PID singleton, rofi-only тема; источник — живые конфиги/адаптеры, не `wm-keys.md` (см. §2.5.1) |
+| `wm-cheatsheet.sh` (+ пакет `wm_cheatsheet/`: `__init__.py`, `__main__.py`, `i18n.py`, `labels.py`, `parsers.py`, `runtime.py`, `hypr.lua`) | `W-S-/` и клик по бейджу: `source wm.sh; wm_name`, flock+PID singleton, rofi-only тема; источник — живые конфиги/адаптеры, не `wm-keys.md` (см. §2.5.1) |
 | `screenshot.sh` | `full\|region\|edit`; X11 `maim`, Wayland `grim`/`slurp`, правка `swappy` |
 | `volume.sh` | без аргумента — один `wpctl get-volume @DEFAULT_AUDIO_SINK@` + парсинг в bash, фолбэк `pactl`; `change` — меню |
 | `brightness.sh`, `power.sh`, `password.sh` | яркость: вывод/`change`/`temperature`; power: меню или `exit\|suspend\|reboot\|poweroff`; password: меню/`generate` (`openssl` + `wl-copy`/`xsel`) |
@@ -498,7 +498,8 @@ polybar `[module/xkeyboard]` и qtile `bar.py`; без «своего стиля
 Клик по бейджу и `W-S-/` (§2.1, `wm-keys.md`) открывают
 `~/.config/scripts/wm-cheatsheet.sh`: `source wm.sh; wm_name`, синглтон через
 `flock`+PID (закрытие точным SIGTERM, проверка `/proc`, cleanup trap,
-`python3 -B`); второй вызов, Esc, Enter, клик вне закрывают rofi, Enter —
+`PYTHONPATH=~/.config/scripts python3 -B -m wm_cheatsheet`); второй вызов,
+Esc, Enter, клик вне закрывают rofi, Enter —
 no-op (без копирования/выполнения). Только rofi: `-dmenu -i -no-custom
 -markup-rows -theme ~/.config/rofi/cheatsheet.rasi` (тёмная палитра/шрифт из
 `menu.rasi`/`cal.rasi`, `android_notification.rasi`, центр 72%×75%, одна
@@ -510,15 +511,17 @@ Openbox `keyboard.xml`+`mouse.xml`, Qtile headless import `keys.py`
 (modmask по `Keys.hpp`, сабмапы resize/gaps); подписи — `desc` в Qtile,
 `description` из `hl.bind` opts в `~/.config/hypr/keys.lua`, комментарии
 i3/sway (известный EN→RU в UI), словари команд с фолбэком; секции Hyprland —
-маркеры `-- @section: <название>` в `keys.lua`: хелпер `wm_cheatsheet_hypr.lua`
-грузит `keys.lua` со stub `hl` и отдаёт `[{section, description}]`;
-`wm_cheatsheet_runtime.py` сверяет порядок и `description` списка с
-`hyprctl binds -j` (при расхождении/ошибке — фолбэк `Клавиши`), сабмапы
-сохраняют `Режим ...`; адаптер
+маркеры `-- @section: <название>` в `keys.lua`: хелпер
+`~/.config/scripts/wm_cheatsheet/hypr.lua` грузит `keys.lua` со stub `hl` и
+отдаёт `[{section, description}]`; `wm_cheatsheet/runtime.py` сверяет порядок
+и `description` списка с `hyprctl binds -j` (при расхождении/ошибке —
+фолбэк `Клавиши`), сабмапы сохраняют `Режим ...`; адаптер
 нормализует `HL.Dispatcher(...)`/`function:` и числовой LuaRef в `arg`
 (человеческий русский фолбэк, без сырых идентификаторов);
 PUA/Nerd-глифы вырезаются; режимы/сабмапы/мышь/хорды; Pango: ключи
-`#99d3ff`, заголовки `#e5e9f0`, скроллбар `#4a5568`; CLI `wm-cheatsheet.py --wm|--format rofi|json`.
+`#99d3ff`, заголовки `#e5e9f0`, скроллбар `#4a5568`; CLI
+`python3 -B -m wm_cheatsheet --wm|--format rofi|json` (PYTHONPATH
+`~/.config/scripts`).
 
 ### 2.6 Автозапуск
 

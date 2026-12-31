@@ -9,7 +9,7 @@ import shlex
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from wm_cheatsheet_labels import (
+from .labels import (
     DEFAULT_SECTION,
     MOD_MAP,
     MOUSE_SECTION,

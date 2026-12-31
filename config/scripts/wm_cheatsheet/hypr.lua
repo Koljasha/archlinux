@@ -1,11 +1,11 @@
 -- Секции шпаргалки Hyprland: загрузить ~/.config/hypr/keys.lua со stub hl,
 -- собрать hl.bind в порядке вызовов (совпадает с `hyprctl binds -j`) и
 -- сопоставить каждый binds с ближайшим предшествующим `-- @section: <имя>`.
--- Запуск: /usr/bin/lua ~/.config/scripts/wm_cheatsheet_hypr.lua <keys.lua>
+-- Запуск: /usr/bin/lua ~/.config/scripts/wm_cheatsheet/hypr.lua <keys.lua>
 
 local path = arg and arg[1]
 if not path then
-    io.stderr:write("usage: lua wm_cheatsheet_hypr.lua <keys.lua>\n")
+    io.stderr:write("usage: lua wm_cheatsheet/hypr.lua <keys.lua>\n")
     os.exit(1)
 end
 

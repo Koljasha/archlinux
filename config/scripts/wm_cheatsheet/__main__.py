@@ -10,12 +10,10 @@ from dataclasses import asdict
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from wm_cheatsheet_i18n import polish_entries
-from wm_cheatsheet_labels import WMS, CheatsheetError, Entry
-from wm_cheatsheet_parsers import parse_i3_like, parse_niri, parse_openbox
-from wm_cheatsheet_runtime import parse_hyprland, parse_qtile
+from .i18n import polish_entries
+from .labels import WMS, CheatsheetError, Entry
+from .parsers import parse_i3_like, parse_niri, parse_openbox
+from .runtime import parse_hyprland, parse_qtile
 
 
 def render_rofi(entries: list[Entry]) -> str:

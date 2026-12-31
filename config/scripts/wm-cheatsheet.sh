@@ -85,7 +85,7 @@ rows_file="$(mktemp "${runtime_dir}/wm-cheatsheet.XXXXXX")" || {
     echo "wm-cheatsheet: не создать временный файл" >&2
     exit 1
 }
-python3 -B "$HOME/.config/scripts/wm-cheatsheet.py" --wm "$wm" --format rofi >"$rows_file" &
+PYTHONPATH="$HOME/.config/scripts" python3 -B -m wm_cheatsheet --wm "$wm" --format rofi >"$rows_file" &
 child_pid=$!
 if ! wait "$child_pid"; then
     echo "wm-cheatsheet: не удалось собрать клавиши для $wm" >&2

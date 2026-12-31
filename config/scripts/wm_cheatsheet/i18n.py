@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from wm_cheatsheet_labels import Entry, clean
+from .labels import Entry, clean
 
 PUA_RE = re.compile(r"[\ue000-\uf8ff]")
 

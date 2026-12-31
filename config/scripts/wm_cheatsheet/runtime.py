@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from wm_cheatsheet_labels import (
+from .labels import (
     DEFAULT_SECTION,
     GENERIC_ARGS,
     MOD_ORDER,
@@ -94,7 +94,7 @@ def hypr_fallback_label(dispatcher: str, arg: str, combo: str, section: str) -> 
 
 
 HYPRLAND_KEYS = Path.home() / ".config/hypr/keys.lua"
-HYPRLAND_SECTION_HELPER = Path(__file__).with_name("wm_cheatsheet_hypr.lua")
+HYPRLAND_SECTION_HELPER = Path(__file__).with_name("hypr.lua")
 
 
 def hyprland_sections(data: list) -> list[str] | None:
