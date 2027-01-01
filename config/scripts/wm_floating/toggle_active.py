@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Toggle a focused window to/from floating with centered 75% full-output geometry."""
 
 from __future__ import annotations
@@ -10,24 +9,28 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 
-from wm_floating import (
+from wm_floating.common import (
     FLOAT_ON,
     FLOAT_SCALE,
     HYPRLAND_ADDRESS,
     TOP_RESERVE,
     ToggleError,
     detect_wm,
-    find_i3_focused,
     float_geometry,
-    i3_identifiers,
-    i3_window_id,
     is_excluded,
-    niri_tiled_width_target,
-    niri_watch_state,
     run,
     run_i3_command,
     run_json,
     wm_lock,
+)
+from wm_floating.i3 import (
+    find_i3_focused,
+    i3_identifiers,
+    i3_window_id,
+)
+from wm_floating.niri_watch import (
+    niri_tiled_width_target,
+    niri_watch_state,
 )
 
 
@@ -279,7 +282,8 @@ BACKENDS = {
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments, pick a backend, and report errors on stderr."""
     parser = argparse.ArgumentParser(
-        description="Toggle floating window with centered 75% geometry"
+        prog="wm-floating.sh toggle-active",
+        description="Toggle floating window with centered 75% geometry",
     )
     parser.add_argument(
         "wm", nargs="?", choices=tuple(BACKENDS), help="window manager (default: detect)"

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Float all normal windows of the current workspace in a diagonal cascade."""
 
 from __future__ import annotations
@@ -9,7 +8,11 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import wm_floating as wf
+import wm_cascade.state as cs
+from wm_floating import common as wfc
+from wm_floating import i3 as wfi3
+from wm_floating import niri_ipc as nipc
+from wm_floating import niri_watch as nwatch
 
 
 def id_sort_key(value: Any) -> tuple[int, Any]:
@@ -20,31 +23,35 @@ def id_sort_key(value: Any) -> tuple[int, Any]:
         return 1, str(value)
 
 
-i3_workspace_state = wf.i3_workspace_state
-i3_ws_windows = wf.i3_ws_windows
-i3_output_rect = wf.i3_output_rect
+i3_workspace_state = wfi3.i3_workspace_state
+i3_ws_windows = wfi3.i3_ws_windows
+i3_output_rect = wfi3.i3_output_rect
 
 
 def backend_i3(sway: bool = False) -> None:
     """Cascade all normal windows of the focused i3/sway workspace, or tile them back."""
     tool = "swaymsg" if sway else "i3-msg"
-    tree = wf.run_json([tool, "-t", "get_tree"])
+    tree = wfc.run_json([tool, "-t", "get_tree"])
     ws, ancestors, focused = i3_workspace_state(tree, sway)
     if ws is None:
         return
     entries = [
-        (wf.i3_window_id(node), node)
+        (wfi3.i3_window_id(node), node)
         for node in i3_ws_windows(ws, sway)
-        if not node.get("fullscreen_mode") and not wf.is_excluded(wf.i3_identifiers(node, sway))
+        if not node.get("fullscreen_mode") and not wfc.is_excluded(wfi3.i3_identifiers(node, sway))
     ]
     if not entries:
         return
-    active = wf.i3_window_id(focused) if focused is not None else None
+    active = wfi3.i3_window_id(focused) if focused is not None else None
     wm = "sway" if sway else "i3"
-    ws_id = wf.float_layout_ws_id(ws)
+    ws_id = cs.float_layout_ws_id(ws)
     commands: list[str] = []
-    saved_state = wf.read_float_layout_state(wm, ws_id)
-    if any(node.get("floating") not in wf.FLOAT_ON for _, node in entries):
+    saved_state = cs.load_state(wm, ws_id)
+    live_ids = {str(con_id) for con_id, _ in entries}
+    cascading = not cs.is_active(wm, ws_id, live=live_ids) and any(
+        node.get("floating") not in wfc.FLOAT_ON for _, node in entries
+    )
+    if cascading:
         ordered = sorted(entries, key=lambda pair: id_sort_key(pair[0]))
         if active is not None:
             ordered = [pair for pair in ordered if pair[0] != active] + [
@@ -52,58 +59,108 @@ def backend_i3(sway: bool = False) -> None:
             ]
         output = i3_output_rect(ws, ancestors, sway)
         for (con_id, _), (width, height, x, y) in zip(
-            ordered, wf.cascade_geometry(output, len(ordered))
+            ordered, wfc.cascade_geometry(output, len(ordered))
         ):
             commands.append(
                 f'[con_id="{con_id}"] floating enable, resize set {width} px {height} px, '
                 f"move absolute position {x} px {y} px"
             )
-        layout_info = wf.i3_tiled_layout_state(ws, sway)
+        layout_info = wfi3.i3_tiled_layout_state(ws, sway)
         if layout_info is not None:
             layout, split = layout_info
             ids = [con_id for con_id, _ in ordered]
-            wf.write_float_layout_state(wm, ws_id, layout, split, ids)
+            cs.clear_float_layout_state(wm, ws_id)
+            cs.write_float_layout_state(
+                wm,
+                ws_id,
+                layout,
+                split,
+                ids,
+                version=cs.VERSION,
+                session=cs.session_fingerprint(wm) or None,
+            )
             saved_state = None
         committed = False
         try:
             if commands:
-                wf.run_i3_command("; ".join(commands), tool=tool)
+                wfc.run_i3_command("; ".join(commands), tool=tool)
             committed = True
         finally:
             if not committed and layout_info is not None:
-                wf.clear_float_layout_state(wm, ws_id)
+                cs.clear_float_layout_state(wm, ws_id)
         return
     for con_id, _ in entries:
         commands.append(f'[con_id="{con_id}"] floating disable')
     if active is not None:
         commands.append(f'[con_id="{active}"] focus')
-    active_ids = wf.float_layout_ids(saved_state) if saved_state is not None else set()
+    active_ids = cs.float_layout_ids(saved_state) if saved_state is not None else set()
     entry_ids = {str(con_id) for con_id, _ in entries}
     saved_layout = (
         saved_state.get("layout") if saved_state is not None and active_ids & entry_ids else None
     )
-    if saved_layout in wf.FLOAT_LAYOUTS:
+    if saved_layout in wfc.FLOAT_LAYOUTS:
         commands.append(f"layout {saved_layout}")
     try:
         if commands:
-            wf.run_i3_command("; ".join(commands), tool=tool)
+            wfc.run_i3_command("; ".join(commands), tool=tool)
     finally:
         if saved_state is not None:
-            wf.clear_float_layout_state(wm, ws_id)
+            cs.clear_float_layout_state(wm, ws_id)
 
 
 def hypr_eval(lua: str) -> None:
     """Run a Lua dispatch expression and surface Hyprland eval errors."""
-    out = wf.run(["hyprctl", "eval", lua])
+    out = wfc.run(["hyprctl", "eval", lua])
     if out.startswith("error:"):
-        raise wf.ToggleError(f"hyprctl eval: {out}")
+        raise wfc.ToggleError(f"hyprctl eval: {out}")
+
+
+def hypr_lua_quote(text: str) -> str:
+    """Quote any string as a single-line Lua literal (no raw control bytes)."""
+    out = ['"']
+    for ch in text:
+        if ch in ('"', "\\"):
+            out.append("\\" + ch)
+        elif ch.isprintable():
+            out.append(ch)
+        else:
+            out.extend(f"\\{byte:03d}" for byte in ch.encode("utf-8"))
+    out.append('"')
+    return "".join(out)
+
+
+def hypr_cascade_set_ws(state: Mapping[str, Any]) -> None:
+    """Publish committed cascade ids to the Lua pre-map hook."""
+    g = "_G.hypr_cascade"
+    token = hypr_lua_quote(str(state["session"]))
+    ws = hypr_lua_quote(str(state["ws_id"]))
+    entries = ", ".join(f"[{hypr_lua_quote(str(i))}] = true" for i in state["ids"])
+    hypr_eval(
+        f'{g} = (type({g}) == "table" and {g}.session == {token}) and {g} '
+        f"or {{ session = {token}, ids = {{}} }}; "
+        f'{g}.ids = type({g}.ids) == "table" and {g}.ids or {{}}; '
+        f"{g}.ids[{ws}] = {{{entries}}}"
+    )
+
+
+def hypr_cascade_clear_ws(ws: Any) -> None:
+    """Remove one workspace's cascade ids from the Lua pre-map hook."""
+    key = cs.ws_key(ws)
+    if not key:
+        return
+    g = "_G.hypr_cascade"
+    with contextlib.suppress(wfc.ToggleError):
+        hypr_eval(
+            f'if type({g}) == "table" and type({g}.ids) == "table" then '
+            f"{g}.ids[{hypr_lua_quote(key)}] = nil end"
+        )
 
 
 def hypr_target(address: Any) -> str:
     """Validate a Hyprland window address and return its Lua selector."""
     text = str(address)
-    if not wf.HYPRLAND_ADDRESS.fullmatch(text):
-        raise wf.ToggleError(f"hyprland: invalid window address {text!r}")
+    if not wfc.HYPRLAND_ADDRESS.fullmatch(text):
+        raise wfc.ToggleError(f"hyprland: invalid window address {text!r}")
     return f"address:{text}"
 
 
@@ -114,9 +171,9 @@ def hypr_focus(address: str) -> None:
 
 def backend_hyprland() -> None:
     """Cascade all normal windows of the active Hyprland workspace, or tile them back."""
-    clients = wf.run_json(["hyprctl", "clients", "-j"])
-    active_ws = wf.run_json(["hyprctl", "activeworkspace", "-j"])
-    active_win = wf.run_json(["hyprctl", "activewindow", "-j"])
+    clients = wfc.run_json(["hyprctl", "clients", "-j"])
+    active_ws = wfc.run_json(["hyprctl", "activeworkspace", "-j"])
+    active_win = wfc.run_json(["hyprctl", "activewindow", "-j"])
     ws_id = active_ws.get("id")
     entries = [
         client
@@ -128,7 +185,7 @@ def backend_hyprland() -> None:
         and not client.get("hidden")
         and not client.get("fullscreen")
         and not client.get("fullscreenClient")
-        and not wf.is_excluded(
+        and not wfc.is_excluded(
             (
                 client.get("class"),
                 client.get("initialClass"),
@@ -147,88 +204,105 @@ def backend_hyprland() -> None:
             c for c in ordered if str(c["address"]) == active_addr
         ]
 
-    parts: list[str] = []
-    if any(client.get("floating") is not True for client in ordered):
-        monitors = wf.run_json(["hyprctl", "monitors", "-j"])
-        active_mon = active_win.get("monitor") if active_present else ordered[0].get("monitor")
-        monitor = next(
-            (
-                mon
-                for mon in monitors
-                if active_mon is not None
-                and (str(mon.get("id")) == str(active_mon) or mon.get("name") == str(active_mon))
-            ),
-            None,
-        )
-        if monitor is None and len(monitors) == 1:
-            monitor = monitors[0]
-        if monitor is None:
-            raise wf.ToggleError(f"hyprland: monitor {active_mon!r} not found")
-        float_parts = [
-            f"hl.dispatch(hl.dsp.window.float("
-            f'{{action = "enable", window = "{hypr_target(c["address"])}"}}))'
-            for c in ordered
-        ]
-        for client, (width, height, x, y) in zip(
-            ordered, wf.cascade_geometry(monitor, len(ordered))
-        ):
-            target = hypr_target(client["address"])
-            parts.append(
-                f"hl.dispatch(hl.dsp.window.resize("
-                f'{{x = {width}, y = {height}, window = "{target}"}}))'
+    ids = [str(client["address"]) for client in ordered]
+    active_state = cs.is_active("hyprland", ws_id, live=ids)
+    cascading = not active_state and any(client.get("floating") is not True for client in ordered)
+    if cascading:
+        committed_state = cs.commit("hyprland", ws_id, ids)
+    committed = False
+    try:
+        parts: list[str] = []
+        if cascading:
+            monitors = wfc.run_json(["hyprctl", "monitors", "-j"])
+            active_mon = active_win.get("monitor") if active_present else ordered[0].get("monitor")
+            monitor = next(
+                (
+                    mon
+                    for mon in monitors
+                    if active_mon is not None
+                    and (
+                        str(mon.get("id")) == str(active_mon) or mon.get("name") == str(active_mon)
+                    )
+                ),
+                None,
             )
-            parts.append(
-                f'hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = "{target}"}}))'
-            )
-        top_addr = active_addr if active_present else str(ordered[-1]["address"])
-        if wf.HYPRLAND_ADDRESS.fullmatch(top_addr):
-            parts.append(
-                f"hl.dispatch(hl.dsp.window.alter_zorder("
-                f'{{window = "address:{top_addr}", mode = "top"}}))'
-            )
-        # Float first: in the same eval a resize can land while the window is still
-        # tiled (Hyprland 0.57.2: width 1441 instead of 1440).
-        hypr_eval("; ".join(float_parts))
-        hypr_eval("; ".join(parts))
-        # The first floated window can retain 1 px of its tiled width; re-apply
-        # exact geometry only where the live state drifted.
-        live = {
-            str(client["address"]): client
-            for client in wf.run_json(["hyprctl", "clients", "-j"])
-            if isinstance(client, Mapping) and client.get("address")
-        }
-        fixes = []
-        for client, (width, height, x, y) in zip(
-            ordered, wf.cascade_geometry(monitor, len(ordered))
-        ):
-            actual = live.get(str(client["address"]))
-            if actual is not None and (
-                actual.get("size") != [width, height] or actual.get("at") != [x, y]
+            if monitor is None and len(monitors) == 1:
+                monitor = monitors[0]
+            if monitor is None:
+                raise wfc.ToggleError(f"hyprland: monitor {active_mon!r} not found")
+            float_parts = [
+                f"hl.dispatch(hl.dsp.window.float("
+                f'{{action = "enable", window = "{hypr_target(c["address"])}"}}))'
+                for c in ordered
+            ]
+            for client, (width, height, x, y) in zip(
+                ordered, wfc.cascade_geometry(monitor, len(ordered))
             ):
                 target = hypr_target(client["address"])
-                fixes.append(
+                parts.append(
                     f"hl.dispatch(hl.dsp.window.resize("
-                    f'{{x = {width}, y = {height}, window = "{target}"}})); '
+                    f'{{x = {width}, y = {height}, window = "{target}"}}))'
+                )
+                parts.append(
                     f'hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = "{target}"}}))'
                 )
-        if fixes:
-            hypr_eval("; ".join(fixes))
-    else:
-        for client in ordered:
-            target = hypr_target(client["address"])
-            parts.append(
-                f'hl.dispatch(hl.dsp.window.float({{action = "disable", window = "{target}"}}))'
-            )
-        hypr_eval("; ".join(parts))
-    if wf.HYPRLAND_ADDRESS.fullmatch(active_addr):
-        hypr_focus(f"address:{active_addr}")
+            top_addr = active_addr if active_present else str(ordered[-1]["address"])
+            if wfc.HYPRLAND_ADDRESS.fullmatch(top_addr):
+                parts.append(
+                    f"hl.dispatch(hl.dsp.window.alter_zorder("
+                    f'{{window = "address:{top_addr}", mode = "top"}}))'
+                )
+            # Float first: in the same eval a resize can land while the window is still
+            # tiled (Hyprland 0.57.2: width 1441 instead of 1440).
+            hypr_eval("; ".join(float_parts))
+            hypr_eval("; ".join(parts))
+            # The first floated window can retain 1 px of its tiled width; re-apply
+            # exact geometry only where the live state drifted.
+            live = {
+                str(client["address"]): client
+                for client in wfc.run_json(["hyprctl", "clients", "-j"])
+                if isinstance(client, Mapping) and client.get("address")
+            }
+            fixes = []
+            for client, (width, height, x, y) in zip(
+                ordered, wfc.cascade_geometry(monitor, len(ordered))
+            ):
+                actual = live.get(str(client["address"]))
+                if actual is not None and (
+                    actual.get("size") != [width, height] or actual.get("at") != [x, y]
+                ):
+                    target = hypr_target(client["address"])
+                    fixes.append(
+                        f"hl.dispatch(hl.dsp.window.resize("
+                        f'{{x = {width}, y = {height}, window = "{target}"}})); '
+                        f'hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = "{target}"}}))'
+                    )
+            if fixes:
+                hypr_eval("; ".join(fixes))
+            hypr_cascade_set_ws(committed_state)
+        else:
+            for client in ordered:
+                target = hypr_target(client["address"])
+                parts.append(
+                    f'hl.dispatch(hl.dsp.window.float({{action = "disable", window = "{target}"}}))'
+                )
+            hypr_eval("; ".join(parts))
+        if wfc.HYPRLAND_ADDRESS.fullmatch(active_addr):
+            hypr_focus(f"address:{active_addr}")
+        committed = True
+    finally:
+        if not committed or not cascading:
+            try:
+                cs.clear("hyprland", ws_id)
+            finally:
+                hypr_cascade_clear_ws(ws_id)
 
 
-def niri_live_floating(client: wf.NiriClient) -> dict[str, bool]:
+def niri_live_floating(client: nipc.NiriClient) -> dict[str, bool]:
     """Read the current is_floating state of all Niri windows from IPC."""
     windows = client.json("Windows")
     if not isinstance(windows, list):
-        raise wf.ToggleError("niri: unexpected windows IPC response")
+        raise wfc.ToggleError("niri: unexpected windows IPC response")
     return {
         str(win.get("id")): win.get("is_floating") is True
         for win in windows
@@ -237,7 +311,7 @@ def niri_live_floating(client: wf.NiriClient) -> dict[str, bool]:
 
 
 def niri_wait_floating_state(
-    client: wf.NiriClient, wanted: Mapping[str, bool], error: str, attempts: int = 6
+    client: nipc.NiriClient, wanted: Mapping[str, bool], error: str, attempts: int = 6
 ) -> None:
     """Poll Niri IPC until every tracked window matches its wanted is_floating."""
     for _ in range(attempts):
@@ -245,17 +319,17 @@ def niri_wait_floating_state(
         if all(live.get(win_id) == state for win_id, state in wanted.items()):
             return
         time.sleep(0.01)
-    raise wf.ToggleError(error)
+    raise wfc.ToggleError(error)
 
 
-def niri_wait_floating(client: wf.NiriClient, ids: Sequence[str]) -> None:
+def niri_wait_floating(client: nipc.NiriClient, ids: Sequence[str]) -> None:
     """Wait until every window is reported floating by niri IPC, else raise."""
     niri_wait_floating_state(
         client, {win_id: True for win_id in ids}, "niri: windows did not become floating"
     )
 
 
-def niri_restore_floating(client: wf.NiriClient, initial: Mapping[str, bool]) -> list[str]:
+def niri_restore_floating(client: nipc.NiriClient, initial: Mapping[str, bool]) -> list[str]:
     """Restore initial is_floating despite in-flight Niri actions.
 
     Re-read live state before each pass, dispatch inverse transitions only for
@@ -268,23 +342,23 @@ def niri_restore_floating(client: wf.NiriClient, initial: Mapping[str, bool]) ->
     for _ in range(3):
         try:
             live = niri_live_floating(client)
-        except wf.ToggleError as exc:
+        except wfc.ToggleError as exc:
             errors.append(str(exc))
             break
         wanted = {win_id: state for win_id, state in initial.items() if win_id in live}
         batch = [
-            wf.niri_action_float(win_id) if was_floating else wf.niri_action_tile(win_id)
+            nipc.niri_action_float(win_id) if was_floating else nipc.niri_action_tile(win_id)
             for win_id, was_floating in wanted.items()
             if live[win_id] != was_floating
         ]
         if batch:
             try:
                 client.actions(batch)
-            except wf.ToggleError as exc:
+            except wfc.ToggleError as exc:
                 errors.append(str(exc))
         try:
             niri_wait_floating_state(client, wanted, "niri: rollback did not settle")
-        except wf.ToggleError:
+        except wfc.ToggleError:
             continue
         settled = True
         break
@@ -294,16 +368,16 @@ def niri_restore_floating(client: wf.NiriClient, initial: Mapping[str, bool]) ->
 
 
 def niri_restore_focus(
-    client: wf.NiriClient, ids: Sequence[str], active_id: str | None
+    client: nipc.NiriClient, ids: Sequence[str], active_id: str | None
 ) -> list[str]:
     """Re-raise windows bottom-to-top and leave the active window focused."""
     order = [win_id for win_id in ids if win_id != active_id]
     if active_id is not None:
         order.append(active_id)
     try:
-        client.actions([wf.niri_action_focus(win_id) for win_id in order])
+        client.actions([nipc.niri_action_focus(win_id) for win_id in order])
         return []
-    except wf.ToggleError as exc:
+    except wfc.ToggleError as exc:
         return [str(exc)]
 
 
@@ -319,7 +393,7 @@ def backend_niri() -> None:
     windows is not reverted (no original floating size/position via IPC);
     failures before the geometry phase leave tiled window widths unchanged.
     """
-    with wf.NiriClient() as client:
+    with nipc.NiriClient() as client:
         windows = client.json("Windows")
         workspaces = client.json("Workspaces")
         # Niri 26.12 Windows already carries is_focused; query FocusedWindow only for
@@ -330,7 +404,7 @@ def backend_niri() -> None:
         focused = marked[0] if len(marked) == 1 else client.json("FocusedWindow")
         ws = next((entry for entry in workspaces if entry.get("is_focused") is True), None)
         if ws is None:
-            raise wf.ToggleError("niri: cannot determine focused workspace")
+            raise wfc.ToggleError("niri: cannot determine focused workspace")
         ws_id = ws.get("id")
         active_id = (
             str(focused["id"])
@@ -342,7 +416,7 @@ def backend_niri() -> None:
             for win in windows
             if isinstance(win, Mapping)
             and win.get("workspace_id") == ws_id
-            and not wf.is_excluded((win.get("app_id"), win.get("title"), win.get("class")))
+            and not wfc.is_excluded((win.get("app_id"), win.get("title"), win.get("class")))
         ]
         if not entries:
             return
@@ -354,25 +428,29 @@ def backend_niri() -> None:
         ids = [str(win["id"]) for win in ordered]
         initial = {str(win["id"]): win.get("is_floating") is True for win in ordered}
 
-        cascading = any(not floating for floating in initial.values())
+        cascading = not cs.is_active("niri", ws_id, live=ids) and any(
+            not floating for floating in initial.values()
+        )
         # Маркер на всё действие каскада (оба направления): вотчер буферизует
         # поток событий, не видя промежуточных состояний и не мешая z-order/фокусу.
-        with wf.niri_cascade_marker() as phase:
+        with nwatch.niri_cascade_marker() as phase:
+            committed = False
             try:
                 if cascading:
+                    cs.commit("niri", ws_id, ids)
                     output = client.json("FocusedOutput")
                     if not isinstance(output, Mapping):
-                        raise wf.ToggleError("niri: invalid focused output")
+                        raise wfc.ToggleError("niri: invalid focused output")
                     logical = (
                         output.get("logical") if isinstance(output.get("logical"), Mapping) else {}
                     )
                     ow = round(float(logical.get("width", output.get("width", 0))))
                     oh = round(float(logical.get("height", output.get("height", 0))))
                     if ow <= 0 or oh <= 0:
-                        raise wf.ToggleError("niri: invalid focused output dimensions")
+                        raise wfc.ToggleError("niri: invalid focused output dimensions")
                     client.actions(
                         [
-                            wf.niri_action_float(win_id)
+                            nipc.niri_action_float(win_id)
                             for win_id, was_floating in initial.items()
                             if not was_floating
                         ]
@@ -380,24 +458,25 @@ def backend_niri() -> None:
                     niri_wait_floating(client, ids)
                     batch: list[tuple[dict[str, Any], list[str]]] = []
                     for win_id, (width, height, x, y) in zip(
-                        ids, wf.cascade_geometry({"width": ow, "height": oh}, len(ids))
+                        ids, wfc.cascade_geometry({"width": ow, "height": oh}, len(ids))
                     ):
-                        batch.append(wf.niri_action_width_px(win_id, width))
-                        batch.append(wf.niri_action_height_px(win_id, height))
-                        batch.append(wf.niri_action_move_floating(win_id, x, y - wf.TOP_RESERVE))
+                        batch.append(nipc.niri_action_width_px(win_id, width))
+                        batch.append(nipc.niri_action_height_px(win_id, height))
+                        batch.append(nipc.niri_action_move_floating(win_id, x, y - wfc.TOP_RESERVE))
                     # Niri raises floating windows by focus: focus bottom-to-top, active last.
                     batch.extend(
-                        wf.niri_action_focus(win_id) for win_id in ids if win_id != active_id
+                        nipc.niri_action_focus(win_id) for win_id in ids if win_id != active_id
                     )
                     if active_id is not None:
-                        batch.append(wf.niri_action_focus(active_id))
+                        batch.append(nipc.niri_action_focus(active_id))
                     client.actions(batch)
+                    committed = True
                     return
 
                 # Fresh watcher state right before the action; watcher owns width normalization.
-                state = wf.niri_watch_state()
-                known_mode = wf.niri_ws_mode_known(state, ws_id)
-                watcher_owns = known_mode is not None and wf.niri_watcher_alive()
+                state = nwatch.niri_watch_state()
+                known_mode = nwatch.niri_ws_mode_known(state, ws_id)
+                watcher_owns = known_mode is not None and nwatch.niri_watcher_alive()
                 # Fallback counts all tiled columns on ws, including excluded/left-tiled
                 # windows: niri gives 50% per column once ≥2 columns remain.
                 id_set = set(ids)
@@ -414,43 +493,46 @@ def backend_niri() -> None:
                     else ("50%" if known_mode == "niri" and tiled_total >= 2 else "100%")
                 )
                 if target is None:
-                    client.actions([wf.niri_action_tile(win_id) for win_id in ids])
+                    client.actions([nipc.niri_action_tile(win_id) for win_id in ids])
                 else:
                     batch = []
                     for win_id in ids:
-                        batch.append(wf.niri_action_width_pct(win_id, target))
-                        batch.append(wf.niri_action_tile(win_id))
-                        batch.append(wf.niri_action_width_pct(win_id, target))
+                        batch.append(nipc.niri_action_width_pct(win_id, target))
+                        batch.append(nipc.niri_action_tile(win_id))
+                        batch.append(nipc.niri_action_width_pct(win_id, target))
                     # Best-effort widths: a floating window may reject SetWindowWidth.
                     client.try_actions(batch)
                 if target == "50%":
-                    # Match toggle-floating.py viewport realignment after unfloating at fixed px.
-                    focus_batch = [wf.niri_action_focus_column_first()]
+                    # Match toggle_active viewport realignment after unfloating at fixed px.
+                    focus_batch = [nipc.niri_action_focus_column_first()]
                     if active_id is not None:
-                        focus_batch.append(wf.niri_action_focus(active_id))
+                        focus_batch.append(nipc.niri_action_focus(active_id))
                     client.actions(focus_batch)
                 elif watcher_owns and active_id is not None:
-                    with contextlib.suppress(wf.ToggleError):
+                    with contextlib.suppress(wfc.ToggleError):
                         focused_now = client.json("FocusedWindow")
                         if (
                             not isinstance(focused_now, Mapping)
                             or str(focused_now.get("id")) != active_id
                         ):
-                            client.actions([wf.niri_action_focus(active_id)])
-            except wf.ToggleError as exc:
+                            client.actions([nipc.niri_action_focus(active_id)])
+                committed = True
+            except wfc.ToggleError as exc:
                 # Ограниченное file-polling ожидание ack только на пути отката:
                 # фаза каскада закрывается, буфер проигрывается, затем новая фаза undo.
-                wf.niri_end_marker_phase(phase, wait=True)
-                with wf.niri_cascade_marker():
+                nwatch.niri_end_marker_phase(phase, wait=True)
+                with nwatch.niri_cascade_marker():
                     errors = niri_restore_floating(client, initial)
                     errors.extend(niri_restore_focus(client, ids, active_id))
                 if errors:
-                    raise wf.ToggleError(
+                    raise wfc.ToggleError(
                         f"{exc}; rollback failed: {'; '.join(dict.fromkeys(errors))}"
                     ) from exc
                 raise
             finally:
-                wf.niri_end_marker_phase(phase)
+                if not committed or not cascading:
+                    cs.clear("niri", ws_id)
+                nwatch.niri_end_marker_phase(phase)
 
 
 BACKENDS = {
@@ -465,13 +547,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments, pick a backend, and report errors on stderr."""
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) > 1 or (args and args[0] not in BACKENDS):
-        print("usage: toggle-floating-all.py [i3|sway|hyprland|niri]", file=sys.stderr)
+        print("usage: wm-floating.sh toggle-all [i3|sway|hyprland|niri]", file=sys.stderr)
         return 2
     try:
-        wm = args[0] if args else wf.detect_wm()
-        with wf.wm_lock(wm):
+        wm = args[0] if args else wfc.detect_wm()
+        with wfc.wm_lock(wm):
             BACKENDS[wm]()
-    except (wf.ToggleError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (wfc.ToggleError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"toggle-floating-all: {exc}", file=sys.stderr)
         return 1
     return 0

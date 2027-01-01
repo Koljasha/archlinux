@@ -63,7 +63,8 @@
 
   // Плавающее окно: клик вызывает каскад всех окон стола для Sway.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating-all.py sway"
+    "exec": "~/.config/scripts/wm-cascade.sh bar-state waybar sway",
+    "on-click": "~/.config/scripts/wm-floating.sh toggle-all sway"
   },
 
   // Бейдж WM: иконка Sway (переопределяет путь из base.jsonc).

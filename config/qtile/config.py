@@ -2,12 +2,13 @@
 
 import subprocess
 
-from bar import extension_defaults, my_bar, widget_defaults  # noqa: F401
-from common import scripts, startup_wallpaper
-from groups import floating_layout, groups, layouts  # noqa: F401
-from keys import keys, mouse  # noqa: F401
 from libqtile import hook, qtile
 from libqtile.config import Screen
+
+from bar import extension_defaults, my_bar, widget_defaults  # noqa: F401
+from common import cascade_client_killed, cascade_client_managed, scripts, startup_wallpaper
+from groups import floating_layout, groups, layouts  # noqa: F401
+from keys import keys, mouse  # noqa: F401
 
 ######### Общее #########
 
@@ -37,11 +38,23 @@ def make_urgent(window):
 
         qtile.call_later(0.2, mark)  # ty: ignore[missing-union-attribute]
     else:
-        if qtile.current_window is None or qtile.current_window.wid != window.wid:
-            atom = {qtile.core.conn.atoms["_NET_WM_STATE_DEMANDS_ATTENTION"]}
+        if qtile.current_window is None or qtile.current_window.wid != window.wid:  # ty: ignore[missing-union-attribute]
+            atom = {qtile.core.conn.atoms["_NET_WM_STATE_DEMANDS_ATTENTION"]}  # ty: ignore[missing-union-attribute]
             prev_state = set(window.window.get_property("_NET_WM_STATE", "ATOM", unpack=int))
             new_state = prev_state | atom
             window.window.set_property("_NET_WM_STATE", list(new_state))
+
+
+@hook.subscribe.client_managed
+def cascade_new_window(window):
+    """Окно при активном каскаде группы: 75% по центру, сверху и в фокусе."""
+    cascade_client_managed(window)
+
+
+@hook.subscribe.client_killed
+def cascade_window_killed(window):
+    """Убрать закрытое окно из состояния каскада."""
+    cascade_client_killed(window)
 
 
 ######### Wayland #########

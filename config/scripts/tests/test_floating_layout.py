@@ -16,7 +16,9 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
-import wm_floating as wf
+import wm_cascade.state as cs
+import wm_floating.common as wf
+import wm_floating.i3 as wfi3
 
 TAB_GLYPH = "\uf0c9"
 SPLIT_GLYPH = "\uf0db"
@@ -258,25 +260,27 @@ class FloatingLayoutTest(unittest.TestCase):
         return [part.strip() for part in log[-1][1].split(";") if part.strip()] if log else []
 
     def saved(self, wm: str, ws_id: str = "4") -> dict[str, Any]:
-        state = wf.read_float_layout_state(wm, ws_id)
+        state = cs.read_float_layout_state(wm, ws_id)
         self.assertIsNotNone(state)
         assert state is not None
         return state
 
     def state_path(self, wm: str, ws_id: str = "4") -> Path:
-        return Path(wf.float_layout_state_path(wm, ws_id))
+        return Path(cs.float_layout_state_path(wm, ws_id))
 
     def test_sway_tabbed_preserved_across_cascade(self) -> None:
         self.set_state("swaymsg", "tabbed")
-        first = self.script("toggle-floating-all.py", "sway")
+        first = self.script("wm-floating.sh", "toggle-all", "sway")
         self.assertEqual(first.returncode, 0, first.stderr)
         saved = self.saved("sway")
         self.assertEqual((saved["layout"], saved["split"]), ("tabbed", "splith"))
-        self.assertEqual(set(wf.float_layout_ids(saved)), {"30", "31"})
-        self.assertEqual(self.script("floating-layout.py", "sway", "state").stdout, "tabbed\n")
+        self.assertEqual(set(cs.float_layout_ids(saved)), {"30", "31"})
+        self.assertEqual(
+            self.script("wm-floating.sh", "layout", "sway", "state").stdout, "tabbed\n"
+        )
         self.assertEqual(self.icon("waybar", "sway"), TAB_GLYPH)
 
-        second = self.script("toggle-floating-all.py", "sway")
+        second = self.script("wm-floating.sh", "toggle-all", "sway")
         self.assertEqual(second.returncode, 0, second.stderr)
         commands = self.cmds()
         self.assertIn("layout tabbed", commands)
@@ -289,10 +293,10 @@ class FloatingLayoutTest(unittest.TestCase):
 
     def test_i3_tabbed_preserved_across_cascade(self) -> None:
         self.set_state("i3-msg", "tabbed")
-        self.assertEqual(self.script("toggle-floating-all.py", "i3").returncode, 0)
-        self.assertEqual(self.script("floating-layout.py", "i3", "state").stdout, "tabbed\n")
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "i3").returncode, 0)
+        self.assertEqual(self.script("wm-floating.sh", "layout", "i3", "state").stdout, "tabbed\n")
         self.assertEqual(self.icon("polybar", "i3"), TAB_GLYPH)
-        self.assertEqual(self.script("toggle-floating-all.py", "i3").returncode, 0)
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "i3").returncode, 0)
         commands = self.cmds()
         self.assertEqual(commands[-1], "layout tabbed")
         self.assertFalse(self.state_path("i3").exists())
@@ -302,26 +306,26 @@ class FloatingLayoutTest(unittest.TestCase):
         for wm, bar, tool in (("sway", "waybar", "swaymsg"), ("i3", "polybar", "i3-msg")):
             with self.subTest(wm=wm):
                 self.set_state(tool, "tabbed")
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 click = SCRIPTS.parents[0] / "waybar" / "layout.sh"
                 args = (
                     [str(click), "click", "sway"]
                     if wm == "sway"
-                    else [str(SCRIPTS / "floating-layout.py"), "i3", "toggle"]
+                    else [str(SCRIPTS / "wm-floating.sh"), "layout", "i3", "toggle"]
                 )
                 first = self.call_cmd(*args)
                 self.assertEqual(first.returncode, 0, first.stderr)
                 self.assertEqual(first.stdout.strip(), "splith")
                 self.assertEqual(self.icon(bar, wm), SPLIT_GLYPH)
                 self.assertEqual(self.saved(wm)["layout"], "splith")
-                second = self.script("floating-layout.py", wm, "toggle")
+                second = self.script("wm-floating.sh", "layout", wm, "toggle")
                 self.assertEqual(second.stdout.strip(), "tabbed")
                 self.assertEqual(self.icon(bar, wm), TAB_GLYPH)
                 # Leave it on split and confirm the second cascade tiles into split.
                 self.assertEqual(
-                    self.script("floating-layout.py", wm, "toggle").stdout.strip(), "splith"
+                    self.script("wm-floating.sh", "layout", wm, "toggle").stdout.strip(), "splith"
                 )
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 self.assertEqual(self.cmds()[-1], "layout splith")
                 self.assertFalse(self.state_path(wm).exists())
 
@@ -329,16 +333,16 @@ class FloatingLayoutTest(unittest.TestCase):
         for tool, wm in (("swaymsg", "sway"), ("i3-msg", "i3")):
             with self.subTest(wm=wm):
                 self.set_state(tool, "splitv")
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 saved = self.saved(wm)
                 self.assertEqual((saved["layout"], saved["split"]), ("splitv", "splitv"))
                 self.assertEqual(
-                    self.script("floating-layout.py", wm, "toggle").stdout.strip(), "tabbed"
+                    self.script("wm-floating.sh", "layout", wm, "toggle").stdout.strip(), "tabbed"
                 )
                 self.assertEqual(
-                    self.script("floating-layout.py", wm, "toggle").stdout.strip(), "splitv"
+                    self.script("wm-floating.sh", "layout", wm, "toggle").stdout.strip(), "splitv"
                 )
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 self.assertEqual(self.cmds()[-1], "layout splitv")
                 self.assertFalse(self.state_path(wm).exists())
 
@@ -349,12 +353,12 @@ class FloatingLayoutTest(unittest.TestCase):
         ):
             with self.subTest(wm=wm):
                 self.set_state(tool, "splith")
-                result = self.script("floating-layout.py", wm, "toggle")
+                result = self.script("wm-floating.sh", "layout", wm, "toggle")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(self.cmds(), [expected])
                 self.assertFalse(self.state_path(wm).exists())
-                self.assertEqual(self.script("floating-layout.py", wm, "state").stdout, "")
+                self.assertEqual(self.script("wm-floating.sh", "layout", wm, "state").stdout, "")
 
     def test_floating_without_state_uses_tiled_criteria_or_fails(self) -> None:
         self.set_state("swaymsg", "tabbed")
@@ -367,14 +371,18 @@ class FloatingLayoutTest(unittest.TestCase):
         win["focused"] = True
         ws["floating_nodes"].append(win)
         self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
-        result = self.script("floating-layout.py", "sway", "toggle")
+        result = self.script("wm-floating.sh", "layout", "sway", "toggle")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.cmds(),
             ['[con_id="31"] layout toggle split tabbed'],
         )
         failed = self.script(
-            "floating-layout.py", "sway", "toggle", extra_env={"FAKE_WM_FAIL": "layout toggle"}
+            "wm-floating.sh",
+            "layout",
+            "sway",
+            "toggle",
+            extra_env={"FAKE_WM_FAIL": "layout toggle"},
         )
         self.assertEqual(failed.returncode, 1)
         # No tiled windows left: rc1 as before.
@@ -383,8 +391,8 @@ class FloatingLayoutTest(unittest.TestCase):
         other["type"] = "floating_con"
         ws["floating_nodes"].append(other)
         self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
-        self.assertEqual(self.script("floating-layout.py", "sway", "toggle").returncode, 1)
-        self.assertEqual(self.script("floating-layout.py", "sway", "state").stdout, "")
+        self.assertEqual(self.script("wm-floating.sh", "layout", "sway", "toggle").returncode, 1)
+        self.assertEqual(self.script("wm-floating.sh", "layout", "sway", "state").stdout, "")
 
     def test_excluded_and_fullscreen_untouched(self) -> None:
         self.set_state(
@@ -395,22 +403,22 @@ class FloatingLayoutTest(unittest.TestCase):
                 (make_window(41, True, fullscreen=True), "nodes"),
             ],
         )
-        self.assertEqual(self.script("toggle-floating-all.py", "sway").returncode, 0)
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "sway").returncode, 0)
         commands = self.cmds()
         self.assertFalse(any('con_id="40"' in cmd or 'con_id="41"' in cmd for cmd in commands))
-        self.assertEqual(set(wf.float_layout_ids(self.saved("sway"))), {"30", "31"})
-        self.assertEqual(self.script("toggle-floating-all.py", "sway").returncode, 0)
+        self.assertEqual(set(cs.float_layout_ids(self.saved("sway"))), {"30", "31"})
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "sway").returncode, 0)
         unfloat = [cmd for cmd in self.cmds() if "floating disable" in cmd]
         self.assertEqual(len(unfloat), 2)
         self.assertFalse(any('con_id="40"' in cmd or 'con_id="41"' in cmd for cmd in unfloat))
 
     def test_lock_serializes_parallel_toggles(self) -> None:
         self.set_state("swaymsg", "tabbed")
-        self.assertEqual(self.script("toggle-floating-all.py", "sway").returncode, 0)
-        script = str(SCRIPTS / "floating-layout.py")
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "sway").returncode, 0)
+        script = str(SCRIPTS / "wm-floating.sh")
         procs = [
             subprocess.Popen(
-                [script, "sway", "toggle"],
+                [script, "layout", "sway", "toggle"],
                 env=self.env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -427,15 +435,18 @@ class FloatingLayoutTest(unittest.TestCase):
         for tool, wm in (("swaymsg", "sway"), ("i3-msg", "i3")):
             with self.subTest(wm=wm):
                 self.set_state(tool, "tabbed")
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 self.assertTrue(self.state_path(wm).exists())
                 failed = self.script(
-                    "toggle-floating-all.py", wm, extra_env={"FAKE_WM_FAIL": "floating disable"}
+                    "wm-floating.sh",
+                    "toggle-all",
+                    wm,
+                    extra_env={"FAKE_WM_FAIL": "floating disable"},
                 )
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertFalse(self.state_path(wm).exists())
                 # Retry without the stored layout: tile back, no stale `layout` command.
-                retry = self.script("toggle-floating-all.py", wm)
+                retry = self.script("wm-floating.sh", "toggle-all", wm)
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertFalse(any(cmd.startswith("layout ") for cmd in self.last_cmds()))
                 self.assertFalse(self.state_path(wm).exists())
@@ -443,12 +454,12 @@ class FloatingLayoutTest(unittest.TestCase):
     def test_float_failure_clears_state(self) -> None:
         self.set_state("swaymsg", "tabbed")
         failed = self.script(
-            "toggle-floating-all.py", "sway", extra_env={"FAKE_WM_FAIL": "floating enable"}
+            "wm-floating.sh", "toggle-all", "sway", extra_env={"FAKE_WM_FAIL": "floating enable"}
         )
         self.assertNotEqual(failed.returncode, 0)
         self.assertFalse(self.state_path("sway").exists())
         # No stale state: tiled W-w still runs the normal WM command.
-        self.assertEqual(self.script("floating-layout.py", "sway", "toggle").returncode, 0)
+        self.assertEqual(self.script("wm-floating.sh", "layout", "sway", "toggle").returncode, 0)
         self.assertEqual(self.last_cmds(), ["layout toggle split tabbed"])
         self.assertFalse(self.state_path("sway").exists())
 
@@ -461,16 +472,16 @@ class FloatingLayoutTest(unittest.TestCase):
                 self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
                 ws = state_dict["tree"]["nodes"][0]["nodes"][0]
                 self.assertEqual(
-                    wf.i3_tiled_layout_state(ws, sway=tool == "swaymsg"), ("tabbed", "splitv")
+                    wfi3.i3_tiled_layout_state(ws, sway=tool == "swaymsg"), ("tabbed", "splitv")
                 )
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 saved = self.saved(wm)
                 self.assertEqual((saved["layout"], saved["split"]), ("tabbed", "splitv"))
-                self.assertEqual(set(wf.float_layout_ids(saved)), {"30", "31"})
+                self.assertEqual(set(cs.float_layout_ids(saved)), {"30", "31"})
                 self.assertEqual(
-                    self.script("floating-layout.py", wm, "toggle").stdout.strip(), "splitv"
+                    self.script("wm-floating.sh", "layout", wm, "toggle").stdout.strip(), "splitv"
                 )
-                self.assertEqual(self.script("toggle-floating-all.py", wm).returncode, 0)
+                self.assertEqual(self.script("wm-floating.sh", "toggle-all", wm).returncode, 0)
                 self.assertEqual(self.cmds()[-1], "layout splitv")
                 self.assertFalse(self.state_path(wm).exists())
 
@@ -485,14 +496,14 @@ class FloatingLayoutTest(unittest.TestCase):
                 )
                 self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
                 ws = state_dict["tree"]["nodes"][0]["nodes"][0]
-                self.assertEqual(wf.i3_tiled_layout_state(ws, sway=sway), ("tabbed", "splitv"))
+                self.assertEqual(wfi3.i3_tiled_layout_state(ws, sway=sway), ("tabbed", "splitv"))
                 state_dict["tree"] = make_multi_tree(tool, fullscreen_focus=True)
                 self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
                 ws = state_dict["tree"]["nodes"][0]["nodes"][0]
-                self.assertEqual(wf.i3_tiled_layout_state(ws, sway=sway), ("tabbed", "splitv"))
+                self.assertEqual(wfi3.i3_tiled_layout_state(ws, sway=sway), ("tabbed", "splitv"))
                 # No participating tiled windows: no state can be derived.
                 ws["nodes"] = []
-                self.assertIsNone(wf.i3_tiled_layout_state(ws, sway=sway))
+                self.assertIsNone(wfi3.i3_tiled_layout_state(ws, sway=sway))
 
     def test_i3_leaf_layout_and_workspace_direct_layouts(self) -> None:
         for tool, sway in (("i3-msg", False), ("swaymsg", True)):
@@ -507,7 +518,7 @@ class FloatingLayoutTest(unittest.TestCase):
                     state_dict["tree"] = make_direct_tree(tool, ws_layout)
                     self.state_file.write_text(json.dumps(state_dict), encoding="utf-8")
                     ws = state_dict["tree"]["nodes"][0]["nodes"][0]
-                    self.assertEqual(wf.i3_tiled_layout_state(ws, sway=sway), expected)
+                    self.assertEqual(wfi3.i3_tiled_layout_state(ws, sway=sway), expected)
         # Realistic i3 tree: leaf layout is "splith" under a tabbed container.
         self.set_state("i3-msg", "tabbed")
         self.assertEqual(
@@ -515,27 +526,31 @@ class FloatingLayoutTest(unittest.TestCase):
             "splith",
         )
         ws = self.read_state()["tree"]["nodes"][0]["nodes"][0]
-        self.assertEqual(wf.i3_tiled_layout_state(ws, sway=False), ("tabbed", "splith"))
-        self.assertEqual(self.script("toggle-floating-all.py", "i3").returncode, 0)
+        self.assertEqual(wfi3.i3_tiled_layout_state(ws, sway=False), ("tabbed", "splith"))
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "i3").returncode, 0)
         saved = self.saved("i3")
         self.assertEqual((saved["layout"], saved["split"]), ("tabbed", "splith"))
         self.assertEqual(self.icon("polybar", "i3"), TAB_GLYPH)
-        self.assertEqual(self.script("floating-layout.py", "i3", "toggle").stdout.strip(), "splith")
+        self.assertEqual(
+            self.script("wm-floating.sh", "layout", "i3", "toggle").stdout.strip(), "splith"
+        )
         self.assertEqual(self.icon("polybar", "i3"), SPLIT_GLYPH)
-        self.assertEqual(self.script("floating-layout.py", "i3", "toggle").stdout.strip(), "tabbed")
-        self.assertEqual(self.script("toggle-floating-all.py", "i3").returncode, 0)
+        self.assertEqual(
+            self.script("wm-floating.sh", "layout", "i3", "toggle").stdout.strip(), "tabbed"
+        )
+        self.assertEqual(self.script("wm-floating.sh", "toggle-all", "i3").returncode, 0)
         self.assertEqual(self.cmds()[-1], "layout tabbed")
         self.assertFalse(self.state_path("i3").exists())
 
     def test_state_security(self) -> None:
         path = self.state_path("sway")
-        wf.write_float_layout_state("sway", "4", "tabbed", "splith", ["30", "31"])
+        cs.write_float_layout_state("sway", "4", "tabbed", "splith", ["30", "31"])
         info = path.lstat()
         self.assertTrue(stat.S_ISREG(info.st_mode))
         self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
         self.assertEqual(info.st_uid, os.getuid())
         self.assertEqual(self.saved("sway")["layout"], "tabbed")
-        wf.clear_float_layout_state("sway", "4")
+        cs.clear_float_layout_state("sway", "4")
         self.assertFalse(path.exists())
 
         # Reject symlink, loose permissions, wrong wm and malformed JSON.
@@ -543,7 +558,7 @@ class FloatingLayoutTest(unittest.TestCase):
         target.write_text("{}", encoding="utf-8")
         path.symlink_to(target)
         with self.assertRaises(wf.ToggleError):
-            wf.read_float_layout_state("sway", "4")
+            cs.read_float_layout_state("sway", "4")
         path.unlink()
         path.write_text(
             json.dumps(
@@ -553,12 +568,12 @@ class FloatingLayoutTest(unittest.TestCase):
         )
         path.chmod(0o644)
         with self.assertRaises(wf.ToggleError):
-            wf.read_float_layout_state("sway", "4")
+            cs.read_float_layout_state("sway", "4")
         path.chmod(0o600)
-        self.assertIsNone(wf.read_float_layout_state("i3", "4"))
+        self.assertIsNone(cs.read_float_layout_state("i3", "4"))
         path.write_text("not-json", encoding="utf-8")
-        self.assertIsNone(wf.read_float_layout_state("sway", "4"))
-        wf.clear_float_layout_state("sway", "4")
+        self.assertIsNone(cs.read_float_layout_state("sway", "4"))
+        cs.clear_float_layout_state("sway", "4")
 
 
 if __name__ == "__main__":

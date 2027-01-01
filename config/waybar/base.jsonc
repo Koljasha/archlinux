@@ -64,10 +64,13 @@
     "tooltip": false
   },
 
-  // Плавающее окно: общая иконка (U+F0C5); on-click с WM задают точки входа.
+  // Плавающее окно: иконка (U+F0C5); активный каскад стола красит её и
+  // подчёркивание в красный через класс cascade-active (style.css).
+  // exec по умолчанию — sway; точки входа переопределяют WM-аргумент.
   "custom/float": {
-    "exec": "printf ''",
-    "interval": 3600,
+    "exec": "~/.config/scripts/wm-cascade.sh bar-state waybar sway",
+    "interval": 1,
+    "return-type": "json",
     "format": "{}  ",
     "tooltip": false
   },

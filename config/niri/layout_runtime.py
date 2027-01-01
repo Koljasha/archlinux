@@ -14,7 +14,7 @@ import stat
 import sys
 import time
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ import layout_proto as proto
 BACKOFF = (0.5, 1.0, 2.0, 5.0)
 CTL_TIMEOUT = 2.0
 INFLIGHT_TIMEOUT = 1.0
-# Маркер каскада (пишет toggle-floating-all.py через wm_floating).
+# Маркер каскада (пишет wm-floating.sh toggle-all через wm_floating).
 CASCADE_MARKER = "cascade.marker"
 CASCADE_MARKER_TTL = 5.0
 # Ack фазы каскада: вотчер публикует завершение проигрывания буфера для CLI.
@@ -67,6 +67,8 @@ class NiriIPC:
         self.attempt = 0
         self.logs: list[str] = []
         self.config_reply: tuple[int, bool] | None = None
+        # Обратный вызов при Err/обрыве действий каскада (токен = -id окна).
+        self.on_cascade_error: Callable[[int], None] | None = None
 
     @staticmethod
     def resolve() -> str | None:
@@ -177,6 +179,28 @@ class NiriIPC:
         )
         self._sync(selector)
         return tokens
+
+    def drop_cascade(
+        self,
+        selector: selectors.DefaultSelector | None = None,
+        *,
+        ws: int | None = None,
+        wid: int | None = None,
+        token: int | None = None,
+    ) -> None:
+        """Убрать очередные cascade-действия по ws/wid/токену, не трогая action."""
+        target = -wid if wid is not None else token
+        self.queue = deque(
+            item
+            for item in self.queue
+            if not (
+                item[2] == "cascade"
+                and (ws is None or item[3] == ws)
+                and (target is None or item[0] == target)
+            )
+        )
+        if selector is not None and self.control is not None:
+            self._sync(selector)
 
     def inflight_tokens(self, ws: int | None = None) -> set[int]:
         """Токен текущей заявки, опционально только для стола ws."""
@@ -293,6 +317,11 @@ class NiriIPC:
                 self.logs.append(f"config reload Err: {reply['Err']}; ignored")
             elif kind == "focus":
                 self.logs.append(f"focus action Err: {reply['Err']}; ignored")
+            elif kind == "cascade":
+                self.drop_cascade(token=token)
+                self.logs.append(f"cascade action Err wid={-token}: {reply['Err']}")
+                if self.on_cascade_error is not None:
+                    self.on_cascade_error(-token)
             else:
                 self.model.mark_outputs_dirty()
                 delay = BACKOFF[min(self.outputs_attempt, len(BACKOFF) - 1)]
@@ -329,6 +358,10 @@ class NiriIPC:
                 self.model.recover_ws(ws, dropped)
             elif kind == "config":
                 self.config_reply = (token, False)
+            elif kind == "cascade":
+                self.drop_cascade(token=token)
+                if self.on_cascade_error is not None:
+                    self.on_cascade_error(-token)
             self.logs.append(f"control transport error token={token}: {exc}")
         else:
             self.logs.append(f"control transport error: {exc}")

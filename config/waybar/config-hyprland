@@ -64,7 +64,8 @@
 
   // Плавающее окно: клик вызывает каскад всех окон стола для Hyprland.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating-all.py hyprland"
+    "exec": "~/.config/scripts/wm-cascade.sh bar-state waybar hyprland",
+    "on-click": "~/.config/scripts/wm-floating.sh toggle-all hyprland"
   },
 
   // Бейдж WM: иконка Hyprland (переопределяет путь из base.jsonc).

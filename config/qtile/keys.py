@@ -2,6 +2,9 @@
 
 import os
 
+from libqtile.config import Click, Drag, Key, KeyChord
+from libqtile.lazy import lazy
+
 from common import (
     IS_WAYLAND,
     alt,
@@ -15,13 +18,12 @@ from common import (
     move_next_group,
     move_prev_group,
     scripts,
+    toggle_floating_all_now,
     toggle_floating_uniform,
     toggle_minimize,
     x11_only,
 )
 from groups import groups
-from libqtile.config import Click, Drag, Key, KeyChord
-from libqtile.lazy import lazy
 
 ######### Горячие клавиши #########
 
@@ -247,9 +249,15 @@ keys = [
     Key([mod, "shift"], "f", toggle_floating_uniform(), desc="Переключить плавающий режим"),
     Key(
         [mod, "control"],
-        "f",
+        "o",
         lazy.window.toggle_fullscreen(),
         desc="Переключить полноэкранный режим",
+    ),
+    Key(
+        [mod, "control"],
+        "f",
+        lazy.function(toggle_floating_all_now),
+        desc="Каскад всех окон",
     ),
     KeyChord(
         [mod, "control"],

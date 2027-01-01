@@ -3,7 +3,7 @@
 # During a cascade (all windows floating) the stored layout from W-w wins;
 # fallback to the i3 tree query, then to split on errors or an empty workspace.
 
-layout=$("$HOME/.config/scripts/floating-layout.py" i3 state 2>/dev/null) || layout=''
+layout=$("$HOME/.config/scripts/wm-floating.sh" layout i3 state 2>/dev/null) || layout=''
 if [[ -z $layout ]]; then
     layout=$(i3-msg -t get_tree 2>/dev/null | jq -r '
         . as $tree

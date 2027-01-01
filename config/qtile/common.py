@@ -1,10 +1,13 @@
 """Общие настройки Qtile: модификаторы, бэкенд X11/Wayland, палитра, пути скриптов, обои и lazy-хелперы."""
 
 import configparser
+import functools
 import os
 import random
 import re
+import stat
 import sys
+import time
 from pathlib import Path
 
 from libqtile import hook, qtile
@@ -13,7 +16,34 @@ from libqtile.lazy import lazy
 _scripts_dir = os.path.expanduser("~/.config/scripts")
 if _scripts_dir not in sys.path:
     sys.path.insert(0, _scripts_dir)
-from wm_floating import EXCLUDE_PATTERNS, FLOAT_SCALE, cascade_geometry  # ty: ignore[import-not-found]
+import wm_cascade.state as cs  # ty: ignore[import-not-found]
+from wm_floating.common import (  # ty: ignore[import-not-found]
+    EXCLUDE_PATTERNS,
+    FLOAT_SCALE,
+    ToggleError,
+    cascade_geometry,
+)
+
+# Токен привязывает состояние каскада к запуску конфига (Qtile не даёт fingerprint
+# сессии); reload_config меняет токен, и старые state-файлы игнорируются.
+_QTILE_SESSION = f"qtile-{os.getpid()}-{time.time_ns()}"
+_CASCADE_WM = "qtile"
+_WINDOW_ID_RE = re.compile(r"[a-zA-Z0-9_-]{1,64}")
+_CASCADE_ERRORS = (AttributeError, TypeError, ValueError, RuntimeError, OSError, ToggleError)
+
+
+def _safe_qtile_hook(func):
+    """Ошибка в хуке не должна ломать цикл событий Qtile."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception:  # noqa: BLE001 — хуки не должны ронять WM
+            return None
+
+    return wrapper
+
 
 mod = "mod4"
 alt = "mod1"
@@ -272,7 +302,7 @@ def toggle_minimize(qtile):
 
 
 #
-# Плавающие окна: 75% полного монитора по центру (аналог toggle-floating.py).
+# Плавающие окна: 75% полного монитора по центру (аналог wm-floating.sh toggle-active).
 #
 
 _TERMINATOR_CLASS = re.compile(r"^(Terminator|terminator)$", re.IGNORECASE)
@@ -343,6 +373,108 @@ def _float_cascade(window, qtile_obj, width, height, x, y):
     window.set_position_floating(x, y)
 
 
+def _cascade_state(group):
+    """Активная запись каскада группы для текущего процесса Qtile."""
+    try:
+        state = cs.load_state(_CASCADE_WM, group.name)
+    except (ValueError, ToggleError, OSError):
+        return None
+    if state is None or state["session"] != _QTILE_SESSION or not state["ids"]:
+        return None
+    live = {str(getattr(win, "wid", "")) for win in group.windows}
+    return state if live.intersection(state["ids"]) else None
+
+
+def cascade_active_now(qtile_obj=None):
+    """Активен ли каскад на текущем столе для этого процесса Qtile."""
+    group = getattr(qtile_obj or qtile, "current_group", None)
+    return group is not None and _cascade_state(group) is not None
+
+
+def _clear_cascade_state(group):
+    """Удалить state-файл каскада группы (best-effort)."""
+    try:
+        cs.clear(_CASCADE_WM, group.name)
+    except (ValueError, ToggleError, OSError):
+        pass
+
+
+def _cascade_write_state(group, ids):
+    """Записать актуальные id окон в состояние каскада (best-effort)."""
+    try:
+        cs.commit(_CASCADE_WM, group.name, ids, session=_QTILE_SESSION)
+    except (ValueError, ToggleError, OSError):
+        pass
+
+
+def _cascade_state_identity(group):
+    """Идентификатор активного state-файла (сессия, ts, inode) для отложенных хуков."""
+    state = _cascade_state(group)
+    if state is None:
+        return None
+    try:
+        info = os.lstat(cs.state_path(_CASCADE_WM, group.name))
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+        ):
+            return None
+        return (state["session"], state["ts"], info.st_dev, info.st_ino)
+    except (ValueError, ToggleError, OSError):
+        return None
+
+
+def _cascade_focus(window, qtile_obj, group):
+    """Сфокусировать окно в его группе, не переключая текущий рабочий стол."""
+    if getattr(window, "defunct", False) or getattr(qtile_obj, "current_group", None) is not group:
+        return
+    focus = getattr(group, "focus", None)
+    if callable(focus):
+        focus(window, warp=False)
+    else:
+        window.focus(warp=False)
+
+
+def _cascade_defer_configure(window, qtile_obj, group, win_id=None):
+    """Wayland: повторить геометрию и фокус после configure, если каскад не менялся."""
+    identity = _cascade_state_identity(group)
+    if identity is None:
+        return
+
+    @_safe_qtile_hook
+    def _after_configure():
+        """Отложенный вызов не должен трогать окно после смены/снятия каскада."""
+        if getattr(window, "defunct", False) or getattr(window, "group", None) is not group:
+            return
+        state = _cascade_state(group)
+        if (
+            state is None
+            or _cascade_state_identity(group) != identity
+            or (win_id is not None and win_id not in state["ids"])
+        ):
+            return
+        try:
+            _float_uniform(window, qtile_obj)
+            _cascade_focus(window, qtile_obj, group)
+        except _CASCADE_ERRORS:
+            pass
+
+    try:
+        qtile_obj.call_later(0.2, _after_configure)
+    except (AttributeError, TypeError, RuntimeError):
+        _after_configure()
+
+
+def _cascade_raise_and_focus(window, qtile_obj, group, win_id=None):
+    """Поднять окно каскада сверху и сфокусировать (Wayland — после configure)."""
+    window.bring_to_front()
+    if IS_WAYLAND:
+        _cascade_defer_configure(window, qtile_obj, group, win_id)
+    else:
+        _cascade_focus(window, qtile_obj, group)
+
+
 def toggle_floating_all_now(qtile):
     """Каскад всех обычных окон текущей группы; второй клик возвращает их в тайлинг."""
     group = qtile.current_group
@@ -355,27 +487,58 @@ def toggle_floating_all_now(qtile):
         if not getattr(win, "fullscreen", False) and not _is_excluded(_window_identifiers(win))
     ]
     if not windows:
+        # Все окна исключены/fullscreen или группа пуста: снять активное состояние
+        # текущей сессии, чтобы второй клик не оставил stale-файл.
+        try:
+            state = cs.load_state(_CASCADE_WM, group.name)
+        except (ValueError, ToggleError, OSError):
+            state = None
+        if state is not None and state["session"] == _QTILE_SESSION:
+            _clear_cascade_state(group)
         return
     ordered = sorted(windows, key=lambda win: getattr(win, "wid", 0))
     if active in ordered:
         ordered = [win for win in ordered if win is not active] + [active]
-    if any(not win.floating for win in ordered):
-        screen = qtile.current_screen
-        rect = {
-            "x": screen.x,
-            "y": screen.y,
-            "width": screen.width,
-            "height": screen.height,
-        }
-        for win, (width, height, x, y) in zip(ordered, cascade_geometry(rect, len(ordered))):
-            if not win.floating:
-                win.enable_floating()
-            _float_cascade(win, qtile, width, height, x, y)
-        if active in ordered:
-            active.bring_to_front()
+    state = _cascade_state(group)
+    if state is None:
+        # Прошлый запуск / все окна закрылись — убрать недействительный файл.
+        _clear_cascade_state(group)
+    # При активном состоянии всегда разворачиваем обратно, даже если все окна уже
+    # плавают (включая открытые во время каскада); иначе — прежнее правило.
+    cascading = state is None and any(not win.floating for win in ordered)
+    if cascading:
+        ids = [win.wid for win in ordered if getattr(win, "wid", None) is not None]
+        _cascade_write_state(group, ids)
+        initial_floating = {win: win.floating for win in ordered}
+        try:
+            screen = qtile.current_screen
+            rect = {
+                "x": screen.x,
+                "y": screen.y,
+                "width": screen.width,
+                "height": screen.height,
+            }
+            for win, (width, height, x, y) in zip(ordered, cascade_geometry(rect, len(ordered))):
+                if not win.floating:
+                    win.enable_floating()
+                _float_cascade(win, qtile, width, height, x, y)
+            if active in ordered:
+                active.bring_to_front()
+        except Exception:
+            for win, was_floating in initial_floating.items():
+                if win.floating != was_floating:
+                    try:
+                        (win.enable_floating if was_floating else win.disable_floating)()
+                    except _CASCADE_ERRORS:
+                        pass
+            _clear_cascade_state(group)
+            raise
     else:
-        for win in ordered:
-            win.disable_floating()
+        try:
+            for win in ordered:
+                win.disable_floating()
+        finally:
+            _clear_cascade_state(group)
 
 
 def toggle_floating_uniform_now(qtile):
@@ -399,16 +562,109 @@ def toggle_floating_uniform(qtile):
 
 @hook.subscribe.client_managed
 def float_terminator_uniform(window):
-    """Новые окна Terminator: сразу 75% полного монитора по центру."""
+    """Новые окна Terminator: 75% полного монитора по центру; в каскаде — сверху и в фокусе.
+
+    Геометрия та же, что у каскадного окна (_float_uniform / wm_floating.float_geometry).
+    Вне каскада правило не меняется: только плавание и центрирование. В активном
+    каскаде единственный владелец этого окна — данный хук: он добавляет wid в
+    состояние после успешного плавания/геометрии/подъёма.
+    """
     try:
         identifiers = _window_identifiers(window)
         if _is_excluded(identifiers) or not any(
             _TERMINATOR_CLASS.fullmatch(value) for value in identifiers if isinstance(value, str)
         ):
             return
+        if getattr(window, "fullscreen", False):
+            return
         qtile_obj = getattr(window, "qtile", None) or qtile
+        group = getattr(window, "group", None)
+        state = _cascade_state(group) if group is not None else None
         if not window.floating:
             window.enable_floating()
         _float_uniform(window, qtile_obj)
-    except (AttributeError, TypeError, ValueError, RuntimeError):
+        if state is None:
+            return
+        window.bring_to_front()
+        if not IS_WAYLAND:
+            _cascade_focus(window, qtile_obj, group)
+        wid = getattr(window, "wid", None)
+        win_id = str(wid) if wid is not None and _WINDOW_ID_RE.fullmatch(str(wid)) else None
+        if win_id is not None and win_id not in state["ids"]:
+            try:
+                cs.append_id(_CASCADE_WM, state["ws_id"], win_id, session=_QTILE_SESSION)
+            except (ValueError, ToggleError, OSError):
+                pass
+        if IS_WAYLAND:
+            _cascade_defer_configure(window, qtile_obj, group, win_id)
+    except _CASCADE_ERRORS:
         pass
+
+
+@_safe_qtile_hook
+def cascade_client_managed(window):
+    """Новое обычное окно при активном каскаде: 75% по центру, сверху и в фокусе.
+
+    Окна из EXCLUDE_PATTERNS, fullscreen и Terminator (обрабатывается отдельным
+    хуком) не трогаются. Если окно не на текущей группе — не забираем фокус/стол.
+    """
+    group = getattr(window, "group", None)
+    if group is None or getattr(window, "defunct", False):
+        return
+    identifiers = _window_identifiers(window)
+    if _is_excluded(identifiers) or any(
+        _TERMINATOR_CLASS.fullmatch(value) for value in identifiers if isinstance(value, str)
+    ):
+        return
+    if getattr(window, "fullscreen", False):
+        return
+    state = _cascade_state(group)
+    if state is None:
+        return
+    wid = getattr(window, "wid", None)
+    if wid is None or not _WINDOW_ID_RE.fullmatch(str(wid)):
+        return
+    win_id = str(wid)
+    if win_id in state["ids"]:
+        return
+    qtile_obj = getattr(window, "qtile", None) or qtile
+    try:
+        cs.append_id(_CASCADE_WM, group.name, win_id, session=_QTILE_SESSION)
+    except (ValueError, ToggleError, OSError):
+        pass
+    was_floating = window.floating
+    try:
+        if not was_floating:
+            window.enable_floating()
+        _float_uniform(window, qtile_obj)
+        _cascade_raise_and_focus(window, qtile_obj, group, win_id)
+    except _CASCADE_ERRORS:
+        if not was_floating and window.floating:
+            try:
+                window.disable_floating()
+            except _CASCADE_ERRORS:
+                pass
+        try:
+            cs.prune(_CASCADE_WM, group.name, state["ids"], session=_QTILE_SESSION)
+        except (ValueError, ToggleError, OSError):
+            pass
+
+
+@_safe_qtile_hook
+def cascade_client_killed(window):
+    """Убрать закрытое окно из состояния каскада; очистить файл, если окон не осталось."""
+    group = getattr(window, "group", None)
+    if group is None:
+        return
+    state = cs.load_state(_CASCADE_WM, group.name)
+    if state is None or state["session"] != _QTILE_SESSION:
+        return
+    if str(getattr(window, "wid", "")) not in state["ids"]:
+        return
+    # client_killed приходит до group.remove(window) — исключаем само окно.
+    live = {
+        str(getattr(win, "wid", ""))
+        for win in group.windows
+        if win is not window and getattr(win, "wid", None) is not None
+    }
+    cs.prune(_CASCADE_WM, group.name, live, session=_QTILE_SESSION)

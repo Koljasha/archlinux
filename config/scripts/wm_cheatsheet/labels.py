@@ -104,7 +104,7 @@ SCRIPT_LABELS = {
     "vpn-singbox.sh": "VPN",
     "vpn_openvpn.sh": "VPN (OpenVPN)",
     "vpn_wireguard.sh": "VPN (WireGuard)",
-    "toggle-floating.py": "Плавающее окно",
+    "wm-floating.sh": "Плавающее окно",
     "setbg.sh": "Обои",
     "keyboard.sh": "Раскладка",
     "shell.sh": "Терминал",
@@ -126,6 +126,10 @@ SCRIPT_LABELS = {
 }
 
 SCRIPT_ARGS = {
+    ("wm-floating.sh", "toggle-active"): "Плавающее окно",
+    ("wm-floating.sh", "toggle-all"): "Каскад всех окон",
+    ("wm-floating.sh", "layout"): "Раскладка",
+    ("wm-cascade.sh", "listen"): "Слушатель каскада",
     ("screenshot.sh", "full"): "Скриншот экрана",
     ("screenshot.sh", "region"): "Скриншот области",
     ("screenshot.sh", "edit"): "Скриншот в редакторе",

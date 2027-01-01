@@ -72,7 +72,8 @@
 
   // Плавающее окно: клик вызывает каскад всех окон стола для Niri.
   "custom/float": {
-    "on-click": "~/.config/scripts/toggle-floating-all.py niri"
+    "exec": "~/.config/scripts/wm-cascade.sh bar-state waybar niri",
+    "on-click": "~/.config/scripts/wm-floating.sh toggle-all niri"
   },
 
   // Бейдж WM: иконка Niri (переопределяет путь из base.jsonc).

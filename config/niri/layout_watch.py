@@ -15,11 +15,19 @@ import time
 from pathlib import Path
 from typing import Any
 
+_SCRIPTS = str(Path(__file__).resolve().parents[1] / "scripts")
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+import wm_cascade.state as cs  # ty: ignore[import-not-found]
+
+import layout_cascade as lc
 import layout_model as lm
 import layout_proto as proto
 import layout_runtime as rt
 
 # Обратная совместимость CLI/тестов: публичные точки входа из runtime.
+is_helper_window = lc.is_helper_window
+helper_window_ids = lc.helper_window_ids
 NiriIPC = rt.NiriIPC
 CtlServer = rt.CtlServer
 Store = rt.Store
@@ -82,34 +90,6 @@ def default_gaps_path() -> Path:
     return Path(home) / ".config" / "niri" / "workspaces.kdl"
 
 
-def is_helper_window(*parts: Any) -> bool:
-    """Вспомогательное окно ueberzugpp_* (превью ranger): не забирать фокус."""
-    return any(str(part or "").lower().startswith("ueberzugpp_") for part in parts)
-
-
-def helper_window_ids(events: list[Any]) -> set[int]:
-    """ID окон ueberzugpp_* из сырых событий (app_id/title не попадают в модель)."""
-    ids: set[int] = set()
-    for ev in events:
-        if not isinstance(ev, dict) or len(ev) != 1:
-            continue
-        name, payload = next(iter(ev.items()))
-        body = proto.as_dict(payload)
-        raw_windows = (
-            [body.get("window")]
-            if name == "WindowOpenedOrChanged"
-            else proto.as_list(body.get("windows"))
-            if name == "WindowsChanged"
-            else []
-        )
-        for raw in raw_windows:
-            win = proto.as_dict(raw)
-            wid = proto.as_int(win.get("id"))
-            if wid is not None and is_helper_window(win.get("app_id"), win.get("title")):
-                ids.add(wid)
-    return ids
-
-
 class Watcher:
     """Вотчер: event loop, IPC, ctl и публикация состояния."""
 
@@ -142,6 +122,9 @@ class Watcher:
         self.move_viewport_force: bool = False
         self.moved_candidates: dict[int, tuple[int, float]] = {}
         self.event_buffer: list[bytes] = []
+        self.cascade = lc.CascadeInterceptor(
+            self, session=lambda: cs.session_fingerprint("niri"), log=rt.log
+        )
         self.pending_toggles = 0
         self.marker_active = False
         self.marker_id: str | None = None
@@ -181,6 +164,7 @@ class Watcher:
             self._backoff(now)
             return
         ipc = rt.NiriIPC(path, self.model)
+        ipc.on_cascade_error = self.cascade.action_failed
         try:
             outputs = ipc.connect()
         except OSError as exc:
@@ -540,6 +524,7 @@ class Watcher:
     def _process_events(self, events: list[Any]) -> None:
         """Применить батч событий к модели и запланировать ответные действия."""
         assert self.ipc is not None
+        events, intercepted = self.cascade.process(events)
         config_loaded = False
         config_failed = False
         for ev in events:
@@ -668,7 +653,8 @@ class Watcher:
                 new_on_ws = [
                     (wid, win)
                     for wid in new_ids
-                    if (win := self.model.windows.get(wid)) is not None
+                    if wid not in intercepted
+                    and (win := self.model.windows.get(wid)) is not None
                     and win.get("workspace_id") == ws
                 ]
                 candidates = [

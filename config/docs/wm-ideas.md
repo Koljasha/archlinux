@@ -33,7 +33,7 @@ Smoke перед приёмкой shell-сессии: нет дублей бар
 `W-c`, календарь, громкость/яркость, lock, столы, taskbar, переключение сессии
 LightDM; waybar-сессия — эталон. TODO: производительность оболочек на iGPU
 (dux-shell/QML Quickshell, Noctalia) не мерилась — замерить до приёмки;
-blur на iGPU выключен (`wm-parity.md` §3.5/§7.2).
+blur на iGPU выключен (`wm-parity.md` §3.5/§7.3).
 
 ## Каталог идей (снимок, не согласованный план)
 
@@ -78,10 +78,9 @@ GTK-shell (`ags` в AUR — Adventure Game Studio).
 ### dux-shell (ранее DankMaterialShell/DMS)
 
 <https://github.com/duxlabs-dev/dux-shell> — оболочка на Quickshell (Go,
-dux-qt-runtime) для Wayland-композиторов, не WM: заменяет waybar, swaylock,
-swayidle, mako, fuzzel, polkit и обвязку (панель, лаунчер, уведомления, MPRIS,
-календарь, буфер, lock/idle, темы от обоев, плагины); niri/Hyprland/Sway и др.,
-MIT. Конфиг — `settings.json` + `config.d`; виджеты — QML-плагины в
+dux-qt-runtime) для Wayland-композиторов, не WM: состав заменяемых компонентов —
+инвариант ниже (сверх того MPRIS, темы от обоев, плагины); niri/Hyprland/Sway
+и др., MIT. Конфиг — `settings.json` + `config.d`; виджеты — QML-плагины в
 `~/.config/dms/plugins/`; раскладка — widget editor / опции виджета / bar layout
 (точной схемы JSON на монитор нет — не выдумывать); Hyprland 0.55+ включая
 Lua-конфиг.
@@ -98,12 +97,12 @@ Lua-конфиг.
 Wayland-оболочка, не dux-shell: свой рендер на Wayland/OpenGL ES без Qt/GTK,
 TOML с hot reload и GUI-overrides, MIT. Бары top/bottom/left/right с упорядоченными
 lanes start/center/end, несколько баров, пер-мониторные оверрайды/группы; dock,
-лаунчер, control center, уведомления, обои, lock, session, буфер, OSD, трей,
-desktop widgets; niri, Hyprland, Sway, Scroll, Mango, labwc, dwl, Umbriel. Свои
-виджеты — Luau-плагины или встроенные `text`/`custom_button`. Не композитор;
-занимает те же слои, что dux-shell, — см. инвариант выше; нативная пара с Umbriel.
+control center, обои, сессия, трей, desktop widgets; niri, Hyprland, Sway, Scroll,
+Mango, labwc, dwl, Umbriel. Свои виджеты — Luau-плагины или встроенные
+`text`/`custom_button`. Не композитор; слои и состав — инвариант выше; нативная
+пара с Umbriel.
 
-## Идеи по плавающим окнам и барам
+## Идеи по плавающим окнам
 
 Открытые идеи:
 

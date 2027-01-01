@@ -7,8 +7,9 @@ import threading
 import time
 from typing import ClassVar
 
-from common import IS_WAYLAND, colors, scripts, toggle_floating_all_now
 from libqtile import bar, qtile, widget
+
+from common import IS_WAYLAND, cascade_active_now, colors, scripts, toggle_floating_all_now
 
 ######### Панели #########
 
@@ -245,6 +246,12 @@ class MyLayout(widget.GenPollText):
         return "" if qtile.current_layout.name == "max" else ""
 
 
+def _cascade_indicator():
+    """ красный при активном каскаде, иначе жёлтый (как остальные виджеты)."""
+    color = colors["red"] if cascade_active_now() else colors["yellow"]
+    return f"<span color='{color}'></span>"
+
+
 my_bar = bar.Bar(
     [
         # Слева
@@ -277,8 +284,9 @@ my_bar = bar.Bar(
         ),
         widget.Sep(padding=3),
         widget.Spacer(length=5),
-        widget.TextBox(
-            fmt=f"<span color='{colors['yellow']}'></span>",
+        MyGenPollText(
+            func=_cascade_indicator,
+            update_interval=0.5,
             mouse_callbacks={"Button1": lambda: toggle_floating_all_now(qtile)},
             padding=1,
         ),

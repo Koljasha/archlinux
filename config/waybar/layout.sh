@@ -113,7 +113,7 @@ icon_sway() {
     # Во время каскада (все окна плавают) реального layout в дереве нет:
     # сначала берём сохранённое состояние W-w, иначе — ближайший предок из дерева.
     local query layout=''
-    layout=$("$HOME/.config/scripts/floating-layout.py" sway state 2>/dev/null) || layout=''
+    layout=$("$HOME/.config/scripts/wm-floating.sh" layout sway state 2>/dev/null) || layout=''
     if [[ -z $layout ]]; then
         # Pre-order ..: все предки сфокусированного узла (у них есть focused-потомок).
         # Последний layout, отличный от none, — ближайший предок с реальной раскладкой.
@@ -137,7 +137,7 @@ click_hyprland() {
 click_sway() {
     # Те же токены, что W-w: split<->tabbed, в т.ч. по сохранённому состоянию
     # при плавающих окнах; сигнал 10 обновляет иконку сразу.
-    "$HOME/.config/scripts/floating-layout.py" sway toggle || return 1
+    "$HOME/.config/scripts/wm-floating.sh" layout sway toggle || return 1
     local sig
     sig=$(kill -l RTMIN+10 2>/dev/null) || sig=44
     pkill -u "${UID:-$(id -u)}" -x -"$sig" waybar 2>/dev/null || true

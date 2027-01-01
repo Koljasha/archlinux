@@ -119,6 +119,15 @@ window#waybar {
     linear-gradient(#ffb52a, #ffb52a);
 }
 
+/* Активный каскад на текущем столе: красный глиф и красное подчёркивание,
+   как у первого виджета меню (#custom-menu). */
+#custom-float.cascade-active {
+  color: #bd2c40;
+  background-image:
+    linear-gradient(#99d3ff, #99d3ff),
+    linear-gradient(#bd2c40, #bd2c40);
+}
+
 /* hyprland/submap — тот же вид, что sway/mode. */
 #mode,
 #submap {

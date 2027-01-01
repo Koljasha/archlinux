@@ -2,10 +2,16 @@
 
 Дополнение к `wm-parity.md` §3.6. Контракт и инварианты вотчера (режимы,
 сигналы 10/12, поля `state.json`, фокус/viewport, таймауты, перегенерация
-`workspaces.kdl`) — в `wm-parity.md` §3.6; здесь — токены, батчи, viewport,
-fullscreen, recover/retry. Живой код: `~/.config/niri/layout_watch.py`,
-`layout_model.py`, `layout_runtime.py` (+ `layout_proto.py`); адаптер —
-`~/.config/waybar/layout.sh`.
+`workspaces.kdl`) — в `wm-parity.md` §3.6, каскадное состояние и новые окна —
+§2.1.3; здесь — токены, батчи, viewport, fullscreen, recover/retry и перехват
+новых окон. Живой код: `~/.config/niri/layout_watch.py`, `layout_model.py`,
+`layout_runtime.py`, `layout_cascade.py` (+ `layout_proto.py`), импортирующие
+`wm_cascade.*`/`wm_floating.*`; состояние — `~/.config/scripts/wm_cascade/state.py`
+(общий слой `wm_floating/common.py`, `wm_floating/niri_ipc.py`), адаптер —
+`~/.config/waybar/layout.sh`. `layout_cascade.py` остаётся в
+`~/.config/niri/`; имена пакетов — `snake_case`, shell-обёртки — `kebab-case`
+(§2.3 `wm-parity.md`).
+Пошаговая живая проверка каскада и новых окон — `wm-cascade-check.md` §1 (Niri).
 
 ## 1. Сокеты, токены и ответы
 
@@ -23,6 +29,9 @@ Niri IPC `ctl.sock` отвечает `watcher not connected`. Реконнект
 
 ## 2. Режимы, состояние и запись файлов
 
+Рабочий каталог вотчера `Store.dir` — `$XDG_RUNTIME_DIR/niri-layout-watch`
+(фолбэк `$XDG_CACHE_HOME/niri-layout-watch` или `~/.cache/niri-layout-watch`,
+0700, только владелец); `state.json` лежит именно там, не в `~/.config/niri/`.
 Явные режимы `niri`/`max` персистятся в `modes.json` по стабильному ключу
 имени/idx (дефолт 1–4 niri, 5–10 max); `state.json` публикует `ready`, `pid`,
 `active_ws`, `active_mode`, `modes`, `overview_open`, `columns`.
@@ -55,7 +64,7 @@ Nudge взводится после float/unfloat на активном niri-с�
 колонками (не `exempt_full`, не fullscreen); флаги
 `float_viewport_ws`/`unfloat_viewport_ws` снимает `_arm_viewport_reset` (для
 float принудительно; для unfloat без width-действия выравнивает
-`toggle-floating.py`, `wm-parity.md` §2.1.2); `_floated` разбирается после
+`wm-floating.sh toggle-active`, `wm-parity.md` §2.1.2); `_floated` разбирается после
 `_finish_unfloat` при `Outputs`. Nudge ждёт `_ws_settled`
 (`MOVE_SETTLE`/cap) и сохраняет фокус: при floating-фокусе —
 `FocusWindow(first tiled)` (или `FocusColumnFirst`, если тайловых нет), затем
@@ -97,9 +106,27 @@ layout_watch.py watch` (env сохранён, stdin `/dev/null`, stdout/stderr �
 нового pid; без сокета Niri процесс жив, но `ready: false`. Печатает
 компактный JSON (`ok`, `pid`, `ready` либо `Err`) и возвращает rc 0/1.
 
+**Восстановление осиротевшего `watch.lock` (EOF/отключение Niri).**
+`_disconnect` (§6) удаляет `watch.pid` и `state.json`, но вотчер продолжает
+жить и держать `watch.lock`: `restart` не находит pid для SIGTERM и отвечает
+`{"ok":false,"Err":"watcher lock busy"}` (rc 1), а прямой `watch` при занятом
+lock молча возвращает rc 0 (`W-r` вотчер не перезапускает). Лечение — только
+по точному PID, затем `restart` / новая сессия / `W-r`:
+
+```sh
+pgrep -af 'niri/layout_watch.py watch'
+tr '\0' ' ' < /proc/<pid>/cmdline; echo   # подтвердить: layout_watch.py watch
+kill -TERM <pid>
+while kill -0 <pid> 2>/dev/null; do sleep 0.1; done
+python3 -B ~/.config/niri/layout_watch.py restart
+```
+
+Никогда не удалять `watch.lock` при живом держателе; после выхода процесса
+flock снимается ядром, сам файл может остаться (это нормально).
+
 ## 6. Маркер каскада: фазы, буферизация и ack
 
-`toggle-floating-all.py` выставляет `cascade.marker` (TTL 5 с, cap по mtime,
+`wm-floating.sh toggle-all` выставляет `cascade.marker` (TTL 5 с, cap по mtime,
 живой pid, 0600, `O_NOFOLLOW`, уникальный `id` фазы, снятие в `finally` только
 своей фазы) на оба направления каскада. Фаза меняется на каждом клике и на
 откате (до undo-действий открывается новая фаза после drain предыдущей).
@@ -137,7 +164,57 @@ niri-ipc 26.12: `SetProportion` — проценты `50`/`100`, `SetFixed` и
 фокус, а уже применённая геометрия каскада остаётся (`wm-parity.md` §2.1.2).
 События после снятия маркера обрабатываются обычным порядком.
 
-## 7. Итоговая проверка (живая и офлайн)
+## 7. Перехват новых окон при активном каскаде
+
+`layout_cascade.py` (`CascadeInterceptor`) подключён к вотчеру через
+`WatcherHost` (модель, `ipc`, `selector`), без новых блокировок и без правки
+тайловых правил/режимов. Источник истины — durable
+`$XDG_RUNTIME_DIR/cascade-state-niri-<ws>.json` (`wm_cascade/state.py`),
+который переживает рестарт вотчера; сессия = путь `NIRI_SOCKET` +
+`st_dev:st_ino`, `_state_ok` требует активную запись текущей сессии с живыми
+id. Схема, приватность, направление клика, `EXCLUDE_PATTERNS` и общий
+контракт — `wm-parity.md` §2.1.3.
+
+- **Pre-feed.** `_process_events` вызывает `cascade.process(events)` до
+  `model.feed`: `_prune` сверяет state/hold/очередь с закрытиями и снимками,
+  `_new_windows` выбирает ещё неизвестные модели/id из
+  `WindowOpenedOrChanged`/`WindowsChanged`, `_effective_focus` учитывает
+  активации/обзор внутри батча. Для подходящего окна `_apply` делает
+  `cs.append_id`, кладёт `hold[wid] = ws` и ставит прямые действия в очередь
+  IPC, а `_float_event` подменяет сырой event для held-окон на копию с
+  `is_floating=True` (`parse_window`: `layout={}`) — именно подмена события
+  делает окно floating для модели, без ре-тайла и nudge. `process` возвращает
+  `(events, intercepted)`: `_process_events` использует `intercepted` только
+  чтобы исключить удержанные id из кандидатов автофокуса компенсации
+  `open-focused false` (`wm-parity.md` §3.6).
+- **Действия.** `NiriIPC.enqueue(-wid, {"Action": ...}, "cascade", ws,
+  selector)` с отрицательным токеном не трогает `fail_action`/`recover_ws`:
+  `MoveWindowToFloating` → `SetFixed` 75% (`float_geometry`; 1440×810 на
+  1920×1080) → `MoveFloatingWindow` по центру с `y - TOP_RESERVE` (26) →
+  `FocusWindow` только при `ws == active_ws` и не overview. Активный стол и
+  `overview` берутся с учётом событий батча; фонокно на другом столе
+  плавает без кражи фокуса. `ueberzugpp_*`, `EXCLUDE_PATTERNS` и
+  best-effort `is_fullscreen is True` пропускаются; Niri 26.12 флага
+  fullscreen в IPC не отдаёт.
+- **Ошибки и purge.** `ipc.on_cascade_error = cascade.action_failed`: на
+  `Err` или транспортной ошибке `drop_cascade` убирает очередные действия
+  этого токена, `action_failed` снимает `hold[wid]` и удаляет только этот id
+  из `state` (при последнем id — `cs.clear` + `_release_ws`).
+  `_release_ws`/`_prune` purge-ят cascade-очередь по ws, когда состояние
+  снято/невалидно; обычные `action`/`focus` не затрагиваются.
+- **Снимки, закрытия, рестарт.** `WindowClosed` и `WorkspacesChanged` →
+  `cs.prune`/`cs.clear` и снятие hold/очереди; `WindowsChanged` после
+  реконнекта prune-ит исчезнувшие id. Если окно из снимка уже есть в
+  `state`, оно только попадает в `hold` без повтора действий (геометрия и
+  фокус не сбиваются). При рестарте вотчера (`W-C-r`) состояние читается из
+  файла; маркер буферизует события до проигрывания, так что перехват
+  применяется в момент состояния, а не в момент появления каскада.
+
+Офлайн: 29 тестов `test_niri_cascade_open.py` (включая маркер/реплей,
+реконнект/снимки, purge очереди, per-id ошибку, session mismatch,
+background ws, рестарт вотчера). Живые результаты — §8.
+
+## 8. Итоговая проверка (живая и офлайн)
 
 Живые проверки проведены пользователем в сессии `Wayland • Niri • Waybar`
 (1920×1080; pid/временные значения не фиксируются, ниже `─`).
@@ -165,11 +242,23 @@ niri-ipc 26.12: `SetProportion` — проценты `50`/`100`, `SetFixed` и
 `{"ok":true,"pid":─,"ready":true}`; stale/чужой pid, `restart.lock`,
 таймаут ready — офлайн-кейсы.
 
-**Офлайн-верификация и замеры:** 96/96 тестов (88 Niri + 8 restart), 3 подряд
-прогона; дифференциальный fuzz старого
-snapshot-вотчера против нового: 120 сидов×30 шагов suite + внешние
-300 сидов/8 149 шагов → 0 расхождений вне каскада, намеренные расхождения
-только каскадные (max FULL vs parked manual; niri deferred parked-manual).
-Прямой IPC: ~70–111 мс/клик при 1–5 окнах, 8 быстрых кликов 0.59–0.84 с
-(4 раунда <1 с); CLI-фолбэк при мёртвом вотчере <1 с (C-заглушка);
-`check.sh`, `shellcheck`, `lintlang` — чисто.
+**Каскад + новые окна (live, 2 прогона на временном скрытом столе):**
+шаги, ожидаемые результаты и подтверждённые исходы — `wm-cascade-check.md` §1
+(Niri): перехват 4-го/3-го окна, рестарт вотчера посреди каскада, parked
+manual, смена режима, гонка toggle, excluded `flameshot`, cleanup точными PID.
+
+**Офлайн-верификация и замеры:** 159/159 тестов (`cascade_state` 15,
+`floating_layout` 14, `cascade_direction` 13, `cascade_listener` 27 =
+`test_cascade_listener.py` 14 + `test_cascade_listener_ipc.py` 13 с
+`listener_support.py`, hypr 24, qtile 22, niri 29, `bar_state` 13,
+`cli_wrappers` 2), `check.sh`/`ruff`/`ty`/`py_compile`/`lintlang`;
+дифференциальный fuzz старого snapshot-вотчера против нового:
+120 сидов×30 шагов suite + внешние 300 сидов/8 149 шагов → 0 расхождений
+вне каскада, намеренные расхождения только каскадные (max FULL vs parked
+manual; niri deferred parked-manual). Прямой IPC: ~70–111 мс/клик при
+1–5 окнах, 8 быстрых кликов 0.59–0.84 с (4 раунда <1 с); CLI-фолбэк при
+мёртвом вотчере <1 с (C-заглушка); `check.sh`, `shellcheck`, `lintlang` —
+чисто. Валидаторы `niri validate`, `luac -p`, `sway -C`, `i3 -C`,
+`qtile check` — rc0. Python-проверки (`ruff`, `ty`, `check.sh`) запускать из
+cwd `~/.config/niri`: из другого cwd возможны ложные ошибки (ложный fail, не
+ложный clean); `check.sh` для `*.lua` — только `luac -p` (синтаксис).
