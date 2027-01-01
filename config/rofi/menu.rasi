@@ -1,6 +1,8 @@
 /* Меню приложений и питания. База — android_notification.rasi (та же тёмная
    тема, что у остальных rofi-меню), палитра и геометрия — от jgmenu. */
-@import "/home/koljasha/.config/rofi/android_notification.rasi"
+/* Домашний каталог: /home/username рендерится при установке ./packages (render_source).
+   Не хардкодить /home/<user> или относительные пути. */
+@import "/home/username/.config/rofi/android_notification.rasi"
 
 * {
     font:                        "DejaVu Sans Mono 11";

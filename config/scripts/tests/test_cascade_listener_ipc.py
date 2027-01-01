@@ -115,7 +115,7 @@ class CascadeIpcTest(ListenerFixture):
         self.start_server("i3")
         live = make_probe_socket(str(self.runtime / "probe-live.sock"))
         dead = str(self.runtime / "probe-dead.sock")
-        legacy = "/home/koljasha/.config/scripts/cascade_listener.py"
+        legacy = "/home/testuser/.config/scripts/cascade_listener.py"
         pid_path = Path(cipc.singleton_paths("i3")[1])
 
         def spawn_with_tail(tail: list[str]) -> subprocess.Popen[bytes]:

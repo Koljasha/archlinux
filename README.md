@@ -233,6 +233,17 @@ Server = https://mirror.cachy-arch.ru/archlinux/$repo/os/$arch
   копии до сравнения с живым конфигом: `config/vim/colors.vim` —
   `colorscheme desert` → `PaperColor`, `config/plank/.../terminator.dockitem`,
   `files/sudo/sudo_*`, `files/username` — `username` → имя пользователя;
+  белый список `render_source` для `/home/username` → реальный дом:
+  waybar (`base.jsonc`, `config-{niri,sway,hyprland}`),
+  rofi (`{menu,cal,cheatsheet}.rasi`), `config/jgmenu/append.csv`;
+  `jgmenu` исключён из манифеста установки `koljasha_configs`, поэтому
+  запись про `append.csv` — на будущее включение; живые установленные
+  копии из манифеста содержат отрендеренный реальный путь;
+- устанавливаемые конфиги не хардкодят `/home/<user>` и не используют
+  относительные пути к дому: только шаблон `/home/username` (рендер
+  `./packages`/`render_source`) либо нативный `$HOME`/`~`/Python
+  `os.path.expanduser`/`Path.home()`; новый шаблон требует записи в whitelist
+  `render_source`;
 - `config/qt5ct/`, `config/qt6ct/` — в слепке, включая `geometry` в `[SettingsWindow]`.
 
 Проверка перед коммитом: для приватных путей

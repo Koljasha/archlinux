@@ -1,8 +1,10 @@
 // Waybar для sway: верхняя панель в стиле qtile/polybar (точка входа).
 // Общие опции и модули — в base.jsonc; здесь только левая группа и модули sway.
 // include: абсолютный путь; значения этого файла имеют приоритет над base.
+// Домашний каталог: /home/username рендерится при установке ./packages (render_source).
+// Не хардкодить /home/<user> или относительные пути.
 {
-  "include": "/home/koljasha/.config/waybar/base.jsonc",
+  "include": "/home/username/.config/waybar/base.jsonc",
 
   // Правая группа из base.jsonc с нативным модулем раскладки Sway
   // вместо custom/keyboard (опрос раз в секунду больше не нужен); трей последний.
@@ -53,11 +55,11 @@
   // tiling `\uf0db`, вкладки/стопка `\uf0c9`; клик эмулирует W-w (split↔tabbed)
   // и обновляет иконку сигналом 10 (SIGRTMIN+10), как и смена стола в wsbar.py.
   "custom/layout": {
-    "exec": "/home/koljasha/.config/waybar/layout.sh icon sway",
+    "exec": "/home/username/.config/waybar/layout.sh icon sway",
     "interval": 3600,
     "signal": 10,
     "format": "{}  ",
-    "on-click": "/home/koljasha/.config/waybar/layout.sh click sway",
+    "on-click": "/home/username/.config/waybar/layout.sh click sway",
     "tooltip": false
   },
 
@@ -69,7 +71,7 @@
 
   // Бейдж WM: иконка Sway (переопределяет путь из base.jsonc).
   "custom/wm": {
-    "image-path": "/home/koljasha/.config/waybar/icons/wm/sway_badge-symbolic.svg",
+    "image-path": "/home/username/.config/waybar/icons/wm/sway_badge-symbolic.svg",
     "icon-size": 13,
     "format": "{}",
     "interval": 3600,
@@ -88,7 +90,7 @@
   // CSS #custom-ws-* общий с Hyprland (style.css).
   "custom/ws-0": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 0",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 0",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 0",
     "signal": 13,
     "format": "{}",
     "return-type": "json",
@@ -98,7 +100,7 @@
   },
   "custom/ws-1": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 1",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 1",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 1",
     "signal": 14,
     "format": "{}",
     "return-type": "json",
@@ -108,7 +110,7 @@
   },
   "custom/ws-2": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 2",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 2",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 2",
     "signal": 15,
     "format": "{}",
     "return-type": "json",
@@ -118,7 +120,7 @@
   },
   "custom/ws-3": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 3",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 3",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 3",
     "signal": 16,
     "format": "{}",
     "return-type": "json",
@@ -128,7 +130,7 @@
   },
   "custom/ws-4": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 4",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 4",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 4",
     "signal": 17,
     "format": "{}",
     "return-type": "json",
@@ -138,7 +140,7 @@
   },
   "custom/ws-5": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 5",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 5",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 5",
     "signal": 18,
     "format": "{}",
     "return-type": "json",
@@ -148,7 +150,7 @@
   },
   "custom/ws-6": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 6",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 6",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 6",
     "signal": 19,
     "format": "{}",
     "return-type": "json",
@@ -158,7 +160,7 @@
   },
   "custom/ws-7": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 7",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 7",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 7",
     "signal": 20,
     "format": "{}",
     "return-type": "json",
@@ -168,7 +170,7 @@
   },
   "custom/ws-8": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 8",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 8",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 8",
     "signal": 21,
     "format": "{}",
     "return-type": "json",
@@ -178,7 +180,7 @@
   },
   "custom/ws-9": {
     "exec": "~/.config/waybar/slot-cat.sh wsbar 9",
-    "on-click": "/home/koljasha/.config/waybar/wsbar.py click 9",
+    "on-click": "/home/username/.config/waybar/wsbar.py click 9",
     "signal": 22,
     "format": "{}",
     "return-type": "json",

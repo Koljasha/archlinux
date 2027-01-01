@@ -454,6 +454,10 @@ prompt_replace() {
 }
 
 # Рендеринг шаблонов перед сравнением/установкой.
+# Правило: конфиги не должны хардкодить /home/<user> и не использовать
+# относительные пути к дому; нужен шаблон /home/username (подставляется здесь)
+# либо нативный для инструмента $HOME / ~ / Python API (если проверено).
+# Новый шаблонный конфиг обязан получить запись в белом списке case ниже.
 # Результат: RENDERED_SRC (путь к исходнику или временному файлу), RENDER_MODE.
 render_source() {
     local src=$1 norm=${2:-} tmp tmp_new esc_u expr
@@ -470,6 +474,15 @@ render_source() {
             expr="s/username/$esc_u/g" ;;
         "$SCRIPT_DIR/config/vim/colors.vim")
             expr='s/desert/PaperColor/' ;;
+        "$SCRIPT_DIR/config/waybar/base.jsonc"|\
+        "$SCRIPT_DIR/config/waybar/config-hyprland"|\
+        "$SCRIPT_DIR/config/waybar/config-niri"|\
+        "$SCRIPT_DIR/config/waybar/config-sway"|\
+        "$SCRIPT_DIR/config/rofi/cal.rasi"|\
+        "$SCRIPT_DIR/config/rofi/cheatsheet.rasi"|\
+        "$SCRIPT_DIR/config/rofi/menu.rasi"|\
+        "$SCRIPT_DIR/config/jgmenu/append.csv")
+            expr="s#/home/username#/home/$esc_u#g" ;;
         *) return 0 ;;
     esac
     RENDER_COUNTER=$((RENDER_COUNTER + 1))

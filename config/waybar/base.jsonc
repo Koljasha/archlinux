@@ -4,6 +4,8 @@
 // Формат — JSONC: //-комментарии допустимы. Палитра и шрифты — в style.css;
 // источник цветов — palette.ini (§2.4). Порядок модулей повторяет qtile/bar.py
 // и polybar/base.ini: слева — меню/режим/столы, центр — задачи, справа — статус.
+// Домашний каталог: /home/username рендерится при установке ./packages (render_source).
+// Не хардкодить /home/<user> или относительные пути.
 {
   // Слой и положение; высота задаётся здесь (в GTK CSS property недоступна).
   "layer": "top",
@@ -283,7 +285,7 @@
   // вторым слева после меню. Оформление — жёлтый, как у плавающего виджета
   // (#ffb52a, #custom-wm); клик — шпаргалка.
   "custom/wm": {
-    "image-path": "/home/koljasha/.config/waybar/icons/wm/sway_badge-symbolic.svg",
+    "image-path": "/home/username/.config/waybar/icons/wm/sway_badge-symbolic.svg",
     "icon-size": 13,
     "format": "{}",
     "on-click": "~/.config/scripts/wm-cheatsheet.sh",

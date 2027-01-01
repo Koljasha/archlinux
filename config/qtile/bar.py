@@ -263,7 +263,7 @@ my_bar = bar.Bar(
         ),
         widget.Sep(padding=3),
         widget.Image(
-            filename="/home/koljasha/.config/qtile/icons/wm/qtile_badge-symbolic.svg",
+            filename=os.path.expanduser("~/.config/qtile/icons/wm/qtile_badge-symbolic.svg"),
             scale=True,
             margin=6,
             mouse_callbacks={
