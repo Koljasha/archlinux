@@ -2,12 +2,10 @@
 
 import os
 
-from libqtile.config import Click, Drag, Key, KeyChord
-from libqtile.lazy import lazy
-
 from common import (
     IS_WAYLAND,
     alt,
+    alt_tab_next,
     decrease_gaps,
     grow_down_5,
     grow_left_5,
@@ -24,6 +22,8 @@ from common import (
     x11_only,
 )
 from groups import groups
+from libqtile.config import Click, Drag, Key, KeyChord
+from libqtile.lazy import lazy
 
 ######### Горячие клавиши #########
 
@@ -241,7 +241,7 @@ keys = [
         name="  ",
     ),
     Key([mod], "space", lazy.layout.normalize(), desc="Сбросить размеры всех окон"),
-    Key([alt], "Tab", lazy.layout.next(), desc="Передать фокус другому окну"),
+    Key([alt], "Tab", lazy.function(alt_tab_next), desc="Передать фокус другому окну"),
     Key([mod], "m", toggle_minimize(), desc="Свернуть/развернуть окно"),
     ######### Раскладки #########
     Key([mod], "w", lazy.next_layout(), desc="Переключить раскладку"),

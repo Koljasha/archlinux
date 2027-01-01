@@ -26,6 +26,8 @@
   закрытие **точным PID** (`kill <pid>`, не `pkill`); после восстановить фокус,
   стол и состояние. Слепок `~/tmp/archlinux` не писать без явной команды;
   живую приёмку выполняет пользователь (§7, `wm-cascade-check.md` §0).
+  Сначала изолированный прогон (`wm-isolated-test.md` §1–§4); убийство по имени
+  (`pkill`/`killall`) запрещено абсолютно, даже для тестовых окон.
 - **Проверки:** `~/.config/opencode/scripts/check.sh FILE` на каждый файл из
   cwd проекта (`~/.config/scripts`, `~/.config/niri`, `~/.config/qtile`,
   `~/.config/docs`), не из `$HOME` с абсолютными hidden-`.config`-путями;
@@ -133,7 +135,9 @@ i3, openbox, sway, hyprland, niri — и так же для любой след�
   в Wayland); `W-S-Pause` (`kblock.py`) — только X11, в Wayland не биндится.
   `A-S-Tab` убран во всех WM (`A-Shift` занят XKB `grp:alt_shift_toggle`),
   `A-Tab` сохранён; у niri это `cycle-window.sh next` по окнам активного стола,
-  не нативный `focus-window-previous`.
+  не нативный `focus-window-previous`. В активном каскаде `A-Tab` дополнительно
+  поднимает окно наверх (контракт — §2.1.3, `wm-keys.md`,
+  `wm-cascade-check.md` §6).
 - Все `bindsym` sway — с `--to-code` (`~/.config/sway/keys.conf`): бинд по
   keycode работает в русской раскладке, как эталон i3; то же проверять у новой
   WM (в hyprland — `resolve_binds_by_sym=false`, §3.5).
@@ -382,9 +386,48 @@ Sway/i3/Hyprland/Qtile, в Niri best-effort. Закрытие prune-ит id и �
   `group.windows` и prune-ит состояние, включая Terminator. `reload_config`
   меняет `_QTILE_SESSION` → старые state игнорируются.
 
+- **Zero-flash Sway (1.12; гонка `window::new` ↔ первый commit).** `window::new`
+  приходит до первого commit клиента; commit сбрасывает floating-размер к
+  естественному, сохраняя перемещённую позицию. `wm_cascade/listener.py` для
+  Sway (только) после всех guards шлёт одну атомарную команду
+  `[con_id="..."] floating enable, opacity 0, resize set W px H px, move
+  absolute position X px Y px` (+ `[con_id="..."] focus`, если стол фокусный):
+  окно скрыто до применения целевой геометрии, без видимой большой рамки.
+  Ожидающий `_pending` опрашивает дерево каждые `SWAY_HIDE_POLL = 0.005` с
+  (`_pending_timeout` ограничивает `select`, event loop не блокируется) под
+  `wm_lock`, повторно применяет `resize`/`move` при расхождении и хранит
+  `reset_seen` (виден сброс к естественному размеру > целевого). `opacity 1`
+  восстанавливается, когда геометрия совпала и (`reset_seen` либо прошло
+  ≥ `SWAY_HIDE_MIN = 0.08` с); жёсткий дедлайн `SWAY_HIDE_DEADLINE = 0.6` с
+  всегда восстанавливает видимость. Restore также при провале guard,
+  выключении каскада/удалении state, ошибке команды, stop/reconnect
+  (best-effort `_restore_opacity`); `window::close` сбрасывает pending без
+  restore. Окно скрыто ~первый commit + reapply (live ~87–166 мс от map),
+  затем появляется уже 75% по центру. Путь i3 не менялся: ни `opacity`,
+  ни дополнительного поллинга; патч Sway-only не затронул код i3,
+  Hyprland, Qtile и Niri.
+- **`A-Tab` в каскаде: фокус + подъём (обычная раскладка неизменна).** В активном
+  каскаде текущего стола/группы цикл обходит участников с wrap и поднимает
+  новоактивное окно; вне каскада — прежний focus-only цикл раскладки. Niri/i3
+  не менялись и эмпирически подтверждены (i3 — реальный Alt+Tab в Xvfb; Niri —
+  точная команда цикла во вложенном headless Sway; 3 перекрывающихся окна,
+  скриншот/стек; тайловый фокус-only проверен). Пользователь live-проверил
+  `A-Tab` в каскаде на всех пяти WM (ранее реализованный путь). Sway — новый
+  `wm_cascade/focus_next.py` (`wm-cascade.sh focus-next sway`,
+  `sway/keys.conf:156`): пригодные floating активного стола в порядке
+  `floating_nodes` снизу вверх с wrap через `[con_id=<id>] focus` (в Sway focus
+  floating также поднимает); без каскада — нативный `focus next`. Hyprland —
+  `hypr/keys.lua` с строгой проверкой `_G.hypr_cascade` (сессия/стол/живые id):
+  каскад → `cycle_next()` (floating+tiled) + `alter_zorder({mode="top"})`,
+  иначе ровно прежний `cycle_next({tiled=true})` без подъёма. Qtile —
+  `alt_tab_next(qtile)` в `common.py` через `lazy.function(alt_tab_next)`
+  (`qtile/keys.py:244`): каскад → живые окна в порядке `state["ids"]` с wrap
+  через `group.focus(target, warp=False)` + `target.bring_to_front()`, иначе
+  прежний `current_layout.next()`; guard на отсутствующие объекты.
+
 Клавиши `W-C-f` (каскад = клик ``) и `W-C-o` (fullscreen) — во всех пяти
 тайлинговых WM; Openbox не тронут (§2.1, `wm-keys.md`). Тесты, статус и
-чек-листы — §7.1, `wm-cascade-check.md`.
+чек-листы — §7.1, `wm-cascade-check.md` §6; изоляция — `wm-isolated-test.md`.
 
 ### 2.2 Рабочие столы
 
@@ -820,7 +863,8 @@ systemd/D-Bus (§2.6). `GDK_BACKEND` не задаётся; X11-ветки не
   этого не требовалось. Хуки `client_managed`/`client_killed` →
   `cascade_client_managed`/`cascade_client_killed` (`common.py`) и
   `float_terminator_uniform` (Terminator) — канон §2.1.3; `_QTILE_SESSION` и
-  Wayland `call_later(0.2)`; reload меняет токен (§7.3).
+  Wayland `call_later(0.2)`; reload меняет токен (§7.3). `A-Tab` —
+  `alt_tab_next` через `lazy.function` (§2.1.3).
 - Бар (`bar.py`): бейдж WM (`widget.Image`, жёлтый SVG `#ffb52a`) вторым после
   меню; вместо нативного белого PNG `widget.CurrentLayout` — `MyLayout`
   (`widget.GenPollText`, `update_interval=0.5`,
@@ -916,8 +960,10 @@ Sway принят пользователем после живой сессии.
   `for_window [app_id=".*"] urgent enable` и `[class=".*"] urgent enable` —
   аналог Qtile Wayland `make_urgent`: новое окно на неактивном столе urgent,
   сброс при фокусе (native Wayland urgency Sway не поддерживает по man).
-- `keys.conf` — все `bindsym` с `--to-code`; `W-Pause` → `utils.sh lock` →
-  `swaylock`; `W-S-/` и клик `custom/wm` → `wm-cheatsheet.sh` (§2.1, §2.5.1).
+- `keys.conf` — все `bindsym` с `--to-code`; `A-Tab` →
+  `wm-cascade.sh focus-next sway`, zero-flash `opacity 0` до геометрии в
+  слушателе (§2.1.3); `W-Pause` → `utils.sh lock` → `swaylock`;
+  `W-S-/` и клик `custom/wm` → `wm-cheatsheet.sh` (§2.1, §2.5.1).
 - `input.conf` — трекбол §2.9; `autostart.sh` —
   `scripts/autostart.sh sway` + `setsid wm-cascade.sh listen sway` (§2.1.3).
   Кастомные taskbar/wsbar и вотчеры — `~/.config/waybar/` (§2.5).
@@ -977,8 +1023,9 @@ Sway принят пользователем после живой сессии.
   Hyprland 0.57 Lua не исполняются). Каскад новых окон — `hl.on("window.open")`
   (`window.openLate`), `wm-cascade.sh hypr-open --append-only/--sync` (§2.1.3,
   §7.3); `luac -p` ловит только синтаксис, не тайминг API.
-- `keys.lua`: канон §2.1; `W-C-o` fullscreen, `W-C-f` каскад, `A-Tab`
-  `cycle_next({tiled=true})`, `W-Tab` rofi; `W-Up/Down` (`W-K/J`) — вкладки
+- `keys.lua`: канон §2.1; `W-C-o` fullscreen, `W-C-f` каскад, `A-Tab` условно
+  (каскад → `cycle_next()` + `alter_zorder top`, иначе `cycle_next({tiled=true})`,
+  §2.1.3), `W-Tab` rofi; `W-Up/Down` (`W-K/J`) — вкладки
   группы / цикл тайловых в monocle / направленный фокус (`hl.dsp.focus`),
   `movefocus_cycles_groupfirst=false`; `A-C-Left/Right` `m±1` в пределах
   монитора, `A-C-Down/Up` `workspaces.sh move-*`, перенос
@@ -1197,7 +1244,9 @@ polkit-агент, XWayland для X11-приложений (у niri — `xwayla
   `open-maximized`, `tab-indicator` — §2.9, §3.6; курсорный оверлей — §2.10;
   i3 include, openbox XInclude, `layout toggle`, `all-outputs`, rofi/y-offset,
   CSS, env, session-файл — §1, §2.1, §2.5, §2.9, §2.10, §3.2–§3.5, §4.3;
-  шрифты/масштаб — §8.2; процесс — §8.
+  шрифты/масштаб — §8.2; процесс — §8; изолированные прогоны, zero-flash
+  Sway и запрет `pkill`/`killall` — §0.1, §2.1.3, §7.3, `wm-isolated-test.md`
+  §1–§4.
 
 ### 6.1 Qtile: Wayland
 
@@ -1247,30 +1296,42 @@ polkit-агент, XWayland для X11-приложений (у niri — `xwayla
 сохранение layout подтверждены пользователем вживую на всех пяти тайлинговых
 WM** (Niri, Hyprland, Sway, Qtile, i3); Openbox — только плавающий.
 **Долговечное состояние + перехват новых окон (§2.1.3) пользователем
-live-приняты только на Niri (два прогона PASSED)**. Изолированный Xvfb i3 PASS
-на финальных пакетах подтверждает обёртки/слушатель/перехват/индикатор, но
-**не является пользовательской приёмкой**: i3, Sway, Hyprland и Qtile
-ожидают live-приёмки пользователем по `wm-cascade-check.md`.
+live-приняты на Niri (два прогона PASSED) и Sway (zero-flash PASSED)**.
+Изолированные эмпирические прогоны (`wm-isolated-test.md` §3) подтверждают
+механику на Sway headless, i3/Qtile Xvfb и Niri во вложенном headless Sway;
+для Hyprland 0.57.2 изоляция на этой машине невозможна (протоколы/аллокатор,
+`wm-isolated-test.md` §3.5), живому фолбэку соответствует
+`wm-isolated-test.md` §4. `A-Tab` в каскаде (фокус + подъём + wrap) пользователь
+**live-проверил на всех пяти WM** (ранее реализованный путь); изолированные
+эмпирические прогоны — на i3 (реальный Alt+Tab в Xvfb) и Niri (вложенный
+headless Sway, 3 перекрывающихся окна, скриншот/стек; тайловый baseline
+focus-only), Sway/Hyprland/Qtile покрыты регрессионными тестами. Живая приёмка
+каскада и новых окон для i3, Hyprland и Qtile **остаётся ожидаемой**
+(`wm-cascade-check.md`).
 
 | WM | Статус (база / каскад+новые окна) | Живые доказательства | Статика / ограничения |
 |---|---|---|---|
 | qtile X11/Wayland | принят / офлайн (live ожидается) | кастомный `MyLayout`, бейдж/клики/шпаргалка, сохранение layout группы | headless X11 153, Wayland 127; `qtile check` (без mypy/stubtest типы пропускаются); §3.1, §2.9 |
 | i3 | принят / пользовательская live **ожидается** (изолированный Xvfb PASS — не приёмка) | polybar клики/громкость, бейдж/шпаргалка, сохранение tabbed; в Xvfb — слушатель/обёртки/индикатор/перехват 3-го окна | headless 151; `i3 -C`; §3.2, `wm-cascade-check.md` §3 |
 | Openbox | принят / не участвует | polybar клики/громкость, бейдж/шпаргалка | headless 108; XML; §3.3 |
-| Sway | принят / офлайн (live ожидается) | `sway -C`, `swaymsg`, taskbar MRU/overflow `+2`, urgent, сохранение tabbed, портал/lock/буфер/трекбол | headless 124; §3.4, §2.5 |
+| Sway | принят / **live PASSED** (zero-flash) | `sway -C`, `swaymsg`, taskbar MRU/overflow `+2`, urgent, сохранение tabbed, портал/lock/буфер/трекбол; каскад+новые окна: 1920×1080 → 1440×810@240,135, пиксельные проверки, toggle-off без залипшего скрытого окна, рестарт слушателя без релогина, вспышки нет («отлично») | headless 124; Sway 1.12: `opacity 0` ~87–166 мс от map; §3.4, §2.5 |
 | Hyprland | принят / офлайн (live ожидается) | Help: человеческие подписи и секции сверены, 129 биндов | `luac -p` (только синтаксис), `hyprctl binds -j`; §3.5, §7.3 |
 | Niri | принят / **live PASSED** (2 прогона) | `W-S-/`, Help, вотчер 18/18, viewport/zoom; правила раскладки, каскад, новые окна, `W-C-r`, parked/manual, смена режима, гонка toggle — live | `niri validate`; §3.6, `wm-niri-watch.md` §8, `wm-cascade-check.md` §1 |
 
-Офлайн-база (единственный авторитетный счётчик): **159/159** —
+Офлайн-база (единственный авторитетный счётчик): **185/185** (ранее 176/176;
++9 тестов zero-flash/прозрачности Sway в `test_cascade_listener.py`; патч
+Sway-only, i3/Hyprland/Qtile/Niri не менялись) —
 `test_cascade_state.py` 15, `test_floating_layout.py` 14,
-`test_cascade_direction.py` 13, `test_cascade_listener.py` 14 +
-`test_cascade_listener_ipc.py` 13 = listener 27 (с `listener_support.py`),
-`test_hypr_cascade.py` 24, `test_qtile_cascade.py` 22,
+`test_cascade_direction.py` 13, `test_cascade_listener.py` 28 +
+`test_cascade_listener_ipc.py` 13 = listener 41 (с `listener_support.py` и
+`fake_wmmsg.py`), `test_hypr_cascade.py` 24 + `test_hypr_alt_tab.py` 3 = 27,
+`test_qtile_cascade.py` 27, `test_sway_focus_next.py` 4,
 `test_niri_cascade_open.py` 29, `test_cascade_bar_state.py` 13,
 `test_cli_wrappers.py` 2. Ранняя кросс-WM матрица 25/25;
 `check.sh`/`lintlang`/`ruff`/`ty`/`py_compile`, `shellcheck`, `i3 -C`,
-`sway -C`, `niri validate`, `qtile check`, `luac -p`, XML, JSONC,
-`rofi -rasi-validate` — rc0.
+`sway -C`, `qtile check`, `niri validate`, `luac -p`, XML, JSONC,
+`rofi -rasi-validate` — rc0; ревью ACCEPTED (единственный nit — импорт в
+`test_qtile_cascade.py`).
 Общие живые проверки: жёлтый бейдж вторым после меню, единый `W-S-f`
 (75% по центру) и клик `` (диагональная лесенка 75%), своп кликов
 громкости (левый — меню, правый — mute) во всех барах, включая polybar
@@ -1321,8 +1382,9 @@ i3/Openbox и waybar Niri; шпаргалка без пустых/сырых/PUA
   `_G.hypr_cascade` через `--append-only`/`--sync` без поллинга; `open_early`
   удалён (SEGV в `Layout::CSpace::resizeTarget`); окна без layout target
   (auto-grouped) вне гарантии; краткая вспышка tiling и отсутствие вспышки
-  ждут живого retest (`Hyprland --verify-config` = config ok; живой тайминг
-  не замерен, state проверен только офлайн); `config.reloaded` требует
+  ждут живого retest (`Hyprland --verify-config` = config ok, но валидатор
+  запускать только в изолированном env — `wm-isolated-test.md` §1; живой
+  тайминг не замерен, state проверен только офлайн); `config.reloaded` требует
   `--sync`; append до eval → при ошибке eval Lua-глобал устарел; нет хука
   закрытия → stale id удаляются лениво (`rm` вручную при нуле пригодных окон);
 - Qtile: `reload_config` меняет `_QTILE_SESSION` → state прошлого запуска
@@ -1332,7 +1394,11 @@ i3/Openbox и waybar Niri; шпаргалка без пустых/сырых/PUA
   сохранённому состоянию; legacy-файлы без `version`/`session` читаются и
   при загрузке трактуются как `version=1`; каждая запись всегда штампует
   `version=1`, а `session` остаётся пустым только при отсутствии отпечатка
-  сессии (для legacy-файла; иначе требуется явный токен).
+  сессии (для legacy-файла; иначе требуется явный токен); в Sway 1.12
+  `window::new` предшествует первому commit → атомарное скрытие `opacity 0`
+  на время commit + reapply (поллинг 5 мс, `SWAY_HIDE_MIN` 0.08 с,
+  `SWAY_HIDE_DEADLINE` 0.6 с; live ~87–166 мс от map; §2.1.3). Путь i3 и
+  код остальных трёх WM этим патчем не менялись.
 
 Канон конфигов — §1–§6.
 

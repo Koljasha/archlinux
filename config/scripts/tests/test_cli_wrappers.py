@@ -64,6 +64,8 @@ class CliWrapperTest(unittest.TestCase):
         missing = self.call("wm-cascade.sh")
         self.assertEqual(missing.returncode, 2)
         self.assertIn("listen", missing.stderr)
+        self.assertIn("focus-next", missing.stderr)
+        self.assertEqual(self.call("wm-cascade.sh", "focus-next", "i3").returncode, 2)
         bad = self.call("wm-cascade.sh", "listen", "niri")
         self.assertEqual(bad.returncode, 2)
         self.assertIn("usage: wm-cascade.sh listen", bad.stderr)

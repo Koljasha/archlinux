@@ -5,13 +5,14 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
-from . import bar_state, hypr_open, listener
+from . import bar_state, focus_next, hypr_open, listener
 
 USAGE = (
-    "usage: python3 -m wm_cascade <listen|bar-state|hypr-open> ...\n"
+    "usage: python3 -m wm_cascade <listen|bar-state|hypr-open|focus-next> ...\n"
     "  listen <i3|sway>\n"
     "  bar-state waybar <niri|hyprland|sway> | bar-state polybar i3\n"
-    "  hypr-open --append-only <window-address> <ws> | --sync"
+    "  hypr-open --append-only <window-address> <ws> | --sync\n"
+    "  focus-next sway"
 )
 
 
@@ -28,6 +29,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return bar_state.main(rest)
     if command == "hypr-open":
         return hypr_open.main(rest)
+    if command == "focus-next":
+        return focus_next.main(rest)
     print(USAGE, file=sys.stderr)
     return 2
 

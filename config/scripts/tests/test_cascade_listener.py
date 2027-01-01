@@ -20,6 +20,7 @@ from typing import Any
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 from listener_support import (
+    FakeClock,
     ListenerFixture,
     cipc,
     cl,
@@ -49,16 +50,15 @@ class CascadeListenerTest(ListenerFixture):
                 self.assertEqual((after["layout"], after["split"]), ("tabbed", "splith"))
                 self.assertEqual(after["session"], before["session"])
                 commands = self.cmds()
-                self.assertEqual(
-                    commands,
-                    [
-                        (
-                            '[con_id="40"] floating enable, resize set 1440 px 810 px, '
-                            "move absolute position 240 px 135 px"
-                        ),
-                        '[con_id="40"] focus',
-                    ],
+                expected_first = '[con_id="40"] floating enable'
+                if wm == "sway":
+                    expected_first += ", opacity 0"
+                expected_first += (
+                    ", resize set 1440 px 810 px, move absolute position 240 px 135 px"
                 )
+                self.assertEqual(commands, [expected_first, '[con_id="40"] focus'])
+                if wm == "sway":
+                    self.assertNotIn("opacity 1", " ".join(commands))
                 self.assertEqual(server.subscribe_payload, None)
                 path = Path(cs.state_path(wm, "4"))
                 self.assertEqual(stat.S_IMODE(path.lstat().st_mode), 0o600)
@@ -108,6 +108,447 @@ class CascadeListenerTest(ListenerFixture):
                 self.assertEqual(len(commands), 1)
                 self.assertTrue(commands[0].startswith('[con_id="40"] floating enable'))
                 self.assertNotIn("focus", commands[0])
+
+    def _node_rect(self, con_id: int) -> dict[str, Any]:
+        """Return the rect of one node in the fake WM state tree."""
+
+        def find(node: dict[str, Any]) -> dict[str, Any] | None:
+            if node.get("id") == con_id:
+                return node
+            for key in ("nodes", "floating_nodes"):
+                for child in node.get(key) or []:
+                    hit = find(child)
+                    if hit is not None:
+                        return hit
+            return None
+
+        node = find(self.read_wm_state()["tree"])
+        assert node is not None
+        return node["rect"]
+
+    def _set_node_rect(self, con_id: int, **fields: int) -> None:
+        """Update one node's rect in the fake WM state tree."""
+
+        def patch(node: dict[str, Any]) -> bool:
+            if node.get("id") == con_id:
+                node["rect"].update(fields)
+                return True
+            for key in ("nodes", "floating_nodes"):
+                for child in node.get(key) or []:
+                    if patch(child):
+                        return True
+            return False
+
+        self.mutate_wm_state(lambda data: patch(data["tree"]))
+
+    def _node_opacity(self, con_id: int) -> float | None:
+        """Return the fake node's tracked opacity, or None when unset."""
+
+        def find(node: dict[str, Any]) -> dict[str, Any] | None:
+            if node.get("id") == con_id:
+                return node
+            for key in ("nodes", "floating_nodes"):
+                for child in node.get(key) or []:
+                    hit = find(child)
+                    if hit is not None:
+                        return hit
+            return None
+
+        node = find(self.read_wm_state()["tree"])
+        return None if node is None else node.get("opacity")
+
+    def test_sway_reapplies_size_after_first_commit_reset(self) -> None:
+        """Hide with opacity 0, reapply after Sway's first-commit reset, then unhide."""
+        self.start_server("sway")
+        self.set_wm_state("swaymsg", sway_commit_reset=True)
+        self.seed("sway")
+        self.add_window(40, sway=True, natural_rect={"width": 1600, "height": 900})
+        clock = FakeClock()
+        listener = self.listener("sway", clock=clock)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        self.assertEqual(
+            self.cmds(),
+            [
+                (
+                    '[con_id="40"] floating enable, opacity 0, resize set 1440 px 810 px, '
+                    "move absolute position 240 px 135 px"
+                ),
+                '[con_id="40"] focus',
+            ],
+        )
+        self.assertEqual(self._node_opacity(40), 0.0)
+        self.assertAlmostEqual(listener._pending_timeout(), cl.SWAY_HIDE_POLL, places=5)
+        self.assertEqual(self.read_wm_state().get("pending_commits"), [40])
+        # First 5 ms check observes the client's first-commit size reset (larger natural size).
+        clock.advance(0.005)
+        listener.check_pending()
+        self.assertEqual(self.cmds()[2], '[con_id="40"] resize set 1440 px 810 px')
+        self.assertEqual(self._node_rect(40), {"x": 240, "y": 135, "width": 1440, "height": 810})
+        self.assertEqual(self._node_opacity(40), 0.0)
+        self.assertEqual(listener._pending["40"].attempts, 1)
+        self.assertTrue(listener._pending["40"].reset_seen)
+        # Next 5 ms check confirms the post-reset geometry and restores visibility.
+        clock.advance(0.005)
+        listener.check_pending()
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(self.cmds()[3], '[con_id="40"] opacity 1')
+        self.assertEqual(self._node_opacity(40), 1.0)
+        self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+        self.assertEqual(self.state_ids("sway"), ["30", "31", "40"])
+
+    def test_sway_zero_flash_delayed_commit_and_no_redundant_resize(self) -> None:
+        """No opacity 1 and no repeated resize while waiting for a delayed commit."""
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        clock = FakeClock()
+        start = clock.now
+
+        def get_tree_commit_reset() -> Any:
+            tree = wf.run_json(["swaymsg", "-t", "get_tree"])
+            if 0.039 <= clock.now - start < 0.044:
+
+                def patch(node: dict[str, Any]) -> bool:
+                    if node.get("id") == 40:
+                        node["rect"].update(width=1600, height=900)
+                        return True
+                    return any(
+                        patch(child)
+                        for key in ("nodes", "floating_nodes")
+                        for child in node.get(key) or []
+                    )
+
+                patch(tree)
+            return tree
+
+        listener = self.listener("sway", clock=clock, get_tree=get_tree_commit_reset)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        before = len(self.cmds())
+        for step in range(1, 8):  # 5..35 ms: geometry still matches, commit has not landed
+            clock.advance(0.005)
+            listener.check_pending()
+            self.assertEqual(self.cmds()[before:], [])
+            self.assertIn("40", listener._pending)
+            self.assertEqual(self._node_opacity(40), 0.0)
+        # At 40 ms the first commit resets size; reapply only then.
+        clock.advance(0.005)
+        listener.check_pending()
+        self.assertEqual(self.cmds()[before:], ['[con_id="40"] resize set 1440 px 810 px'])
+        clock.advance(0.005)
+        listener.check_pending()
+        self.assertEqual(self.cmds()[-1], '[con_id="40"] opacity 1')
+        self.assertEqual(self._node_opacity(40), 1.0)
+        self.assertEqual(listener._pending, {})
+
+    def test_sway_unhides_after_min_hide_when_reset_not_observed(self) -> None:
+        """Small natural size does not set reset_seen; min hide time still caps the wait."""
+        self.start_server("sway")
+        self.set_wm_state("swaymsg", sway_commit_reset=True)
+        self.seed("sway")
+        self.add_window(40, sway=True, natural_rect={"width": 400, "height": 300})
+        clock = FakeClock()
+        listener = self.listener("sway", clock=clock)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        for _ in range(15):  # 75 ms < 80 ms min hide
+            clock.advance(0.005)
+            listener.check_pending()
+            self.assertIn("40", listener._pending)
+        self.assertNotIn('[con_id="40"] opacity 1', self.cmds())
+        clock.advance(0.005)  # 80 ms
+        listener.check_pending()
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(self.cmds()[-1], '[con_id="40"] opacity 1')
+
+    def test_sway_excluded_and_helper_windows_never_hidden(self) -> None:
+        for case in ("excluded", "fullscreen", "helper", "inactive"):
+            with self.subTest(case=case):
+                self.start_server("sway")
+                self.set_wm_state("swaymsg")
+                if case != "inactive":
+                    self.seed("sway")
+                self.add_window(
+                    40,
+                    sway=True,
+                    app="gnome-calculator" if case == "excluded" else "Alacritty",
+                    fullscreen=case == "fullscreen",
+                )
+                if case == "helper":
+                    self.mutate_wm_state(
+                        lambda data: [
+                            node.pop(key, None)
+                            for node in data["tree"]["nodes"][0]["nodes"][0]["nodes"]
+                            if node.get("id") == 40
+                            for key in ("app_id", "window_properties", "window")
+                        ]
+                    )
+                listener = self.listener("sway", clock=FakeClock())
+                listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+                self.assertEqual(self.cmds(), [])
+                self.assertEqual(listener._pending, {})
+                self.assertIsNone(self._node_opacity(40))
+                self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+
+    def test_i3_has_no_deferred_geometry_reapply(self) -> None:
+        self.start_server("i3")
+        self.set_wm_state("i3-msg", sway_commit_reset=True)
+        self.seed("i3")
+        self.add_window(40, sway=False)
+        clock = FakeClock()
+        listener = self.listener("i3", clock=clock, geometry_delay=0.0)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        self._set_node_rect(40, width=800, height=600)
+        listener.check_pending()
+        self.assertEqual(len(self.cmds()), 2)
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+        self.assertFalse(any("opacity" in cmd for cmd in self.cmds()))
+
+    def test_sway_pending_stops_when_closed_or_inactive(self) -> None:
+        for case in ("closed", "inactive"):
+            with self.subTest(case=case):
+                self.start_server("sway")
+                self.set_wm_state("swaymsg", sway_commit_reset=True)
+                self.seed("sway")
+                self.add_window(40, sway=True)
+                clock = FakeClock()
+                listener = self.listener("sway", clock=clock)
+                listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+                before = len(self.cmds())
+                self.assertIn("40", listener._pending)
+                if case == "closed":
+                    self.mutate_wm_state(
+                        lambda data: data["tree"]["nodes"][0]["nodes"][0]["floating_nodes"].clear()
+                    )
+                    listener.handle_event(cipc.WINDOW_EVENT, self.event_body("close", 40))
+                    listener.check_pending()
+                    self.assertEqual(len(self.cmds()), before)
+                else:
+                    cs.clear("sway", "4")
+                    clock.advance(0.005)
+                    listener.check_pending()
+                    self.assertEqual(self.cmds()[before:], ['[con_id="40"] opacity 1'])
+                self.assertEqual(listener._pending, {})
+
+    def test_sway_hidden_restored_on_guard_failures(self) -> None:
+        cases = ("state_removed", "node_removed", "unfloated", "workspace_changed", "tree_error")
+        for case in cases:
+            with self.subTest(case=case):
+                self.start_server("sway")
+                self.set_wm_state("swaymsg")
+                self.seed("sway")
+                self.add_window(40, sway=True)
+                clock = FakeClock()
+                listener = self.listener("sway", clock=clock)
+                listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+                self.assertEqual(self._node_opacity(40), 0.0)
+                if case == "state_removed":
+                    cs.commit("sway", "4", ["30", "31"])
+                elif case == "node_removed":
+                    self.mutate_wm_state(
+                        lambda data: data["tree"]["nodes"][0]["nodes"][0]["floating_nodes"].clear()
+                    )
+                elif case == "unfloated":
+                    listener.run_command('[con_id="40"] floating disable')
+                elif case == "workspace_changed":
+                    self.mutate_wm_state(
+                        lambda data: data["tree"]["nodes"][0]["nodes"][0].update(
+                            {"id": 5, "name": "2: web"}
+                        )
+                    )
+                else:
+                    listener.get_tree = lambda: (_ for _ in ()).throw(wf.ToggleError("boom"))
+                before = len(self.cmds())
+                clock.advance(0.005)
+                listener.check_pending()
+                self.assertEqual(listener._pending, {})
+                self.assertEqual(self.cmds()[before:], ['[con_id="40"] opacity 1'])
+
+    def test_sway_hard_deadline_restores_opacity_when_mismatched(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        clock = FakeClock()
+        listener = self.listener("sway", clock=clock, hide_deadline=0.6)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        # Keep the tree permanently mismatched to simulate Sway ignoring resizes.
+        for _ in range(20):  # 100 ms, well before the 0.6 s deadline
+            clock.advance(0.005)
+            self._set_node_rect(40, width=800, height=600)
+            listener.check_pending()
+            self.assertIn("40", listener._pending)
+            self.assertEqual(self._node_opacity(40), 0.0)
+        self.assertNotIn('[con_id="40"] opacity 1', self.cmds())
+        clock.advance(0.5)  # past hard deadline
+        listener.check_pending()
+        self.assertEqual(self.cmds()[-1], '[con_id="40"] opacity 1')
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+
+    def test_sway_pending_timeout_never_exceeds_poll_interval(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        clock = FakeClock()
+        listener = self.listener("sway", clock=clock)
+        self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        self.assertAlmostEqual(listener._pending_timeout(), cl.SWAY_HIDE_POLL, places=5)
+        clock.advance(10.0)  # far past deadline -> clamped, must not busy-spin
+        self.assertEqual(listener._pending_timeout(), 0.0)
+        listener.check_pending()
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(listener._pending_timeout(), cipc.POLL_INTERVAL)
+
+    def test_sway_geometry_retries_are_bounded(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        clock = FakeClock()
+        listener = self.listener("sway", clock=clock, geometry_retries=2)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        before = len(self.cmds())
+        for _ in range(5):
+            self._set_node_rect(40, width=800, height=600)
+            clock.advance(0.005)
+            listener.check_pending()
+        reapplies = [cmd for cmd in self.cmds()[before:] if "resize set" in cmd]
+        self.assertEqual(reapplies, ['[con_id="40"] resize set 1440 px 810 px'] * 2)
+        self.assertEqual(self.cmds()[-1], '[con_id="40"] opacity 1')
+        self.assertEqual(listener._pending, {})
+
+    def test_sway_hidden_restored_on_serve_exit_and_reconnect(self) -> None:
+        for case in ("stop", "reconnect"):
+            with self.subTest(case=case):
+                self.start_server("sway")
+                self.set_wm_state("swaymsg")
+                self.seed("sway")
+                self.add_window(40, sway=True)
+                errors: list[str] = []
+                stop = threading.Event()
+
+                def stuck_tree() -> Any:
+                    tree = wf.run_json(["swaymsg", "-t", "get_tree"])
+                    for node in cl._walk_windows(tree, True):
+                        if wfi3.i3_window_id(node) == 40:
+                            node["rect"].update(width=800, height=600)
+                    return tree
+
+                listener = self.listener(
+                    "sway",
+                    should_stop=stop.is_set,
+                    sleep=lambda _: None,
+                    backoff=0.01,
+                    hide_deadline=5.0,
+                    get_tree=stuck_tree,
+                    log=errors.append,
+                )
+                thread = threading.Thread(target=listener.serve, daemon=True)
+                thread.start()
+                try:
+                    server = self.server
+                    assert server is not None
+                    self.assertTrue(server.accept())
+                    server.send("new", {"id": 40})
+                    self.assertTrue(wait_until(lambda: "40" in self.state_ids("sway")))
+                    self.assertTrue(
+                        wait_until(lambda: '[con_id="40"] resize set 1440 px 810 px' in self.cmds())
+                    )
+                    self.assertEqual(self._node_opacity(40), 0.0)
+                    if case == "reconnect":
+                        server.disconnect()
+                        self.assertTrue(wait_until(lambda srv=server: srv.accept(timeout=1)))
+                        self.assertTrue(
+                            wait_until(lambda: '[con_id="40"] opacity 1' in self.cmds())
+                        )
+                    else:
+                        stop.set()
+                        thread.join(timeout=3)
+                finally:
+                    stop.set()
+                    thread.join(timeout=3)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(errors, [])
+                self.assertEqual(listener._pending, {})
+                self.assertIn('[con_id="40"] opacity 1', self.cmds())
+
+    def test_sway_opacity_restore_failure_does_not_crash(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        errors: list[str] = []
+        real_command = wf.run_i3_command
+
+        def flaky(command: str, tool: str = "swaymsg") -> None:
+            if "opacity 1" in command:
+                raise wf.ToggleError("fake restore failure")
+            real_command(command, tool=tool)
+
+        listener = self.listener("sway", clock=FakeClock(), run_command=flaky, log=errors.append)
+        listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        listener._restore_hidden_pending()
+        self.assertEqual(listener._pending, {})
+        self.assertTrue(errors and "fake restore failure" in errors[0])
+
+    def test_sway_command_failure_unhides_new_window(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg")
+        self.seed("sway")
+        self.add_window(40, sway=True)
+
+        def fail_focus(command: str) -> None:
+            if "focus" in command:
+                raise wf.ToggleError("fake focus failure")
+            wf.run_i3_command(command, tool="swaymsg")
+
+        listener = self.listener("sway", run_command=fail_focus, clock=FakeClock())
+        with self.assertRaises(wf.ToggleError):
+            listener.handle_event(cipc.WINDOW_EVENT, self.event_body("new", 40))
+        self.assertEqual(self.cmds()[-1], '[con_id="40"] opacity 1')
+        self.assertEqual(self._node_opacity(40), 1.0)
+        self.assertEqual(listener._pending, {})
+        self.assertEqual(self.state_ids("sway"), ["30", "31"])
+
+    def test_sway_serve_reapplies_geometry_without_dropping_events(self) -> None:
+        self.start_server("sway")
+        self.set_wm_state("swaymsg", sway_commit_reset=True)
+        self.seed("sway")
+        self.add_window(40, sway=True)
+        self.add_window(41, sway=True)
+        errors: list[str] = []
+        stop = threading.Event()
+        listener = self.listener(
+            "sway",
+            should_stop=stop.is_set,
+            sleep=lambda _: None,
+            backoff=0.01,
+            geometry_delay=0.02,
+            log=errors.append,
+        )
+        thread = threading.Thread(target=listener.serve, daemon=True)
+        thread.start()
+        try:
+            server = self.server
+            assert server is not None
+            self.assertTrue(server.accept())
+            server.send("new", {"id": 40})
+            server.send("new", {"id": 41})
+            self.assertTrue(wait_until(lambda: self.state_ids("sway") == ["30", "31", "40", "41"]))
+            self.assertTrue(
+                wait_until(
+                    lambda: '[con_id="40"] resize set 1440 px 810 px' in self.cmds(), timeout=3
+                )
+            )
+        finally:
+            stop.set()
+            thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(listener._pending, {})
 
     def test_close_prunes_and_clears_state(self) -> None:
         for wm, tool in (("sway", "swaymsg"), ("i3", "i3-msg")):

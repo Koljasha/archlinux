@@ -19,7 +19,6 @@ for path in (str(SCRIPTS), str(CONFIG)):
         sys.path.insert(0, path)
 
 import common  # ty: ignore[import-not-found]
-
 import wm_cascade.state as cs
 import wm_floating.common as wf
 
@@ -57,11 +56,20 @@ class FakeGroup:
         self.layout_all_calls += 1
 
 
+class FakeLayout:
+    def __init__(self):
+        self.next_calls = 0
+
+    def next(self):
+        self.next_calls += 1
+
+
 class FakeQtile:
     def __init__(self, group):
         self.current_group = group
         self.current_screen = group.screen
         self.current_window = None
+        self.current_layout = FakeLayout()
         self.config = SimpleNamespace(floating_layout=SimpleNamespace(border_width=0))
         self.call_later_calls = []
 
@@ -537,6 +545,73 @@ class QtileCascadeTest(unittest.TestCase):
         self.assertEqual(new.position, (10, 20))
         self.assertEqual(new.size, (100, 100))
         self.assertEqual(self.state()["ids"], [str(first.wid), str(new.wid)])
+
+    def test_alt_tab_cascade_cycles_all_floating_and_wraps(self):
+        first = self.make_window(0xD001, floating=True)
+        second = self.make_window(0xD002, floating=True)
+        third = self.make_window(0xD003, floating=True)
+        cs.commit(
+            "qtile", self.group.name, [first.wid, second.wid, third.wid], session=self.session
+        )
+        self.qtile.current_window = first
+
+        common.alt_tab_next(self.qtile)
+        self.assertIs(self.qtile.current_window, second)
+        self.assertIs(self.group.focused, second)
+        self.assertTrue(second.front)
+        self.assertFalse(first.front)
+        self.assertIn("bring_to_front", second.calls)
+
+        common.alt_tab_next(self.qtile)
+        self.assertIs(self.qtile.current_window, third)
+        self.assertTrue(third.front)
+
+        common.alt_tab_next(self.qtile)
+        self.assertIs(self.qtile.current_window, first)
+        self.assertTrue(first.front)
+        self.assertEqual(self.qtile.current_layout.next_calls, 0)
+
+    def test_alt_tab_cascade_ignores_non_cascade_windows(self):
+        first = self.make_window(0xD101, floating=True)
+        second = self.make_window(0xD102, floating=True)
+        cs.commit("qtile", self.group.name, [first.wid, second.wid], session=self.session)
+        fullscreen = self.make_window(0xD103, floating=True, fullscreen=True)
+        self.qtile.current_window = second
+
+        common.alt_tab_next(self.qtile)
+        self.assertIs(self.qtile.current_window, first)
+        self.assertTrue(first.front)
+        self.assertFalse(fullscreen.front)
+
+    def test_alt_tab_cascade_swallows_raise_failure(self):
+        first = self.make_window(0xD201, floating=True)
+        second = self.make_window(0xD202, floating=True)
+        second.fail_on = "bring_to_front"
+        cs.commit("qtile", self.group.name, [first.wid, second.wid], session=self.session)
+        self.qtile.current_window = first
+
+        common.alt_tab_next(self.qtile)
+        self.assertIs(self.qtile.current_window, second)
+        self.assertFalse(second.front)
+
+    def test_alt_tab_cascade_empty_or_missing_state_is_safe(self):
+        cs.commit("qtile", self.group.name, [0xD301], session=self.session)
+        common.alt_tab_next(self.qtile)
+        self.assertEqual(self.qtile.current_layout.next_calls, 1)
+
+        common.alt_tab_next(self.qtile)
+        self.assertEqual(self.qtile.current_layout.next_calls, 2)
+
+    def test_alt_tab_non_cascade_keeps_layout_next(self):
+        first = self.make_window(0xD401)
+        second = self.make_window(0xD402)
+        self.qtile.current_window = first
+
+        common.alt_tab_next(self.qtile)
+        self.assertEqual(self.qtile.current_layout.next_calls, 1)
+        self.assertFalse(first.front)
+        self.assertFalse(second.front)
+        self.assertIs(self.qtile.current_window, first)
 
 
 if __name__ == "__main__":

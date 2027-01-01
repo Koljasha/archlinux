@@ -46,6 +46,7 @@ def make_window(
     floating: bool = False,
     fullscreen: bool = False,
     app: str = "Alacritty",
+    natural_rect: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build a fake i3/sway window node."""
     node: dict[str, Any] = {
@@ -56,10 +57,13 @@ def make_window(
         "floating": "user_on" if floating else "auto_off",
         "focused": focused,
         "fullscreen_mode": 1 if fullscreen else 0,
+        "rect": {"x": 0, "y": 0, "width": 800, "height": 600},
         "window_properties": {"class": app, "instance": app, "title": "~"},
     }
     if sway:
         node["app_id"] = app
+        if natural_rect is not None:
+            node["natural_rect"] = dict(natural_rect)
     else:
         node["window"] = 1000 + con_id
     return node
@@ -193,6 +197,19 @@ class FakeIpcServer:
         self.sock.close()
 
 
+class FakeClock:
+    """Deterministic replacement for time.monotonic in offline tests."""
+
+    def __init__(self, start: float = 100.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
 def wait_until(predicate: Any, timeout: float = 3.0) -> bool:
     """Poll predicate until truthy or timeout."""
     deadline = time.monotonic() + timeout
@@ -314,7 +331,9 @@ class ListenerFixture(unittest.TestCase):
         self.server = FakeIpcServer(path)
         return self.server
 
-    def set_wm_state(self, tool: str, *, second_ws: bool = False) -> None:
+    def set_wm_state(
+        self, tool: str, *, second_ws: bool = False, sway_commit_reset: bool = False
+    ) -> None:
         """Write a fresh fake get_tree/outputs snapshot."""
         self.wm_state_file.write_text(
             json.dumps(
@@ -323,6 +342,7 @@ class ListenerFixture(unittest.TestCase):
                     "outputs": [OUTPUT],
                     "log": [],
                     "next_id": 100,
+                    "sway_commit_reset": sway_commit_reset,
                 }
             ),
             encoding="utf-8",
@@ -344,12 +364,15 @@ class ListenerFixture(unittest.TestCase):
         app: str = "Alacritty",
         fullscreen: bool = False,
         ws_name: str = "1: term",
+        natural_rect: dict[str, int] | None = None,
     ) -> None:
         def change(data: dict[str, Any]) -> None:
             ws = next(
                 node for node in data["tree"]["nodes"][0]["nodes"] if node.get("name") == ws_name
             )
-            ws["nodes"].append(make_window(con_id, sway, app=app, fullscreen=fullscreen))
+            ws["nodes"].append(
+                make_window(con_id, sway, app=app, fullscreen=fullscreen, natural_rect=natural_rect)
+            )
 
         self.mutate_wm_state(change)
 

@@ -16,8 +16,35 @@ def _load(path: str) -> dict[str, Any]:
 
 
 def _save(path: str, data: dict[str, Any]) -> None:
-    with open(path, "w", encoding="utf-8") as handle:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
+    os.replace(tmp, path)
+
+
+def _find_node(root: dict[str, Any], con_id: Any) -> dict[str, Any] | None:
+    chain = _find_chain(root, con_id)
+    return chain[-1] if chain is not None else None
+
+
+def _apply_commit_resets(state: dict[str, Any]) -> None:
+    """Model Sway's first-commit reset of floating size after window::new.
+
+    The moved position survives; the size reverts to the client's natural size
+    once (on the first get_tree after ``floating enable``).
+    """
+    pending = state.get("pending_commits") or []
+    if not pending:
+        return
+    for con_id in pending:
+        node = _find_node(state["tree"], con_id)
+        if node is None:
+            continue
+        natural = node.get("natural_rect") or {"width": 800, "height": 600}
+        rect = node.setdefault("rect", {"x": 0, "y": 0, "width": 800, "height": 600})
+        rect["width"] = natural["width"]
+        rect["height"] = natural["height"]
+    state["pending_commits"] = []
 
 
 def _walk(node: dict[str, Any]):
@@ -77,14 +104,30 @@ def _toggle_layout(current: str) -> str:
 
 
 def _apply(tool: str, command: str, state: dict[str, Any]) -> tuple[bool, str]:
-    root = state["tree"]
-    criteria = re.match(r'\[con_id="([^"]+)"\]\s*(.*)', command)
-    match = re.search(r'con_id="([^"]+)"', command)
-    con_id: Any = int(match.group(1)) if criteria and match else None
-    body = criteria.group(2) if criteria else command
+    criteria = re.match(r'\[con_id=(?:"([^"]+)"|([^\]]+))\]\s*(.*)', command)
+    if criteria is not None:
+        raw_id = criteria.group(1) or criteria.group(2)
+        con_id: Any = int(raw_id) if raw_id is not None and raw_id.isdigit() else raw_id
+        body = criteria.group(3)
+    else:
+        con_id, body = None, command
     fail = os.environ.get("FAKE_WM_FAIL", "")
     if fail and fail in command:
         return False, "fake command failure"
+    for part in body.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        ok, error = _apply_body(tool, part, con_id, state)
+        if not ok:
+            return ok, error
+    return True, ""
+
+
+def _apply_body(tool: str, body: str, con_id: Any, state: dict[str, Any]) -> tuple[bool, str]:
+    root = state["tree"]
+    if body.strip() == "focus next" and tool == "swaymsg":
+        return True, ""
 
     if "floating enable" in body and con_id is not None:
         node = _remove(root, con_id)
@@ -98,6 +141,9 @@ def _apply(tool: str, command: str, state: dict[str, Any]) -> tuple[bool, str]:
         node["floating"] = "user_on"
         if tool == "swaymsg":
             node["type"] = "floating_con"
+            node.setdefault("natural_rect", {"width": 800, "height": 600})
+            if state.get("sway_commit_reset"):
+                state.setdefault("pending_commits", []).append(con_id)
         ws.setdefault("floating_nodes", []).append(node)
         return True, ""
 
@@ -146,6 +192,13 @@ def _apply(tool: str, command: str, state: dict[str, Any]) -> tuple[bool, str]:
             item["focused"] = False
         for item in chain:
             item["focused"] = True
+        # Sway raises a floating container when focused via [con_id=...] focus.
+        if tool == "swaymsg" and len(chain) >= 2 and chain[-2].get("type") == "workspace":
+            parent = chain[-2]
+            floating = parent.get("floating_nodes") or []
+            if chain[-1] in floating:
+                floating.remove(chain[-1])
+                floating.append(chain[-1])
         return True, ""
 
     if body.startswith("layout "):
@@ -179,10 +232,27 @@ def _apply(tool: str, command: str, state: dict[str, Any]) -> tuple[bool, str]:
         parent["layout"] = new_layout
         return True, ""
 
-    # resize/move part of a floating enable command: no-op on the geometry model
+    match_opacity = re.fullmatch(r"opacity (0(?:\.\d+)?|1(?:\.0+)?)", body)
+    if match_opacity and con_id is not None:
+        node = _find_node(root, con_id)
+        if node is not None:
+            node["opacity"] = float(match_opacity[1])
+        return True, ""
+    match_resize = re.fullmatch(r"resize set (\d+) px (\d+) px", body)
+    match_move = re.fullmatch(r"move absolute position (-?\d+) px (-?\d+) px", body)
+    if (match_resize or match_move) and con_id is not None:
+        node = _find_node(root, con_id)
+        if node is not None:
+            rect = node.setdefault("rect", {"x": 0, "y": 0, "width": 800, "height": 600})
+            if match_resize:
+                rect["width"], rect["height"] = int(match_resize[1]), int(match_resize[2])
+            else:
+                assert match_move is not None
+                rect["x"], rect["y"] = int(match_move[1]), int(match_move[2])
+        return True, ""
     if body.startswith(("resize ", "move ")):
         return True, ""
-    return False, f"unsupported command: {command}"
+    return False, f"unsupported command: {body}"
 
 
 def main(argv: list[str]) -> int:
@@ -190,6 +260,8 @@ def main(argv: list[str]) -> int:
     args = argv[3:]
     state = _load(state_path)
     if args[:2] == ["-t", "get_tree"]:
+        _apply_commit_resets(state)
+        _save(state_path, state)
         print(json.dumps(state["tree"]))
         return 0
     if args[:2] == ["-t", "get_outputs"]:

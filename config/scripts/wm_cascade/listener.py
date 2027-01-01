@@ -10,12 +10,37 @@ import signal
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import wm_cascade.ipc as cipc
 import wm_cascade.state as cs
 import wm_floating.common as wf
 import wm_floating.i3 as wfi3
+
+# Sway emits window::new before the client's first commit, which resets the
+# floating size while keeping the moved position. Hide the window with opacity 0
+# until the post-reset geometry matches, polling every ~5 ms with a hard deadline.
+SWAY_HIDE_POLL = 0.005
+SWAY_HIDE_MIN = 0.08
+SWAY_HIDE_DEADLINE = 0.6
+CLOCK_EPS = 1e-6
+
+
+class _PendingGeometry(NamedTuple):
+    """Scheduled check for one hidden Sway floating window's applied geometry."""
+
+    deadline: float
+    attempts: int
+    ws_id: str
+    con_id: str
+    width: int
+    height: int
+    x: int
+    y: int
+    hidden: bool = True
+    new_at: float = 0.0
+    hard_deadline: float = 0.0
+    reset_seen: bool = False
 
 
 def _find_chain(root: Mapping[str, Any], con_id: Any) -> list[Mapping[str, Any]] | None:
@@ -59,6 +84,11 @@ class Listener:
         sleep: Callable[[float], None] | None = None,
         backoff: float = cipc.BACKOFF_INITIAL,
         max_backoff: float = cipc.BACKOFF_MAX,
+        geometry_delay: float = SWAY_HIDE_POLL,
+        geometry_retries: int = 0,
+        hide_min: float = SWAY_HIDE_MIN,
+        hide_deadline: float = SWAY_HIDE_DEADLINE,
+        clock: Callable[[], float] | None = None,
         log: Callable[[str], None] | None = None,
     ) -> None:
         """Configure the listener; all external calls are injectable for offline tests."""
@@ -88,6 +118,12 @@ class Listener:
         self.max_backoff = max_backoff
         self.log = log or (lambda msg: print(msg, file=sys.stderr))
         self.session = ""
+        self.geometry_delay = geometry_delay
+        self.geometry_retries = geometry_retries
+        self.hide_min = hide_min
+        self.hide_deadline = hide_deadline
+        self.clock = clock or time.monotonic
+        self._pending: dict[str, _PendingGeometry] = {}
 
     def _ipc_path(self) -> str:
         """Return the configured or environment-provided IPC socket path."""
@@ -157,6 +193,7 @@ class Listener:
     def read_events(self, sock: Any, buffer: bytes) -> Iterator[tuple[int, bytes]]:
         """Yield frames until EOF, invalid framing, or stop flag."""
         while not self.should_stop():
+            self.check_pending()
             try:
                 frames, buffer = cipc.take_frames(buffer)
             except wf.ToggleError:
@@ -164,9 +201,10 @@ class Listener:
             yield from frames
             if frames:
                 continue
+            timeout = self._pending_timeout()
             if hasattr(sock, "fileno"):
                 try:
-                    ready, _, _ = select.select([sock], [], [], cipc.POLL_INTERVAL)
+                    ready, _, _ = select.select([sock], [], [], timeout)
                 except (OSError, ValueError):
                     return
                 if self.should_stop():
@@ -174,7 +212,7 @@ class Listener:
                 if not ready:
                     continue
             else:
-                sock.settimeout(cipc.POLL_INTERVAL)
+                sock.settimeout(timeout)
             try:
                 chunk = sock.recv(65536)
             except (OSError, TimeoutError):
@@ -226,6 +264,158 @@ class Listener:
                     return wf.rect_of(match)
         return wfi3.i3_output_rect(ws, ancestors, self.sway)
 
+    def _restore_opacity(self, con_id: str) -> None:
+        """Best-effort unhide for a Sway window; never raise from cleanup."""
+        if not self.sway:
+            return
+        try:
+            self.run_command(f'[con_id="{con_id}"] opacity 1')
+        except Exception as exc:  # noqa: BLE001 - cleanup must not crash the listener
+            self.log(
+                f"cascade listener ({self.wm}): opacity restore for {con_id}: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+    def _finish_hidden(self, item: _PendingGeometry) -> None:
+        """Restore visibility once and drop the pending check."""
+        if item.hidden:
+            self._restore_opacity(item.con_id)
+        self._pending.pop(item.con_id, None)
+
+    def _restore_hidden_pending(self) -> None:
+        """Unhide every pending window on stop/reconnect and clear pending state."""
+        for item in list(self._pending.values()):
+            self._finish_hidden(item)
+        self._pending.clear()
+
+    def _schedule_geometry(
+        self, con_id: Any, ws_id: str, width: int, height: int, x: int, y: int
+    ) -> None:
+        """Hide a new Sway window and queue ~5 ms geometry checks; i3 never does."""
+        if not self.sway:
+            return
+        target = str(con_id)
+        now = self.clock()
+        self._pending[target] = _PendingGeometry(
+            deadline=now + max(0.0, self.geometry_delay),
+            attempts=0,
+            ws_id=ws_id,
+            con_id=target,
+            width=width,
+            height=height,
+            x=x,
+            y=y,
+            hidden=True,
+            new_at=now,
+            hard_deadline=now + self.hide_deadline,
+        )
+
+    def _drop_pending(self, con_id: Any) -> None:
+        """Forget any scheduled geometry check for a closed window."""
+        self._pending.pop(str(con_id), None)
+
+    def _pending_timeout(self) -> float:
+        """Return the select timeout needed for the soonest scheduled check."""
+        if not self._pending:
+            return cipc.POLL_INTERVAL
+        soonest = min(item.deadline for item in self._pending.values())
+        return min(cipc.POLL_INTERVAL, max(0.0, soonest - self.clock() - CLOCK_EPS))
+
+    def _reschedule(self, item: _PendingGeometry, now: float, reset_seen: bool) -> None:
+        """Poll again in ~5 ms, never past the hard deadline."""
+        step = max(self.geometry_delay, SWAY_HIDE_POLL)
+        self._pending[item.con_id] = item._replace(
+            deadline=min(now + step, item.hard_deadline),
+            attempts=item.attempts + 1,
+            reset_seen=item.reset_seen or reset_seen,
+        )
+
+    def _hidden_context(self, item: _PendingGeometry) -> Mapping[str, Any] | None:
+        """Return the window node while it is still an active cascade target."""
+        tree = self.get_tree()
+        if not isinstance(tree, Mapping):
+            return None
+        chain = _find_chain(tree, item.con_id)
+        if chain is None:
+            return None
+        node = chain[-1]
+        if not wfi3.is_i3_window(node, self.sway) or node.get("floating") not in wf.FLOAT_ON:
+            return None
+        ws = next(
+            (
+                anc
+                for anc in reversed(chain[:-1])
+                if anc.get("type") == "workspace" and not str(anc.get("name", "")).startswith("__")
+            ),
+            None,
+        )
+        if ws is None or cs.float_layout_ws_id(ws) != item.ws_id:
+            return None
+        session = self.session or cs.session_fingerprint(self.wm)
+        live = [str(wfi3.i3_window_id(win)) for win in _walk_windows(ws, self.sway)]
+        state = cs.load_state(self.wm, item.ws_id)
+        if (
+            state is None
+            or item.con_id not in state["ids"]
+            or not cs.is_active(self.wm, item.ws_id, session=session, live=lambda _: live)
+        ):
+            return None
+        return node if isinstance(node.get("rect"), Mapping) else None
+
+    def _verify_geometry(self, item: _PendingGeometry, now: float) -> None:
+        """Re-apply target size/position until post-reset geometry matches, then unhide."""
+        if now + CLOCK_EPS >= item.hard_deadline:
+            self._finish_hidden(item)
+            return
+        try:
+            with wf.wm_lock(self.wm):
+                node = self._hidden_context(item)
+                if node is None:
+                    self._finish_hidden(item)
+                    return
+                rect = node["rect"]
+                got = (
+                    round(float(rect.get("x", item.x))),
+                    round(float(rect.get("y", item.y))),
+                    round(float(rect.get("width", 0))),
+                    round(float(rect.get("height", 0))),
+                )
+                parts: list[str] = []
+                if (got[2], got[3]) != (item.width, item.height):
+                    parts.append(f"resize set {item.width} px {item.height} px")
+                if (got[0], got[1]) != (item.x, item.y):
+                    parts.append(f"move absolute position {item.x} px {item.y} px")
+                reset_seen = item.reset_seen or got[2] > item.width or got[3] > item.height
+                exhausted = self.geometry_retries > 0 and item.attempts + 1 >= self.geometry_retries
+                if parts:
+                    self.run_command(f'[con_id="{item.con_id}"] ' + ", ".join(parts))
+                if (
+                    exhausted
+                    or (
+                        not parts and (reset_seen or now - item.new_at + CLOCK_EPS >= self.hide_min)
+                    )
+                    or now + CLOCK_EPS >= item.hard_deadline
+                ):
+                    self._finish_hidden(item)
+                    return
+                self._reschedule(item, now, reset_seen)
+        except (wf.ToggleError, OSError, ValueError, TypeError):
+            self._finish_hidden(item)
+
+    def check_pending(self) -> None:
+        """Run any due Sway hidden-window checks (called by the event loop)."""
+        if not self.sway or not self._pending:
+            return
+        now = self.clock()
+        for target, item in list(self._pending.items()):
+            if self.should_stop():
+                self._restore_hidden_pending()
+                return
+            if item.deadline - now > CLOCK_EPS:
+                continue
+            self._pending.pop(target, None)
+            self._verify_geometry(item, now)
+
     def on_new(self, con_id: Any) -> None:
         """Float/center/focus one new window when its workspace is in active cascade."""
         with wf.wm_lock(self.wm):
@@ -265,19 +455,34 @@ class Listener:
                 return
             output = self._output_rect(ws, chain[:-1])
             width, height, x, y = wf.float_geometry(output)
+            hidden = ", opacity 0" if self.sway else ""
             commands = [
                 (
-                    f'[con_id="{con_id}"] floating enable, resize set {width} px {height} px, '
+                    f'[con_id="{con_id}"] floating enable{hidden}, '
+                    f"resize set {width} px {height} px, "
                     f"move absolute position {x} px {y} px"
                 )
             ]
             if ws.get("focused") is True:
                 commands.append(f'[con_id="{con_id}"] focus')
-            self.run_command("; ".join(commands))
-            cs.append_id(self.wm, ws_id, con_id, session=session)
+            try:
+                self.run_command("; ".join(commands))
+            except BaseException:
+                if self.sway:
+                    self._restore_opacity(str(con_id))
+                raise
+            self._schedule_geometry(con_id, ws_id, width, height, x, y)
+            try:
+                cs.append_id(self.wm, ws_id, con_id, session=session)
+            except BaseException:
+                pending = self._pending.get(str(con_id))
+                if pending is not None:
+                    self._finish_hidden(pending)
+                raise
 
     def on_close(self, con_id: Any) -> None:
         """Prune a closed con_id from any cascade state that contains it."""
+        self._drop_pending(con_id)
         target = str(con_id)
         with wf.wm_lock(self.wm):
             session = self.session or cs.session_fingerprint(self.wm)
@@ -324,6 +529,7 @@ class Listener:
                 if not self.should_stop():
                     self.log(f"cascade listener ({self.wm}): {type(exc).__name__}: {exc}")
             finally:
+                self._restore_hidden_pending()
                 if sock is not None:
                     with contextlib.suppress(OSError):
                         sock.close()

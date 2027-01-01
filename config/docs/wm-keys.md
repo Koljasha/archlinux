@@ -72,7 +72,7 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 | rofi run | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` | `W-S-a` |
 | rofi window | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` | `W-Tab` |
 | Шпаргалка клавиш (`wm-cheatsheet.sh`) | `W-S-/` | `W-S-/` | `W-S-/` | `W-S-/` | `W-S-/` | `W-S-/` |
-| Следующее окно (`A-Tab`) | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` | `A-Tab` |
+| Следующее окно (`A-Tab`) | `wm-cascade.sh focus-next sway` (каскад: floating + raise; иначе `focus next`) | `A-Tab` (каскад: focus + raise, нативно) | A-Tab: каскад `cycle_next()` + `alter_zorder top`, иначе `cycle_next({tiled=true})` | `alt_tab_next` (каскад: focus + `bring_to_front`, иначе `layout.next()`) | `cycle-window.sh next` (каскад: focus + raise) | `NextWindow` |
 
 ## 3. Раскладки, группы, вкладки
 
@@ -158,9 +158,11 @@ Qtile, Niri, Openbox (строки — действия, столбцы — WM).
 - У Niri `W-C-r` (`layout_watch.py restart`, `repeat=false`) перезапускает вотчер
   раскладки, а `W-r` — только панель (§1); `W-S-/` во всех шести WM открывает
   шпаргалку `wm-cheatsheet.sh` (§2).
-- `A-Tab`: Sway/i3 — focus next, Hyprland — только tiled-окна, Qtile —
-  `layout.next()`, Niri — `cycle-window.sh next` по окнам стола, Openbox —
-  `NextWindow`.
+- `A-Tab` в активном каскаде (§2.1.3 `wm-parity.md`, `wm-cascade-check.md` §6):
+  обход участников с wrap + подъём окна наверх; вне каскада — прежний focus-only
+  цикл раскладки. Sway — `wm-cascade.sh focus-next sway`, Hyprland — условная
+  функция по `_G.hypr_cascade`, Qtile — `alt_tab_next`; i3/Niri нативно,
+  Openbox не участвует.
 - Сабмапы: Sway/i3 — `mode`, Hyprland — `submap`, Qtile — `KeyChord`, у Niri нет.
 - Openbox: `W-F1…F4` — столы, не голос; `A-S-Up`/`A-S-Down` мышью не биндятся
   (конфликт с `A-Shift`, в `mouse.xml` закомментированы).

@@ -560,6 +560,29 @@ def toggle_floating_uniform(qtile):
     toggle_floating_uniform_now(qtile)
 
 
+def alt_tab_next(qtile):
+    """A-Tab: в каскаде обойти окна каскада с подъёмом; иначе — layout.next()."""
+    group = getattr(qtile, "current_group", None)
+    state = _cascade_state(group) if group is not None else None
+    if group is None or state is None:
+        layout = getattr(qtile, "current_layout", None)
+        if layout is not None:
+            layout.next()
+        return
+    by_id = {str(getattr(win, "wid", "")): win for win in list(group.windows)}
+    ordered = [by_id[win_id] for win_id in state["ids"] if win_id in by_id]
+    if not ordered:
+        return
+    current = getattr(qtile, "current_window", None)
+    index = next((i for i, win in enumerate(ordered) if win is current), -1)
+    target = ordered[(index + 1) % len(ordered)]
+    try:
+        group.focus(target, warp=False)
+        target.bring_to_front()
+    except _CASCADE_ERRORS:
+        pass
+
+
 @hook.subscribe.client_managed
 def float_terminator_uniform(window):
     """Новые окна Terminator: 75% полного монитора по центру; в каскаде — сверху и в фокусе.

@@ -155,13 +155,69 @@ for _, r in ipairs(resize) do
         { repeating = true, description = desc })
 end
 
--- Следующее окно (A-Tab): cycle_next({tiled=true}) обходит только тайловые окна.
+-- Следующее окно (A-Tab): в активном каскаде текущего стола cycle_next()
+-- без фильтров обходит и тайловые, и плавающие окна, затем alter_zorder top
+-- поднимает новоактивное окно; вне каскада — ровно прежний tiled-цикл
+-- без смены z-порядка.
 -- В monocle вызов идёт через layoutMessage cyclenext/cycleprev, поэтому
 -- переключение работает и в monocle (обычный query-цикл отфильтровал бы
--- неактивные окна — там они input-blocked). Floating-окна не циклируются.
+-- неактивные окна — там они input-blocked).
 -- Альтернатива с поиском по названию: W-Tab → rofi -show window.
-hl.bind(alt .. " + Tab", hl.dsp.window.cycle_next({ tiled = true }),
-    { description = "Следующее окно" })
+-- _G.hypr_cascade синхронизируется из wm_cascade/hypr_open.py:
+-- { session = HYPRLAND_INSTANCE_SIGNATURE,
+--   ids = { [ws_key] = { [window_address] = true } } }, при отсутствии
+-- каскада глобал равен nil. Доступен биндингам из той же Lua-VM.
+local function cascade_active_on_active_workspace()
+    local state = rawget(_G, "hypr_cascade")
+    if type(state) ~= "table" or type(state.ids) ~= "table" then
+        return false
+    end
+    local signature = os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+    if type(state.session) ~= "string" or state.session == ""
+        or state.session ~= (signature or "") then
+        return false
+    end
+    local ws = hl.get_active_workspace and hl.get_active_workspace()
+    if not ws or ws.id == nil then
+        return false
+    end
+    local key = (tostring(ws.id):gsub("[^%a%d_-]+", "_"):gsub("^_+", ""):gsub("_+$", ""))
+    local entry = key ~= "" and state.ids[key]
+    if type(entry) ~= "table" then
+        return false
+    end
+    local ids = {}
+    for id, active in pairs(entry) do
+        if type(id) == "string" and id:match("^[a-zA-Z0-9_-]+$") and active == true then
+            ids[id] = true
+        end
+    end
+    if not next(ids) then
+        return false
+    end
+    if not hl.get_workspace_windows then
+        return false
+    end
+    local live = hl.get_workspace_windows(ws)
+    if type(live) ~= "table" then
+        return false
+    end
+    for _, win in ipairs(live) do
+        if win and win.address and ids[win.address] then
+            return true
+        end
+    end
+    return false
+end
+
+hl.bind(alt .. " + Tab", function()
+    if cascade_active_on_active_workspace() then
+        hl.dispatch(hl.dsp.window.cycle_next())
+        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top" }))
+    else
+        hl.dispatch(hl.dsp.window.cycle_next({ tiled = true }))
+    end
+end, { description = "Следующее окно" })
 
 -- @section: Раскладки и режимы
 -- W-w: цикл раскладки внутри пары ТЕКУЩЕГО стола: monocle <-> scrolling

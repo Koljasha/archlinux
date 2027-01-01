@@ -247,11 +247,9 @@ background ws, рестарт вотчера). Живые результаты �
 (Niri): перехват 4-го/3-го окна, рестарт вотчера посреди каскада, parked
 manual, смена режима, гонка toggle, excluded `flameshot`, cleanup точными PID.
 
-**Офлайн-верификация и замеры:** 159/159 тестов (`cascade_state` 15,
-`floating_layout` 14, `cascade_direction` 13, `cascade_listener` 27 =
-`test_cascade_listener.py` 14 + `test_cascade_listener_ipc.py` 13 с
-`listener_support.py`, hypr 24, qtile 22, niri 29, `bar_state` 13,
-`cli_wrappers` 2), `check.sh`/`ruff`/`ty`/`py_compile`/`lintlang`;
+**Офлайн-верификация и замеры:** 185/185 тестов (ранее 176/176; +9 тестов
+zero-flash/прозрачности Sway в `test_cascade_listener.py`, код Niri не менялся;
+разбивка — `wm-parity.md` §7.1), `check.sh`/`ruff`/`ty`/`py_compile`/`lintlang`;
 дифференциальный fuzz старого snapshot-вотчера против нового:
 120 сидов×30 шагов suite + внешние 300 сидов/8 149 шагов → 0 расхождений
 вне каскада, намеренные расхождения только каскадные (max FULL vs parked

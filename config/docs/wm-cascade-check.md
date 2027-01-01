@@ -3,7 +3,8 @@
 Единственный live-чек-лист для пяти тайлинговых WM (Niri, Hyprland, Sway, i3,
 Qtile); Openbox не участвует. Шаги выполняет пользователь; агент не трогает живые
 окна и `~/tmp/archlinux`. Контракт — `wm-parity.md` §2.1.3, §2.5.1; статус —
-§7.1; механика Niri — `wm-niri-watch.md` §6–§8; клавиши — `wm-keys.md`.
+§7.1; механика Niri — `wm-niri-watch.md` §6–§8; клавиши — `wm-keys.md`;
+изолированные рецепты и безопасность — `wm-isolated-test.md`.
 
 ## 0. Общие правила
 
@@ -11,9 +12,13 @@ Qtile); Openbox не участвует. Шаги выполняет польз�
   `ls -l $XDG_RUNTIME_DIR/cascade-state-*.json` / `toggle-floating-layout-*.json`
   (фолбэк `/tmp/toggle-floating-<uid>/`); для Niri —
   `cat "$XDG_RUNTIME_DIR/niri-layout-watch/state.json"` и `pgrep -af 'layout_watch.py watch'`.
+- **Сначала изоляция:** воспроизводимые рецепты — `wm-isolated-test.md` §2–§3;
+  живой фолбэк — только если изоляция WM невозможна (`wm-isolated-test.md` §4).
 - **Живая безопасность:** тестовый стол/группа временный; окна по одному,
-  **точные PID**, закрывать `kill <pid>`, не `pkill`; не писать в `~/tmp/archlinux`
-  и `~/.config/opencode`.
+  **точные PID**, закрывать `kill <pid>`, не `pkill`/`killall` (убийство по имени
+  уже закрывало живые терминалы пользователя — `wm-isolated-test.md` §1);
+  не запускать валидаторы в живом env; не писать в `~/tmp/archlinux` и
+  `~/.config/opencode`.
 - **Геометрия (1920×1080):** 75% = 1440×810 по центру (240,135); каскад 3 окон —
   1440×810 со сдвигом 60×34, активное последним/сверху; новое в каскаде — 75% по
   центру, top/фокус. `EXCLUDE_PATTERNS` (`pinentry*`, `gnome-calculator`,
@@ -36,7 +41,7 @@ Qtile); Openbox не участвует. Шаги выполняет польз�
 | Niri | `W-C-r` / `layout_watch.py restart` | `W-r` — только панель; осиротевший `watch.lock` — точный PID + SIGTERM (`wm-niri-watch.md` §5); бар по необходимости |
 | Hyprland | `hyprctl reload` или релогин | `config.reloaded` → `wm-cascade.sh hypr-open --sync` (иначе Lua-глобал сброшен); бар по необходимости |
 | Qtile | `W-S-r` (reload конфига) | reload меняет `_QTILE_SESSION` → старый state игнорируется; бар по необходимости |
-| Sway / i3 | релогин для `setsid` `wm-cascade.sh listen <wm>` из `autostart.sh` | или ручной рестарт по точному PID из `cascade-listener-<wm>.pid`; никогда не убивать слушатель другого WM; бар по необходимости |
+| Sway / i3 | релогин для `setsid` `wm-cascade.sh listen <wm>` из `autostart.sh` (первый подхват) | ручной рестарт по точному PID из `cascade-listener-<wm>.pid` (на Sway проверено live без релогина); никогда не убивать слушатель другого WM; бар по необходимости |
 
 ## 1. Niri (live PASSED)
 
@@ -130,20 +135,32 @@ Qtile); Openbox не участвует. Шаги выполняет польз�
 §2.1.3, §3.2, §3.4): `wm-cascade.sh listen <wm>` → `wm_cascade/listener.py`,
 `SUBSCRIBE ["window"]` (`WINDOW_EVENT = 0x80000003`), синглтон
 `cascade-listener-<wm>.lock`/`.pid` (0600), discovery сокета и handover по
-точному stale-PID; `setsid` из `autostart.sh` требует релогина, клики ``
-работают и без слушателя.
+точному stale-PID; `setsid` из `autostart.sh` требует релогина только для
+первого подхвата, клики `` работают и без слушателя. Sway (только) скрывает
+новое окно `opacity 0` в той же атомарной команде `floating enable, opacity 0,
+resize..., move...` до применения геометрии (zero-flash; `wm-parity.md`
+§2.1.3); i3-путь не использует `opacity` и не запускает extra-поллинг.
 
 | Шаг | Действие | Ожидаемый результат |
 |---|---|---|
 | 1 | Проверить слушатель: `cat $XDG_RUNTIME_DIR/cascade-listener-<wm>.pid`, `ps -p <pid> -o args=` | один процесс `wm-cascade.sh listen <wm>` (`python3 -B -m wm_cascade listen <wm>`), без дублей после `W-S-r` (reload) |
 | 2 | 3 окна на временном столе, `W-C-f` (или клик `` в waybar/polybar) | каскад 75%, state 0600 с `layout`/`split`/`version`/`session`/`ids` |
-| 3 | Открыть новое обычное окно | 75% по центру (1440×810 при 240,135), top+фокус на активном столе, con_id добавлен в `ids` |
+| 3 | Открыть новое обычное окно | 75% по центру (1440×810 при 240,135), top+фокус на активном столе, con_id добавлен в `ids`; в Sway окно скрыто `opacity 0` ~первый commit + reapply (live ~87–166 мс от map), без видимой большой рамки, затем появляется уже 75% по центру; i3 — без скрытия/поллинга |
 | 4 | Открыть исключённое (`flameshot`, калькулятор) и fullscreen-окно | не затрагиваются каскадом, их id нет в state |
 | 5 | Во время каскада `W-w` / клик иконки раскладки | переключает сохранённый layout (`tabbed`↔`split`), иконка обновляется; окна остаются плавающими |
 | 6 | Пока каскад активен: `kill $(cat $XDG_RUNTIME_DIR/cascade-listener-<wm>.pid)` → открыть новое окно → перезапустить `setsid ~/.config/scripts/wm-cascade.sh listen <wm> </dev/null >/dev/null 2>&1 &` → открыть ещё одно окно | без слушателя новое окно тайлится (перехвата нет), но state остаётся активным; после рестарта следующее новое окно floating 75% по центру, top+фокус, `ids` +1 без дублей |
 | 7 | Повторно `W-C-f` | все живые неисключённые (включая новые) → tiling в выбранном layout (включая `tabbed`/`stacked`/`splitv`), state удалён |
 | 8 | `W-C-o`, затем клик `` (и повторно для снятия) | fullscreen toggle; клик `` = `W-C-f`: первый клик создаёт новый каскад из тайловых окон (цвет по §0), второй раскладывает и удаляет state |
 | 9 | Cleanup | тестовые PID и слушатель-дубли убраны (при необходимости оставить один штатный), state удалён, исходный стол восстановлен |
+| 10 | Sway 1.12, zero-flash: в активном каскаде открыть новое обычное окно, снять скриншоты/пиксели во время проявления и после (~0.2 с) | в `window::new` после guards атомарно `floating enable, opacity 0, resize set W px H px, move absolute position X px Y px` (+ `focus` на фокусном столе); hidden-чек каждые `SWAY_HIDE_POLL = 0.005` с отслеживает `reset_seen` и восстанавливает `opacity 1` при совпадении геометрии и (`reset_seen` или ≥ `SWAY_HIDE_MIN = 0.08` с), дедлайн `SWAY_HIDE_DEADLINE = 0.6` с всегда unhide; вне целевого/естественного большого прямоугольника красного нет, центр красный; settled ~87–166 мс от map, затем 1440×810@240,135 без вспышки; повторный `W-C-f` возвращает tiling без залипшего скрытого окна; i3-путь не менялся (`wm-parity.md` §2.1.3) |
+
+**Живая проверка Sway (PASSED, пользователь):** вывод 1920×1080 → новое окно
+1440×810 при (240,135); пиксельные проверки — вне целевого и естественного
+большого прямоугольника красного нет, центр красный (большой рамки на map не
+видно, проявление ~87–166 мс от map); повторный `W-C-f` восстановил tiling,
+скрытых окон не осталось; слушатель перезапущен без релогина; пользователь
+подтвердил устранение вспышки («отлично»). Патч zero-flash — Sway-only
+(i3 guarded): коды i3, Hyprland, Qtile и Niri не менялись.
 
 Изолированный Xvfb i3: live PASS на финальных пакетах (0.15 с старт, дубль
 rc0 0.47 с, 3-й `alacritty` 0.296 с → 960×768 при 160,128, polybar 30 px);
@@ -185,3 +202,30 @@ rc0 0.47 с, 3-й `alacritty` 0.296 с → 960×768 при 160,128, polybar 30 p
 слушатель/хук; цвет ``; cleanup. Канонический статус, офлайн-база и
 доказательства — `wm-parity.md` §7.1; живые результаты Niri — §1 и
 `wm-niri-watch.md` §8.
+
+## 6. Alt-Tab в каскаде (пять WM)
+
+Контракт — `wm-parity.md` §2.1.3, матрица — `wm-keys.md`. Сначала изолированный
+прогон (`wm-isolated-test.md` §2–§3); живой фолбэк — только по
+`wm-isolated-test.md` §4. Безопасность — §0 и `wm-isolated-test.md` §1.
+
+**Общая проверка:** 3 перекрывающихся окна 75% в активном каскаде одного
+стола/группы; `A-Tab` ≥3 раз → фокус проходит всех участников с wrap,
+новоактивное окно **поднимается наверх** (скриншот/стек), геометрия не меняется.
+Затем снять каскад (второй `W-C-f`) и повторить `A-Tab` → обычный focus-only
+цикл раскладки без подъёма (в Hyprland/Qtile/Sway базовый путь не менялся).
+**Статус (live):** пользователь live-проверил `A-Tab` в каскаде на всех пяти
+WM (ранее реализованный путь); в таблице — реализация и офлайн/изолированные
+доказательства.
+
+| WM | Ожидаемое поведение в каскаде / вне каскада | Статус проверки |
+|---|---|---|
+| Niri | нативный `cycle-window.sh next`: цикл + raise + wrap; вне — без изменений | эмпирически PASSED (вложенный headless Sway, 3 цветных окна, скриншот/стек; тайловый baseline focus-only) |
+| i3 | нативный `A-Tab`: цикл + raise + wrap; вне — без изменений | эмпирически PASSED (реальный Alt+Tab в Xvfb, 3 окна; тайловый baseline focus-only); пользователь live-проверил |
+| Sway | `wm-cascade.sh focus-next sway` (`sway/keys.conf:156`): пригодные floating активного стола в порядке `floating_nodes` снизу вверх с wrap через `[con_id=<id>] focus` (Sway focus поднимает floating); вне — `focus next` | офлайн-тесты (`test_sway_focus_next.py` 4); пользователь live-проверил (все 5 WM) |
+| Hyprland | `hypr/keys.lua`: строгая проверка `_G.hypr_cascade` (сессия/стол/живые id) → `cycle_next()` (floating+tiled) + `alter_zorder({mode="top"})`; иначе ровно прежний `cycle_next({tiled=true})` без подъёма | офлайн (`test_hypr_alt_tab.py` 3); изоляция на этой машине невозможна (`wm-isolated-test.md` §3.5), только живой фолбэк (`wm-isolated-test.md` §4); пользователь live-проверил (все 5 WM) |
+| Qtile | `alt_tab_next` (`qtile/keys.py:244`): живые окна каскада в порядке `state["ids"]` с wrap через `group.focus(target, warp=False)` + `target.bring_to_front()`; иначе `current_layout.next()` | офлайн (`test_qtile_cascade.py` расширен); пользователь live-проверил (все 5 WM) |
+
+Офлайн-база для всех пяти WM: **185/185** (`wm-parity.md` §7.1); `luac -p`,
+`Hyprland --verify-config` (только в изолированном env, §0), `sway -C`,
+`qtile check` — rc0.
